@@ -26,6 +26,7 @@ import {
   Search,
   Trash2,
   UserRound,
+  X,
 } from 'lucide-react';
 import {
   AGENCY_FEE_USD,
@@ -43,13 +44,12 @@ import { useAuth } from '../context/AuthContext';
 import { db, extractSafeErrorMessage, handleFirestoreError, OperationType } from '../lib/firebase';
 import { notifyTelegramApplicant } from '../lib/api';
 import { assignUniqueFeaturedImages } from '../lib/featuredImages';
-import { getPopularJobPriority } from '../lib/jobDatabase';
+import { filterAndSortJobs, getPopularJobPriority } from '../lib/jobDatabase';
 import { clampString, makeUniqueId } from '../lib/validation';
 import { OpportunityHub } from './OpportunityHub';
 import { JobCard } from './JobCard';
 import { JobDetailModal } from './JobDetailModal';
 import { ScholarshipDetailModal } from './ScholarshipDetailModal';
-import { ReportListingModal } from './ReportListingModal';
 import { SeekerProfileForm } from './SeekerProfileForm';
 import { PaymentScreen } from './PaymentScreen';
 import { VisaServicesView } from './VisaServicesView';
@@ -113,7 +113,8 @@ export function SeekerDashboard({
   const [selectedScholarship, setSelectedScholarship] = useState<ScholarshipRecord | null>(null);
   const [pendingScholarship, setPendingScholarship] = useState<ScholarshipRecord | null>(null);
   const [paymentContextJob, setPaymentContextJob] = useState<string | undefined>(undefined);
-  const [reportTarget, setReportTarget] = useState<{ id: string; title: string; sourceName?: string } | null>(null);
+  const [dashboardSearch, setDashboardSearch] = useState('');
+  const [jobsInitialQuery, setJobsInitialQuery] = useState('');
   const [appFilter, setAppFilter] = useState<AppTrackingFilter>('all');
 
   const [applications, setApplications] = useState<ApplicationRecord[]>([]);
@@ -134,6 +135,11 @@ export function SeekerDashboard({
     !platformSettings.feeEnabled;
 
   const firstName = getFirstName(userRecord?.fullName, 'Candidate');
+
+  const homeSearchResults = useMemo(() => {
+    if (!dashboardSearch.trim()) return [];
+    return filterAndSortJobs(allJobs, { q: dashboardSearch, sort: 'newest' });
+  }, [allJobs, dashboardSearch]);
 
   const allScholarships = useMemo(() => {
     const byId = new Map<string, ScholarshipRecord>();
@@ -796,20 +802,101 @@ export function SeekerDashboard({
                 </h1>
                 <p className="text-base text-[#5E575D]">Find your next opportunity.</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setTab('jobs')}
-                className="w-full lg:w-96 bg-white rounded-full px-5 py-3.5 shadow-sm flex items-center justify-between gap-3 text-sm text-[#777078] hover:shadow-md transition-all cursor-pointer"
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setJobsInitialQuery(dashboardSearch.trim());
+                  setTab('jobs');
+                }}
+                className="w-full lg:w-[26rem] bg-white rounded-full pl-5 pr-2 py-2 shadow-sm flex items-center gap-2"
               >
-                <span className="inline-flex items-center gap-2.5 truncate">
-                  <Search className="w-4 h-4 text-[#A94F68]" />
-                  Search {allJobs.length > 0 ? allJobs.length.toLocaleString() : 'available'} jobs...
-                </span>
-                <span className="w-9 h-9 rounded-full bg-[#A94F68] text-white flex items-center justify-center shrink-0">
-                  <Briefcase className="w-4 h-4" />
-                </span>
-              </button>
+                <Search className="w-4 h-4 text-[#A94F68] shrink-0" />
+                <input
+                  type="search"
+                  value={dashboardSearch}
+                  onChange={(e) => setDashboardSearch(e.target.value)}
+                  placeholder={`Search ${allJobs.length > 0 ? allJobs.length.toLocaleString() : 'available'} jobs...`}
+                  className="flex-1 min-w-0 bg-transparent text-sm text-[#242124] placeholder:text-[#777078] outline-none"
+                />
+                {dashboardSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setDashboardSearch('')}
+                    aria-label="Clear search"
+                    className="w-7 h-7 rounded-full flex items-center justify-center text-[#777078] hover:text-[#242124] cursor-pointer shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className="h-9 px-4 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white text-xs font-semibold whitespace-nowrap cursor-pointer shrink-0"
+                >
+                  Search
+                </button>
+              </form>
             </section>
+
+            {dashboardSearch.trim().length > 0 && (
+              <section className="bg-white rounded-[24px] border border-[#EBE2E2] p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm text-[#5E575D]">
+                    <span className="font-bold text-[#242124] tabular-nums">
+                      {homeSearchResults.length.toLocaleString()}
+                    </span>{' '}
+                    matching {homeSearchResults.length === 1 ? 'job' : 'jobs'} for &ldquo;{dashboardSearch.trim()}&rdquo;
+                  </p>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setDashboardSearch('')}
+                      className="text-xs font-semibold text-[#777078] hover:text-[#242124] cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                    {homeSearchResults.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setJobsInitialQuery(dashboardSearch.trim());
+                          setTab('jobs');
+                        }}
+                        className="text-xs font-semibold text-[#A94F68] hover:text-[#8D3E54] cursor-pointer"
+                      >
+                        View all results &gt;
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {homeSearchResults.length === 0 ? (
+                  <p className="text-sm text-[#777078] py-4 text-center">
+                    No matching jobs found. Try a different keyword.
+                  </p>
+                ) : (
+                  <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    {homeSearchResults.slice(0, 8).map((job) => (
+                      <JobCard
+                        key={`dash-search-${job.id}`}
+                        job={job}
+                        onOpen={setSelectedJob}
+                        isSaved={savedIds.has(job.id)}
+                        onToggleSave={(j) =>
+                          void handleToggleSave({
+                            opportunityId: j.id,
+                            opportunityType: 'job',
+                            title: j.title,
+                            organization: j.companyName,
+                            country: j.destinationCountry,
+                            sourceName: j.sourceName,
+                          })
+                        }
+                        compact
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
 
             {/* Quick action cards */}
             <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -917,6 +1004,7 @@ export function SeekerDashboard({
             firestoreScholarships={scholarships}
             firestoreCompanies={companies}
             jobsLoading={jobsLoading}
+            initialQuery={jobsInitialQuery}
             recommendedCategory={seekerProfile?.jobCategory}
             recommendedCountry={seekerProfile?.preferredDestination}
             savedIds={savedIds}
@@ -1336,9 +1424,6 @@ export function SeekerDashboard({
             sourceName: job.sourceName,
           })
         }
-        onReport={(job) => {
-          setReportTarget({ id: job.id, title: job.title, sourceName: job.sourceName || 'Employer Posted' });
-        }}
         onClose={() => setSelectedJob(null)}
         onApply={handleApply}
         onRedirectToProfile={(job) => {
@@ -1387,15 +1472,6 @@ export function SeekerDashboard({
           setTab('payment');
         }}
         onRedirectToAuth={() => {}}
-      />
-      <ReportListingModal
-        open={Boolean(reportTarget)}
-        opportunityId={reportTarget?.id || ''}
-        opportunityTitle={reportTarget?.title || ''}
-        sourceName={reportTarget?.sourceName}
-        reporterId={firebaseUser?.uid || userRecord?.uid}
-        reporterEmail={userRecord?.email}
-        onClose={() => setReportTarget(null)}
       />
     </div>
   );

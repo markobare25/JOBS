@@ -4,8 +4,6 @@ import {
   AlertCircle,
   CheckCircle2,
   Loader2,
-  RefreshCw,
-  ShieldCheck,
   Smartphone,
 } from 'lucide-react';
 import { AGENCY_FEE_USD } from '../types';
@@ -22,7 +20,6 @@ import {
   convertUsdAmount,
   DEFAULT_FALLBACK_RATES,
   formatAmountWithCode,
-  formatRateDate,
   getPaymentCountryConfig,
   isValidKenyanPhone,
   PAYMENT_COUNTRIES,
@@ -60,7 +57,6 @@ export function PaymentScreen({
       selected: null,
     };
   });
-  const [fxLoading, setFxLoading] = useState(false);
 
   const [stage, setStage] = useState<PaymentStage>('form');
   const [pendingRef, setPendingRef] = useState('');
@@ -108,13 +104,8 @@ export function PaymentScreen({
   const loadRates = useCallback(
     async (targetCountry: string, forceRefresh = false) => {
       if (!targetCountry.trim()) return;
-      setFxLoading(true);
-      try {
-        const data = await fetchExchangeRates(targetCountry, feeUsd, forceRefresh);
-        setFxData(data);
-      } finally {
-        setFxLoading(false);
-      }
+      const data = await fetchExchangeRates(targetCountry, feeUsd, forceRefresh);
+      setFxData(data);
     },
     [feeUsd]
   );
@@ -130,23 +121,8 @@ export function PaymentScreen({
   const isKenyaMpesa =
     hasCountry && countryConfig.name === 'Kenya' && selectedMethodObj?.provider === 'mpesa';
 
-  const gatewayReady = providerConfig
-    ? isKenyaMpesa
-      ? providerConfig.mpesaConfigured
-      : providerConfig.flutterwaveConfigured
-    : true;
-
   const convertedAmount = fxData.selected?.localAmount ?? convertUsdAmount(feeUsd, countryConfig.currency, DEFAULT_FALLBACK_RATES[countryConfig.currency] ?? 1);
-  const exchangeRate = fxData.selected?.rate ?? DEFAULT_FALLBACK_RATES[countryConfig.currency] ?? 1;
   const formattedLocalAmount = formatAmountWithCode(convertedAmount, countryConfig.currency);
-  const rateSourceLabel =
-    fxData.source === 'live'
-      ? 'Live rate'
-      : fxData.source === 'firestore'
-      ? 'Cached server rate'
-      : fxData.source === 'cached'
-      ? 'Last cached rate'
-      : 'Configured fallback rate';
 
   const handleInitiatePayment = async () => {
     if (!userRecord) return;
@@ -386,17 +362,12 @@ export function PaymentScreen({
 
   return (
     <div className="max-w-lg mx-auto bg-white rounded-[28px] border border-[#EBE2E2] p-6 sm:p-8 space-y-5">
-      <div className="space-y-1">
-        <h2 className="font-display text-xl font-bold text-[#242124]">Agency Fee Payment</h2>
-        <p className="text-xs text-[#777078]">
-          One-time USD {feeUsd} fee to activate premium on-site job and scholarship applications.
-        </p>
-      </div>
+      <h2 className="font-display text-xl font-bold text-[#242124]">Agency Fee Payment</h2>
 
-      {/* Selected Country */}
+      {/* Country */}
       <div className="space-y-1.5">
         <label htmlFor="payment-country" className="block text-sm font-semibold text-[#242124]">
-          Selected Country
+          Country
         </label>
         <select
           id="payment-country"
@@ -448,7 +419,7 @@ export function PaymentScreen({
           className="flex items-center gap-1.5 text-sm font-semibold text-[#242124]"
         >
           <Smartphone className="w-4 h-4 text-[#A94F68]" />
-          <span>Phone Number{requiresPhone ? ' *' : ' (optional)'}</span>
+          <span>Phone Number</span>
         </label>
         <input
           id="payment-phone"
@@ -461,56 +432,6 @@ export function PaymentScreen({
           className="w-full h-12 rounded-2xl bg-[#F7F5F5] px-4 text-sm text-[#242124] tabular-nums outline-none focus:border-[#A94F68] border border-transparent"
         />
       </div>
-
-      {/* Agency Fee & Converted Local Currency Summary */}
-      <div className="rounded-2xl bg-[#FCF9FA] border border-[#EBE2E2] p-4 space-y-2">
-        <div className="flex items-center justify-between text-sm">
-          <span className="text-[#5E575D]">Agency Fee</span>
-          <span className="font-semibold text-[#242124] tabular-nums">USD {feeUsd.toFixed(2)}</span>
-        </div>
-        {hasCountry ? (
-          <>
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-semibold text-[#242124]">Your Payment Amount</span>
-              <span className="font-display text-xl font-bold text-[#A94F68] tabular-nums">
-                {formattedLocalAmount}
-              </span>
-            </div>
-            <div className="pt-2 border-t border-[#EBE2E2] flex items-center justify-between gap-2 text-[11px] text-[#777078]">
-              <div className="space-y-0.5 tabular-nums">
-                <p>
-                  1 USD = {exchangeRate.toLocaleString('en-US', { maximumFractionDigits: 4 })}{' '}
-                  {countryConfig.currency} ({rateSourceLabel})
-                </p>
-                <p>Exchange rate last updated: {formatRateDate(fxData.updatedAt)}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => void loadRates(country, true)}
-                disabled={fxLoading}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#A94F68] hover:text-[#8D3E54] cursor-pointer shrink-0 disabled:opacity-60"
-                aria-label="Refresh exchange rate"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${fxLoading ? 'animate-spin' : ''}`} />
-                <span>Refresh</span>
-              </button>
-            </div>
-          </>
-        ) : (
-          <p className="text-xs text-[#777078] pt-1 border-t border-[#EBE2E2]">
-            Select your country above to view the local currency amount and payment methods.
-          </p>
-        )}
-      </div>
-
-      {!gatewayReady && (
-        <div className="rounded-2xl bg-[#ECE3DF] p-3.5 flex items-start gap-2.5 text-xs text-[#4A4144] leading-relaxed">
-          <AlertCircle className="w-4 h-4 text-[#A94F68] shrink-0 mt-0.5" />
-          <span>
-            Live {isKenyaMpesa ? 'M-Pesa' : 'card/mobile money'} credentials are not yet active on the server. Submitting records a pending reference only; accounts are activated after verified confirmation.
-          </span>
-        </div>
-      )}
 
       {error && (
         <div className="rounded-2xl bg-[#FDF2F4] border border-[#F0CCD6] p-3 text-sm text-[#8D3E54]">
@@ -525,11 +446,6 @@ export function PaymentScreen({
       >
         <span>{hasCountry ? `Proceed to Pay ${formattedLocalAmount}` : `Proceed to Pay USD ${feeUsd.toFixed(2)}`}</span>
       </button>
-
-      <p className="flex items-center justify-center gap-1.5 text-[11px] text-[#777078] text-center">
-        <ShieldCheck className="w-3.5 h-3.5 text-[#A94F68] shrink-0" />
-        <span>Verified server-side before account activation. Charged once per account.</span>
-      </p>
     </div>
   );
 }

@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   GraduationCap,
   Loader2,
-  Lock,
   MapPin,
   ShieldCheck,
   X,
@@ -218,16 +217,10 @@ export function ScholarshipDetailModal({
               onClick={() => void handleAction()}
               className="inline-flex items-center justify-center gap-2 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white font-semibold text-sm px-7 py-2.5 transition-colors cursor-pointer disabled:opacity-60"
             >
-              {submitting ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : !canApply && isSignedIn ? (
-                <Lock className="w-4 h-4" />
-              ) : null}
+              {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
               <span>
-                {!isSignedIn
+                {!isSignedIn || !canApply
                   ? 'APPLY NOW'
-                  : !canApply
-                  ? 'APPLY NOW · Pay Agency Fee'
                   : !profileCompleted
                   ? 'Complete Profile to Apply'
                   : 'SUBMIT APPLICATION'}

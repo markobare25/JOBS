@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ArrowRight,
   Award,
@@ -16,6 +16,7 @@ import {
   UserRound,
   UtensilsCrossed,
   Wrench,
+  X,
 } from 'lucide-react';
 import {
   APP_IMAGES,
@@ -28,7 +29,11 @@ import {
   PlatformSettings,
   ScholarshipRecord,
 } from '../types';
-import type { JobDatabaseSections, StaticJobDatasetStats } from '../lib/jobDatabase';
+import {
+  filterAndSortJobs,
+  JobDatabaseSections,
+  StaticJobDatasetStats,
+} from '../lib/jobDatabase';
 import { assignUniqueFeaturedImages, AssignedFeaturedJob } from '../lib/featuredImages';
 import { SafeImage } from './ImageCard';
 import { JobCard } from './JobCard';
@@ -37,6 +42,7 @@ interface WelcomeViewProps {
   settings: PlatformSettings;
   stats: StaticJobDatasetStats;
   sections: JobDatabaseSections;
+  allJobs?: JobRecord[];
   jobsLoading?: boolean;
   scholarships?: ScholarshipRecord[];
   onStartJobSeeker: (mode?: 'login' | 'register') => void;
@@ -76,6 +82,7 @@ export function WelcomeView({
   settings,
   stats,
   sections,
+  allJobs = [],
   jobsLoading = false,
   scholarships = [],
   onStartJobSeeker,
@@ -88,6 +95,16 @@ export function WelcomeView({
 }: WelcomeViewProps) {
   const [heroQuery, setHeroQuery] = useState('');
   const [heroCountry, setHeroCountry] = useState('All');
+
+  const isLiveSearching = heroQuery.trim().length > 0 || heroCountry !== 'All';
+  const liveSearchResults = useMemo(() => {
+    if (!isLiveSearching) return [];
+    return filterAndSortJobs(allJobs, {
+      q: heroQuery,
+      country: heroCountry,
+      sort: 'newest',
+    });
+  }, [allJobs, heroQuery, heroCountry, isLiveSearching]);
 
   const handleHeroSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -253,17 +270,27 @@ export function WelcomeView({
         </section>
 
         {/* Main Search Bar */}
-        <section className="bg-white rounded-[28px] border border-[#EBE2E2] p-5 sm:p-6 shadow-sm">
+        <section className="bg-white rounded-[28px] border border-[#EBE2E2] p-5 sm:p-6 shadow-sm space-y-5">
           <form onSubmit={handleHeroSearch} className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
             <div className="flex-1 flex items-center gap-2.5 h-12 rounded-full bg-[#F7F5F5] px-5">
               <Search className="w-4 h-4 text-[#A94F68] shrink-0" />
               <input
-                type="text"
+                type="search"
                 value={heroQuery}
                 onChange={(e) => setHeroQuery(e.target.value)}
                 placeholder="Search jobs, companies or keywords"
                 className="flex-1 min-w-0 bg-transparent text-sm text-[#242124] placeholder:text-[#777078] outline-none"
               />
+              {heroQuery && (
+                <button
+                  type="button"
+                  onClick={() => setHeroQuery('')}
+                  aria-label="Clear search"
+                  className="text-[#777078] hover:text-[#242124] cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
             </div>
             <select
               value={heroCountry}
@@ -286,13 +313,79 @@ export function WelcomeView({
             </button>
             <button
               type="button"
-              onClick={() => onBrowseJobs({ tab: 'visa', visaOnly: true, searchQuery: heroQuery.trim() || undefined })}
+              onClick={() =>
+                onBrowseJobs({
+                  tab: 'visa',
+                  visaOnly: true,
+                  country: heroCountry !== 'All' ? heroCountry : undefined,
+                  searchQuery: heroQuery.trim() || undefined,
+                })
+              }
               className="h-12 rounded-full bg-[#E9EED8] hover:bg-[#DCE4C5] text-[#354624] font-semibold text-sm px-5 whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Globe2 className="w-4 h-4" />
               Visa Sponsorship Jobs
             </button>
           </form>
+
+          {isLiveSearching && (
+            <div className="pt-4 border-t border-[#EBE2E2] space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm text-[#5E575D]">
+                  <span className="font-bold text-[#242124] tabular-nums">
+                    {liveSearchResults.length.toLocaleString()}
+                  </span>{' '}
+                  matching {liveSearchResults.length === 1 ? 'job' : 'jobs'}
+                  {heroQuery.trim() ? ` for "${heroQuery.trim()}"` : ''}
+                  {heroCountry !== 'All' ? ` in ${heroCountry}` : ''}
+                </p>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeroQuery('');
+                      setHeroCountry('All');
+                    }}
+                    className="text-xs font-semibold text-[#777078] hover:text-[#242124] cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                  {liveSearchResults.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onBrowseJobs({
+                          country: heroCountry !== 'All' ? heroCountry : undefined,
+                          tab: 'jobs',
+                          searchQuery: heroQuery.trim() || undefined,
+                        })
+                      }
+                      className="text-xs font-semibold text-[#A94F68] hover:text-[#8D3E54] cursor-pointer"
+                    >
+                      View all results &gt;
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {liveSearchResults.length === 0 ? (
+                <p className="text-sm text-[#777078] py-4 text-center">
+                  No matching jobs found. Try another keyword or clear the country filter.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  {liveSearchResults.slice(0, 8).map((job) => (
+                    <JobCard
+                      key={`live-${job.id}`}
+                      job={job}
+                      onOpen={onSelectJob}
+                      compact
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </section>
 
         {/* Real Database Counts */}

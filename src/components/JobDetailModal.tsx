@@ -4,10 +4,8 @@ import {
   Bookmark,
   CalendarDays,
   CheckCircle2,
-  Flag,
   Globe2,
   Loader2,
-  Lock,
   MapPin,
   Plane,
   ShieldCheck,
@@ -26,7 +24,6 @@ interface JobDetailModalProps {
   isEmployerOrAdmin: boolean;
   isSaved?: boolean;
   onToggleSave?: (job: JobRecord) => void;
-  onReport?: (job: JobRecord) => void;
   onClose: () => void;
   onApply: (job: JobRecord, coverNote: string) => Promise<void>;
   onRedirectToProfile?: (job: JobRecord) => void;
@@ -43,7 +40,6 @@ export function JobDetailModal({
   isEmployerOrAdmin,
   isSaved = false,
   onToggleSave,
-  onReport,
   onClose,
   onApply,
   onRedirectToProfile,
@@ -288,31 +284,11 @@ export function JobDetailModal({
           )}
         </div>
 
-        <div className="p-4 sm:p-5 border-t border-[#EBE2E2] bg-white flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-full border border-[#DDD4D4] text-[#242124] font-semibold text-sm px-5 py-2.5 hover:bg-[#F7F5F5] cursor-pointer"
-            >
-              Close
-            </button>
-            {onReport && (
-              <button
-                type="button"
-                onClick={() => onReport(job)}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#777078] hover:text-[#A94F68] px-3 py-2 cursor-pointer"
-              >
-                <Flag className="w-3.5 h-3.5" />
-                Report
-              </button>
-            )}
-          </div>
-
+        <div className="p-4 sm:p-5 border-t border-[#EBE2E2] bg-white flex items-center justify-center shrink-0">
           {isEmployerOrAdmin ? (
             <span className="text-xs text-[#777078]">Viewing in employer preview</span>
           ) : alreadyApplied ? (
-            <span className="inline-flex items-center gap-2 rounded-full bg-[#E9EED8] text-[#354624] font-semibold text-sm px-6 py-2.5">
+            <span className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#E9EED8] text-[#354624] font-semibold text-sm px-6 py-3">
               <CheckCircle2 className="w-4 h-4" />
               Applied
             </span>
@@ -321,18 +297,12 @@ export function JobDetailModal({
               type="button"
               disabled={submitting}
               onClick={() => void handleAction()}
-              className="inline-flex items-center justify-center gap-2 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white font-semibold text-sm px-7 py-2.5 transition-colors cursor-pointer disabled:opacity-60"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white font-semibold text-sm px-7 py-3 transition-colors cursor-pointer disabled:opacity-60"
             >
-              {submitting ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : !canApply && isSignedIn ? (
-                <Lock className="w-4 h-4" />
-              ) : null}
+              {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
               <span>
-                {!isSignedIn
+                {!isSignedIn || !canApply
                   ? 'APPLY NOW'
-                  : !canApply
-                  ? 'APPLY NOW · Pay Agency Fee'
                   : !profileCompleted
                   ? 'Complete Profile to Apply'
                   : 'SUBMIT APPLICATION'}

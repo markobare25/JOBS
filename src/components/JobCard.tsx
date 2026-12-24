@@ -6,7 +6,6 @@ import {
   Building2,
   CalendarDays,
   Clock,
-  Flag,
   Globe2,
   MapPin,
 } from 'lucide-react';
@@ -18,7 +17,6 @@ interface JobCardProps {
   onOpen: (job: JobRecord) => void;
   onApplyClick?: (job: JobRecord) => void;
   onToggleSave?: (job: JobRecord) => void;
-  onReport?: (job: JobRecord) => void;
   isSaved?: boolean;
   compact?: boolean;
   /**
@@ -35,7 +33,6 @@ export function JobCard({
   onOpen,
   onApplyClick,
   onToggleSave,
-  onReport,
   isSaved = false,
   compact = false,
   showImage = false,
@@ -176,7 +173,7 @@ export function JobCard({
       </div>
 
       <div className="pt-2.5 border-t border-[#F2ECEB] space-y-2.5">
-        {(displaySalary || (!compact && job.deadline) || (onReport && !compact)) && (
+        {(displaySalary || (!compact && job.deadline)) && (
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               {displaySalary && (
@@ -192,19 +189,6 @@ export function JobCard({
                 </p>
               )}
             </div>
-            {onReport && !compact && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onReport(job);
-                }}
-                aria-label="Report suspicious listing"
-                className="w-8 h-8 rounded-full hover:bg-[#FDF2F4] text-[#8E868C] hover:text-[#A94F68] flex items-center justify-center shrink-0 cursor-pointer"
-              >
-                <Flag className="w-3.5 h-3.5" />
-              </button>
-            )}
           </div>
         )}
 

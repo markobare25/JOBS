@@ -462,8 +462,22 @@ export function filterAndSortJobs(jobs: JobRecord[], params: JobFilterParams): J
       if (val < minSal) return false;
     }
     if (q) {
-      const hay = `${job.title} ${job.companyName} ${job.destinationCountry} ${job.location} ${job.city || ''} ${job.category} ${job.industry || ''} ${job.employmentType} ${job.sourceName || ''}`.toLowerCase();
-      if (!hay.includes(q)) return false;
+      const tokens = q.split(/\s+/).filter(Boolean);
+      const hay = `${job.title} ${job.companyName} ${job.destinationCountry} ${job.location} ${job.city || ''} ${job.category} ${job.industry || ''} ${job.employmentType} ${job.sourceName || ''} ${job.shortDescription || ''} ${job.qualifications || ''} ${job.description || ''}`.toLowerCase();
+      const aliasMap: Record<string, string> = {
+        uk: 'united kingdom',
+        usa: 'united states',
+        us: 'united states',
+        uae: 'united arab emirates',
+      };
+      const matchesAll = tokens.every((token) => {
+        if (hay.includes(token)) return true;
+        const alias = aliasMap[token];
+        if (alias && hay.includes(alias)) return true;
+        if (token.length > 4 && token.endsWith('s') && hay.includes(token.slice(0, -1))) return true;
+        return false;
+      });
+      if (!matchesAll) return false;
     }
     return true;
   });

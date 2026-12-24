@@ -437,11 +437,19 @@ export function OpportunityHub({
         </div>
 
         {/* Main Search Bar */}
-        <div className="max-w-4xl mx-auto flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setPage(1);
+            const target = document.getElementById('opportunity-results');
+            target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+          className="max-w-4xl mx-auto flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
+        >
           <div className="flex-1 flex items-center gap-2 bg-white rounded-full pl-5 pr-2 py-2 shadow-sm">
             <Search className="w-5 h-5 text-[#777078] shrink-0" />
             <input
-              type="text"
+              type="search"
               value={queryInput}
               onChange={(e) => {
                 setQueryInput(e.target.value);
@@ -483,6 +491,14 @@ export function OpportunityHub({
             </button>
           </div>
 
+          <button
+            type="submit"
+            className="h-12 px-6 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+          >
+            <Search className="w-4 h-4" />
+            Search
+          </button>
+
           {isJobTab && (
             <button
               type="button"
@@ -502,7 +518,7 @@ export function OpportunityHub({
               Visa Sponsorship Jobs
             </button>
           )}
-        </div>
+        </form>
 
         {/* Expanded Filter Drawer */}
         {showFilters && (
@@ -659,7 +675,7 @@ export function OpportunityHub({
 
       {/* JOBS, VISA SPONSORSHIP & INTERNSHIPS */}
       {isJobTab && (
-        <div className="space-y-5">
+        <div id="opportunity-results" className="space-y-5 scroll-mt-20">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-[#777078]">
               Showing{' '}
@@ -796,13 +812,6 @@ export function OpportunityHub({
                               sourceName: j.sourceName,
                             })
                         : undefined
-                    }
-                    onReport={(j) =>
-                      setReportTarget({
-                        id: j.id,
-                        title: j.title,
-                        sourceName: j.sourceName || 'Employer Posted',
-                      })
                     }
                   />
                 ))}

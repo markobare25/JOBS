@@ -229,6 +229,7 @@ function AppContent() {
       setInitialWorkMode(opts?.workMode || 'All');
       setInitialExperience(opts?.experience || 'All');
       navigate('jobs', authMode, nextTab);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     },
     [authMode, navigate]
   );
@@ -494,6 +495,7 @@ function AppContent() {
         settings={platformSettings}
         stats={stats}
         sections={sections}
+        allJobs={allJobs}
         jobsLoading={jobsLoading}
         scholarships={scholarships}
         onStartJobSeeker={(mode = 'register') => navigate('auth', mode)}
