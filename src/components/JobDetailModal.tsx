@@ -8,7 +8,6 @@ import {
   Loader2,
   MapPin,
   Plane,
-  ShieldCheck,
   X,
 } from 'lucide-react';
 import { JobRecord } from '../types';
@@ -197,18 +196,8 @@ export function JobDetailModal({
               {job.relocationAssistance ? 'Relocation support mentioned' : 'Relocation not confirmed'}
             </span>
             {job.experienceLevel && <span>Experience: {job.experienceLevel}</span>}
-            {job.workMode && <span className="capitalize">Mode: {job.workMode}</span>}
+            <span>Mode: On-site (Physical attendance required)</span>
             {job.eligibleNationalities && <span>Eligibility: {job.eligibleNationalities}</span>}
-          </div>
-
-          <div className="rounded-2xl bg-[#FCF4F6] border border-[#EBCAD3] p-4 flex items-start gap-3 text-xs text-[#5F2536] leading-relaxed">
-            <ShieldCheck className="w-5 h-5 text-[#A94F68] shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <p className="font-semibold">Premium Member On-Site Application</p>
-              <p>
-                All applications are submitted directly inside Terralink Careers and processed by our agency team for premium members only. No external applications are required.
-              </p>
-            </div>
           </div>
 
           <div className="space-y-4 text-sm text-[#4A454B] leading-relaxed">

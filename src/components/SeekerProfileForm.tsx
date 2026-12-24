@@ -477,7 +477,7 @@ export function SeekerProfileForm({ onSubmitted, pendingJobTitle }: SeekerProfil
             <input type="text" maxLength={240} value={languages} onChange={(e) => setLanguages(e.target.value)} placeholder="e.g., English, Swahili, German" className={inputCls} />
           </Field>
           <Field label="Employment preferences">
-            <input type="text" maxLength={240} value={employmentPreferences} onChange={(e) => setEmploymentPreferences(e.target.value)} placeholder="e.g., Full-time, Shift work, Remote, Contract" className={inputCls} />
+            <input type="text" maxLength={240} value={employmentPreferences} onChange={(e) => setEmploymentPreferences(e.target.value)} placeholder="e.g., Full-time, Shift work, On-site, Contract" className={inputCls} />
           </Field>
           <Field label="Preferred countries">
             <input type="text" maxLength={300} value={preferredCountries} onChange={(e) => setPreferredCountries(e.target.value)} placeholder="e.g., United Kingdom, Germany, Canada, UAE" className={inputCls} />

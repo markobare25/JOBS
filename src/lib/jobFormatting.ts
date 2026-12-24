@@ -119,13 +119,13 @@ export function cleanJobTitle(rawTitle?: string | null): string {
     .replace(/\s{2,}/g, ' ')
     .trim();
 
-  // Hard cap to avoid overcrowding on mobile cards (max 6 words / 46 chars)
+  // Hard cap to avoid overcrowding on mobile cards (max 6 words / 48 chars)
   const words = title.split(' ');
   if (words.length > 6) {
     title = words.slice(0, 6).join(' ');
   }
-  if (title.length > 46) {
-    const cut = title.slice(0, 46);
+  if (title.length > 48) {
+    const cut = title.slice(0, 48);
     const lastSpace = cut.lastIndexOf(' ');
     title = (lastSpace > 20 ? cut.slice(0, lastSpace) : cut).trim();
   }
@@ -133,7 +133,12 @@ export function cleanJobTitle(rawTitle?: string | null): string {
   if ((title.match(/\(/g) || []).length > (title.match(/\)/g) || []).length) {
     title = title.replace(/\s*\([^)]*$/, '').trim();
   }
-  title = title.replace(/\s*[-/:,|]+\s*$/g, '').trim();
+  const stripTrailing = (s: string) =>
+    s
+      .replace(/\s+(?:&|and|or|of|in|at|for|with|to|by|the|a|an|on)\s*$/i, '')
+      .replace(/\s*[-/:,|&;.]+\s*$/g, '')
+      .trim();
+  title = stripTrailing(stripTrailing(title));
 
   return title || 'Open Position';
 }
@@ -159,119 +164,316 @@ function splitToBriefBullets(raw: string | undefined, maxItems = 4): string[] {
 const ROLE_BRIEF_DEFAULTS: Record<string, { qualifications: string[]; skills: string[]; responsibilities: string[] }> = {
   nursing: {
     qualifications: [
-      'Relevant nursing or caregiving qualification / certificate',
-      'Active license or registration where required by country',
-      'Good English communication and patient care record',
+      'Degree or diploma in Nursing with active license (for Nurse roles)',
+      'Care Certificate / CNA training and background check (for Care roles)',
+      'Good English communication and commitment to patient safety',
     ],
-    skills: ['Patient Care', 'Vital Signs', 'Medication Safety', 'Teamwork', 'Record Keeping'],
+    skills: ['Patient Care', 'Vital Signs', 'Infection Control', 'Teamwork', 'Record Keeping'],
     responsibilities: [
-      'Provide safe, compassionate daily care to patients or residents',
-      'Monitor health status and update clinical care records',
-      'Work closely with nurses, doctors, and support staff',
+      'Provide safe, compassionate daily care or sample collection on site',
+      'Monitor patient comfort and update clinical care records',
+      'Work closely with nurses, doctors, and clinic support teams',
+    ],
+  },
+  healthcare: {
+    qualifications: [
+      'Accredited medical, clinical, or allied health degree for the role',
+      'Active professional registration or license where required',
+      'Relevant clinical experience and clean background check',
+    ],
+    skills: ['Clinical Care', 'Infection Control', 'Documentation', 'Patient Safety', 'Communication'],
+    responsibilities: [
+      'Support or treat patients physically at the clinic or hospital',
+      'Maintain accurate, confidential medical records',
+      'Coordinate patient care plans with healthcare colleagues',
+    ],
+  },
+  lab: {
+    qualifications: [
+      'Degree or diploma in Laboratory Science, Biology, Chemistry, or Phlebotomy',
+      'Relevant laboratory certification where required by law',
+      'Strong accuracy and commitment to lab safety protocols',
+    ],
+    skills: ['Sample Analysis', 'Quality Control', 'Lab Safety', 'Equipment Calibration', 'Data Logging'],
+    responsibilities: [
+      'Collect, prepare, and analyze samples on site using lab equipment',
+      'Perform routine quality checks and maintain clean instruments',
+      'Record accurate test results in laboratory information systems',
     ],
   },
   cleaning: {
     qualifications: [
-      'Basic secondary education; prior cleaning experience helpful',
-      'Ability to follow hygiene and health & safety checklists',
-      'Reliable, punctual, and physically fit for shift work',
+      'No formal academic degree required; secondary school education helpful',
+      'Ability to follow hygiene and workplace safety checklists',
+      'Reliable, punctual, and physically fit for on-site shift work',
     ],
     skills: ['Sanitation', 'Safety Procedures', 'Attention to Detail', 'Time Management', 'Teamwork'],
     responsibilities: [
-      'Clean and maintain assigned facilities, rooms, or work areas',
-      'Restock supplies and report maintenance issues promptly',
-      'Follow chemical handling and workplace safety rules',
+      'Clean and sanitize assigned rooms, floors, and communal areas',
+      'Restock supplies and dispose of waste following safety rules',
+      'Report hazards or maintenance issues promptly to supervisors',
     ],
   },
   warehouse: {
     qualifications: [
-      'Secondary school certificate; warehouse experience is a plus',
-      'Comfortable with physical tasks, packing, or shift schedules',
-      'Forklift license beneficial for operator roles',
+      'No formal degree required for general operative roles; secondary school preferred',
+      'Comfortable with physical shift tasks and basic scanner/IT use',
+      'Valid forklift operator license required for forklift roles',
     ],
     skills: ['Packing & Picking', 'Stock Handling', 'Safety Awareness', 'Reliability', 'Teamwork'],
     responsibilities: [
       'Pick, pack, sort, and label goods accurately for dispatch',
-      'Load and unload deliveries while keeping the area tidy',
-      'Follow daily production targets and safety guidelines',
+      'Receive deliveries and keep warehouse work areas safe and tidy',
+      'Follow daily production targets and safety guidelines on site',
     ],
   },
   driving: {
     qualifications: [
-      'Valid driving license matching the required vehicle class',
-      'Clean driving record and basic route navigation skills',
-      'Prior commercial, delivery, or fleet experience preferred',
+      'Valid driving license matching the vehicle class (CDL/HGV/LGV for heavy trucks)',
+      'Clean driving record and medical fitness check',
+      'Basic route navigation and commercial driving experience preferred',
     ],
     skills: ['Safe Driving', 'Route Planning', 'Vehicle Checks', 'Time Management', 'Customer Care'],
     responsibilities: [
-      'Safely transport goods or passengers to scheduled destinations',
-      'Complete daily vehicle inspections and delivery logs',
-      'Communicate clearly with dispatch and customers',
+      'Transport goods or passengers safely to scheduled destinations',
+      'Complete pre-trip and post-trip vehicle safety inspections',
+      'Keep accurate delivery logs and communicate with dispatch',
     ],
   },
   hospitality: {
     qualifications: [
-      'Prior kitchen, hotel, or customer-facing experience helpful',
-      'Food hygiene or hospitality certificate is an advantage',
-      'Friendly attitude and flexibility for weekend/evening shifts',
+      'No formal degree required for entry-level kitchen, wait, or housekeeping roles',
+      'Food hygiene certificate helpful for kitchen staff; culinary training for Chefs',
+      'Friendly guest service attitude and flexible shift availability',
     ],
     skills: ['Food Hygiene', 'Guest Service', 'Teamwork', 'Speed & Accuracy', 'Communication'],
     responsibilities: [
-      'Support food prep, dining service, or guest housekeeping',
-      'Keep kitchen and service areas clean and well stocked',
-      'Deliver welcoming service to guests at all times',
+      'Prepare food, serve guests, or clean and restock rooms on site',
+      'Follow strict food hygiene, sanitation, and safety standards',
+      'Coordinate smoothly with kitchen, reception, and housekeeping teams',
     ],
   },
   security: {
     qualifications: [
-      'Secondary school certificate and clean background check',
-      'Security guard license / SIA badge where required',
-      'Good observation, reporting, and communication skills',
+      'Secondary school certificate and clean criminal background check',
+      'Valid security guard license (e.g., SIA badge / state license) where required',
+      'Good observation, calm judgment, and clear reporting skills',
     ],
     skills: ['Access Control', 'Patrol & Monitoring', 'Incident Reporting', 'Calmness', 'Alertness'],
     responsibilities: [
-      'Monitor entrances, premises, and CCTV systems on shift',
-      'Greet visitors, verify passes, and keep accurate logs',
+      'Patrol premises and monitor entrances, alarms, and CCTV systems on shift',
+      'Verify visitor passes and keep accurate site access logs',
       'Respond calmly to alarms, emergencies, and inquiries',
     ],
   },
   trades: {
     qualifications: [
-      'Relevant vocational certificate, trade test, or apprenticeship',
-      'Practical hands-on experience in the trade',
-      'Understanding of site safety and tool handling standards',
+      'Vocational trade certificate, diploma, or completed apprenticeship',
+      'Relevant trade license where legally required',
+      'Hands-on site safety and tool handling awareness',
     ],
     skills: ['Troubleshooting', 'Safety Standards', 'Tool Operation', 'Quality Checks', 'Teamwork'],
     responsibilities: [
-      'Install, inspect, repair, or maintain systems and equipment',
-      'Read work orders and follow safety protocols on site',
-      'Report completed tasks and material needs accurately',
+      'Install, inspect, repair, or maintain physical equipment on site',
+      'Read work orders or blueprints and follow safety rules',
+      'Record completed tasks and material needs accurately',
+    ],
+  },
+  construction: {
+    qualifications: [
+      'Construction trade card (e.g., CSCS/OSHA), apprenticeship, or civil degree',
+      'Physical fitness and practical site safety knowledge',
+      'Experience following project drawings and building standards',
+    ],
+    skills: ['Site Safety', 'Blueprint Reading', 'Equipment Use', 'Quality Control', 'Teamwork'],
+    responsibilities: [
+      'Perform or supervise physical construction work on the job site',
+      'Follow drawings, schedules, and quality inspection checks',
+      'Enforce workplace health and safety standards daily',
+    ],
+  },
+  software: {
+    qualifications: [
+      'Bachelor degree in Computer Science or equivalent practical experience',
+      'Proficiency in relevant programming languages, frameworks, and Git',
+      'Strong debugging, testing, and collaborative problem-solving skills',
+    ],
+    skills: ['Software Design', 'Code Testing', 'Debugging', 'Version Control', 'Collaboration'],
+    responsibilities: [
+      'Design, write, test, and maintain software systems on site',
+      'Review code and document technical architecture clearly',
+      'Collaborate with product and engineering teams to ship features',
+    ],
+  },
+  ai: {
+    qualifications: [
+      'Bachelor or advanced degree in Computer Science, Data Science, or Math',
+      'Hands-on experience with Python, statistics, and ML frameworks',
+      'Ability to validate model quality on real-world datasets',
+    ],
+    skills: ['Python', 'Machine Learning', 'Statistics', 'Data Analysis', 'Model Evaluation'],
+    responsibilities: [
+      'Build, test, and deploy analytical or machine learning models',
+      'Clean and inspect datasets to ensure accurate model behavior',
+      'Work on site with engineers and teams to solve operational problems',
+    ],
+  },
+  cybersecurity: {
+    qualifications: [
+      'Degree in Cybersecurity, IT, Computer Science, or equivalent experience',
+      'Security certifications (e.g., Security+, CISSP, CEH) are an advantage',
+      'Understanding of network security, access controls, and audits',
+    ],
+    skills: ['Threat Monitoring', 'Access Controls', 'Incident Response', 'Risk Auditing', 'Compliance'],
+    responsibilities: [
+      'Monitor systems and networks for security vulnerabilities on site',
+      'Investigate alerts and enforce strong access policies',
+      'Document audits, patches, and security awareness procedures',
+    ],
+  },
+  it: {
+    qualifications: [
+      'Diploma or degree in IT, Computer Systems, or equivalent experience',
+      'Familiarity with hardware, networks, databases, or support ticketing',
+      'Vendor certifications (CompTIA, Microsoft, Cisco, AWS) helpful',
+    ],
+    skills: ['Troubleshooting', 'Networking', 'User Support', 'System Admin', 'Documentation'],
+    responsibilities: [
+      'Install, maintain, and troubleshoot IT hardware and systems on site',
+      'Resolve user support tickets and manage secure access',
+      'Maintain backups, configurations, and technical documentation',
+    ],
+  },
+  engineering: {
+    qualifications: [
+      'Degree or higher diploma in the relevant engineering discipline',
+      'Hands-on project experience with safety and quality standards',
+      'Strong analytical and technical problem-solving skills',
+    ],
+    skills: ['Engineering Design', 'Process Control', 'Troubleshooting', 'Safety Compliance', 'Documentation'],
+    responsibilities: [
+      'Design, test, and improve physical systems or processes on site',
+      'Diagnose performance defects and verify safety compliance',
+      'Collaborate with technicians and managers on project delivery',
+    ],
+  },
+  accounting: {
+    qualifications: [
+      'Degree in Accounting, Finance, Economics, or related field',
+      'Proficiency with spreadsheets and accounting/ERP software',
+      'CPA, ACCA, or CFA helpful for senior or chartered roles',
+    ],
+    skills: ['Financial Reporting', 'Reconciliation', 'Budgeting', 'Compliance', 'Spreadsheets'],
+    responsibilities: [
+      'Prepare accurate financial statements, reconciliations, or budgets',
+      'Ensure compliance with tax, payroll, and audit requirements',
+      'Analyze costs and advise management on financial controls',
+    ],
+  },
+  logistics: {
+    qualifications: [
+      'Secondary education, diploma, or degree in Supply Chain / Logistics',
+      'Experience with inventory, dispatch, or ERP tracking tools',
+      'Strong planning, scheduling, and supplier coordination skills',
+    ],
+    skills: ['Supply Chain', 'Dispatch Planning', 'Inventory Control', 'Coordination', 'Documentation'],
+    responsibilities: [
+      'Plan and track shipments, orders, and stock levels on site',
+      'Coordinate daily with suppliers, drivers, and carriers',
+      'Ensure timely fulfillment and accurate shipping records',
+    ],
+  },
+  customer_service: {
+    qualifications: [
+      'High school diploma or equivalent qualification',
+      'Clear spoken and written communication with strong patience',
+      'Basic familiarity with CRM, POS, or support computer tools',
+    ],
+    skills: ['Customer Care', 'Active Listening', 'Problem Solving', 'CRM Systems', 'Communication'],
+    responsibilities: [
+      'Handle customer inquiries, bookings, and issues professionally',
+      'Process account updates or orders accurately and promptly',
+      'Log interactions and escalate complex cases to supervisors',
+    ],
+  },
+  sales: {
+    qualifications: [
+      'Diploma or degree in Business, Marketing, or relevant sales experience',
+      'Strong communication, negotiation, and relationship-building skills',
+      'Comfort tracking targets and using basic digital tools',
+    ],
+    skills: ['Client Relations', 'Negotiation', 'Target Delivery', 'Presentation', 'Market Knowledge'],
+    responsibilities: [
+      'Promote products or services and build client relationships on site',
+      'Execute sales, marketing, or merchandising activities',
+      'Track performance metrics and report customer feedback',
+    ],
+  },
+  education: {
+    qualifications: [
+      'Degree in Education or relevant teaching subject area',
+      'Recognized teaching qualification or license where required',
+      'Clean background check and clear classroom communication',
+    ],
+    skills: ['Lesson Planning', 'Instruction', 'Assessment', 'Mentoring', 'Classroom Management'],
+    responsibilities: [
+      'Plan and deliver lessons physically in the classroom or lab',
+      'Assess learner progress and give constructive feedback',
+      'Maintain a safe, inclusive, and focused learning environment',
+    ],
+  },
+  manufacturing: {
+    qualifications: [
+      'Secondary education, vocational diploma, or relevant plant experience',
+      'Understanding of production quality and safety procedures',
+      'Reliable teamwork and attention to operational checklists',
+    ],
+    skills: ['Production Ops', 'Quality Checks', 'Safety Standards', 'Equipment Care', 'Teamwork'],
+    responsibilities: [
+      'Operate or supervise manufacturing processes on the plant floor',
+      'Meet daily output and quality standards safely',
+      'Report faults and maintain accurate shift records',
     ],
   },
   general: {
     qualifications: [
-      'Relevant qualification or practical experience for the role',
-      'Clear communication skills and ability to work in a team',
+      'High school diploma or relevant qualification for the role',
+      'Clear communication skills and ability to work in a team on site',
       'Updated CV showing recent work or training history',
     ],
     skills: ['Communication', 'Organization', 'Problem Solving', 'Reliability', 'Teamwork'],
     responsibilities: [
-      'Carry out daily tasks according to team targets and quality standards',
-      'Collaborate with colleagues and supervisors on key priorities',
+      'Carry out daily on-site tasks according to quality standards',
+      'Collaborate with colleagues and supervisors on team goals',
       'Maintain accurate records and follow company procedures',
     ],
   },
 };
 
 function detectRoleBucket(job: JobRecord): keyof typeof ROLE_BRIEF_DEFAULTS {
-  const hay = `${job.title} ${job.category}`.toLowerCase();
-  if (/(nurse|nursing|caregiv|care worker|healthcare|medical|elderly|home care)/.test(hay)) return 'nursing';
-  if (/(clean|janitor|housekeep|sanitation|domestic|laundry)/.test(hay)) return 'cleaning';
-  if (/(warehouse|factory|picker|packer|production|assembly|plant|general labour|general labor|farm)/.test(hay)) return 'warehouse';
-  if (/(driver|hgv|truck|courier|delivery|forklift|transport|fleet)/.test(hay)) return 'driving';
-  if (/(chef|cook|kitchen|waiter|waitress|hotel|hospitality|restaurant|barista|steward)/.test(hay)) return 'hospitality';
-  if (/(security officer|security guard|patrol|cctv|loss prevention)/.test(hay)) return 'security';
-  if (/(electrician|plumber|welder|mechanic|carpenter|hvac|construct|maintenance|technician)/.test(hay)) return 'trades';
+  const cat = (job.category || '').toLowerCase();
+  const hay = `${job.title} ${cat}`.toLowerCase();
+  if (cat === 'nursing and caregiving' || /(nurse|nursing|caregiv|care worker|elderly|home care|midwife)/.test(hay)) return 'nursing';
+  if (cat === 'healthcare and medical' || /(physician|doctor|pharmacist|therapist|clinical|occupational health|medical officer)/.test(hay)) return 'healthcare';
+  if (cat === 'medical laboratory' || /(laboratory|lab |phlebotom|chemist|microbiolog|fsqa|food quality)/.test(hay)) return 'lab';
+  if (cat === 'cleaning and general labour' || /(clean|janitor|sanitation|laundry|general labour|general labor)/.test(hay)) return 'cleaning';
+  if (cat === 'warehouse and factory' || /(warehouse|factory|picker|packer|storekeeper|forklift)/.test(hay)) return 'warehouse';
+  if (cat === 'driving' || /(driver|hgv|truck|courier|delivery|fleet)/.test(hay)) return 'driving';
+  if (cat === 'hotels and restaurants' || cat === 'hospitality and tourism' || /(chef|cook|kitchen|waiter|waitress|hotel|hospitality|restaurant|barista|steward|housekeep)/.test(hay)) return 'hospitality';
+  if (cat === 'security' || /(security guard|security officer|patrol|cctv|loss prevention)/.test(hay)) return 'security';
+  if (cat === 'construction' || /(construction|civil engineer|site supervisor|scaffolder|quantity surveyor)/.test(hay)) return 'construction';
+  if (cat === 'skilled trades' || /(electrician|plumber|welder|mechanic|carpenter|hvac|maintenance|handyman)/.test(hay)) return 'trades';
+  if (cat === 'cybersecurity' || /(cybersecurity|infosec|soc analyst|appsec)/.test(hay)) return 'cybersecurity';
+  if (cat === 'artificial intelligence' || /(machine learning|data scientist|data science|artificial intelligence|applied scientist)/.test(hay)) return 'ai';
+  if (cat === 'software development' || /(software|developer|frontend|backend|devops|sre|qa engineer|cloud engineer)/.test(hay)) return 'software';
+  if (cat === 'information technology' || /(it support|service desk|help desk|sysadmin|network engineer|data analyst|it operations)/.test(hay)) return 'it';
+  if (cat === 'engineering' || /(engineer|engineering|robotics|propulsion|avionics|wastewater|waste water)/.test(hay)) return 'engineering';
+  if (cat === 'finance and accounting' || /(accountant|accounting|finance|auditor|payroll|tax|compliance|regulatory|billing|collections)/.test(hay)) return 'accounting';
+  if (cat === 'transport and logistics' || /(supply chain|logistics|freight|shipping|procurement|dispatch|customs)/.test(hay)) return 'logistics';
+  if (cat === 'customer service' || /(customer service|customer support|client management|call center|contact center)/.test(hay)) return 'customer_service';
+  if (cat === 'sales and marketing' || /(sales|marketing|account executive|account manager|business development|commercial|retail|brand|growth)/.test(hay)) return 'sales';
+  if (cat === 'education' || /(teacher|tutor|lecturer|instructor|curriculum)/.test(hay)) return 'education';
+  if (cat === 'manufacturing' || /(manufacturing|production|plant manager|assembly)/.test(hay)) return 'manufacturing';
   return 'general';
 }
 

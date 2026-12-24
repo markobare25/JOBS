@@ -138,7 +138,7 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
   const [jCurrency, setJCurrency] = useState('USD');
   const [jEmpType, setJEmpType] = useState('Full-time');
   const [jExpLevel, setJExpLevel] = useState(EXPERIENCE_LEVELS[2]);
-  const [jWorkMode, setJWorkMode] = useState<'on-site' | 'remote' | 'hybrid'>('on-site');
+  const [jWorkMode, setJWorkMode] = useState<'on-site'>('on-site');
   const [jDeadline, setJDeadline] = useState('');
   const [jQuals, setJQuals] = useState('');
   const [jReqDocs, setJReqDocs] = useState('');
@@ -166,7 +166,7 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
   const [eCurrency, setECurrency] = useState('USD');
   const [eEmpType, setEEmpType] = useState('Full-time');
   const [eExpLevel, setEExpLevel] = useState(EXPERIENCE_LEVELS[2]);
-  const [eWorkMode, setEWorkMode] = useState<'on-site' | 'remote' | 'hybrid'>('on-site');
+  const [eWorkMode, setEWorkMode] = useState<'on-site'>('on-site');
   const [eDeadline, setEDeadline] = useState('');
   const [eQuals, setEQuals] = useState('');
   const [eReqDocs, setEReqDocs] = useState('');
@@ -557,7 +557,7 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
     setECurrency(job.currency || 'USD');
     setEEmpType(job.employmentType || 'Full-time');
     setEExpLevel(job.experienceLevel || EXPERIENCE_LEVELS[2]);
-    setEWorkMode(job.workMode || 'on-site');
+    setEWorkMode('on-site');
     setEDeadline(job.deadline || '');
     setEQuals(job.qualifications || '');
     setEReqDocs(job.requiredDocuments || '');
@@ -1180,10 +1180,8 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
                     </select>
                   </Field>
                   <Field label="Work mode">
-                    <select value={jWorkMode} onChange={(e) => setJWorkMode(e.target.value as 'on-site' | 'remote' | 'hybrid')} className={inputCls}>
-                      <option value="on-site">On-site</option>
-                      <option value="remote">Remote</option>
-                      <option value="hybrid">Hybrid</option>
+                    <select value={jWorkMode} onChange={() => setJWorkMode('on-site')} className={inputCls}>
+                      <option value="on-site">On-site (Physical attendance required)</option>
                     </select>
                   </Field>
                   <Field label="Application deadline *">
@@ -1603,12 +1601,10 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
               <Field label="Work Mode">
                 <select
                   value={eWorkMode}
-                  onChange={(e) => setEWorkMode(e.target.value as 'on-site' | 'remote' | 'hybrid')}
+                  onChange={() => setEWorkMode('on-site')}
                   className={inputCls}
                 >
-                  <option value="on-site">On-site</option>
-                  <option value="hybrid">Hybrid</option>
-                  <option value="remote">Remote</option>
+                  <option value="on-site">On-site (Physical attendance required)</option>
                 </select>
               </Field>
               <Field label="Experience Level">

@@ -214,6 +214,7 @@ function normalizeJobRecord(job: JobRecord): JobRecord {
   return {
     ...job,
     title: cleanJobTitle(job.title),
+    workMode: 'on-site',
     salaryLabel: cleanSal || '',
   };
 }
@@ -308,7 +309,6 @@ export function computeDatabaseStats(jobs: JobRecord[], companiesFallback = 0): 
     if (j.visaSponsorship || j.sponsorshipStatus === 'confirmed' || j.sponsorshipStatus === 'subject_to_eligibility') {
       totalVisaSponsored++;
     }
-    if (j.workMode === 'remote') totalRemoteJobs++;
     if (CASUAL_CATEGORIES.has(j.category)) totalCasualJobs++;
     else totalProfessionalJobs++;
   }
@@ -391,11 +391,7 @@ export function buildHomepageSections(jobs: JobRecord[]): JobDatabaseSections {
         HOSPITALITY_POPULAR_RE.test(j.title),
       4
     ),
-    remote: pick(
-      prioritized,
-      (j) => j.workMode === 'remote' || j.destinationCountry === 'Remote / Worldwide',
-      4
-    ),
+    remote: [],
     professional: pick(
       active.slice().sort((a, b) => String(b.publishedAt || '').localeCompare(String(a.publishedAt || ''))),
       (j) => PROFESSIONAL_CATEGORIES.has(j.category),

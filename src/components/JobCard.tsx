@@ -107,11 +107,6 @@ export function JobCard({
                 )}
                 <span className="truncate">{sourceBadge}</span>
               </span>
-              {job.workMode === 'remote' && (
-                <span className="text-[#3E456B] bg-[#DDE0F2] px-2 py-0.5 rounded-full shrink-0">
-                  Remote
-                </span>
-              )}
             </div>
 
             {!hasFeaturedPhoto && onToggleSave && (

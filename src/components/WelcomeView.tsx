@@ -121,7 +121,6 @@ export function WelcomeView({
     { label: 'Countries Represented', value: `${stats.totalCountries}` },
     { label: 'Casual & Skilled', value: stats.totalCasualJobs.toLocaleString() },
     { label: 'Professional Roles', value: stats.totalProfessionalJobs.toLocaleString() },
-    { label: 'Remote Jobs', value: stats.totalRemoteJobs.toLocaleString() },
   ];
 
   const allScholarships = [...scholarships.filter((s) => s.active), ...OFFICIAL_SCHOLARSHIP_PORTALS].slice(0, 6);
@@ -197,7 +196,7 @@ export function WelcomeView({
                 {settings.heroHeading || 'Your Career. Your Future.'}
               </h1>
               <p className="text-base sm:text-lg text-[#554F56] max-w-xl leading-relaxed">
-                Explore verified international, casual, skilled, professional, and remote job opportunities across the globe.
+                Explore verified international, casual, skilled, and professional on-site job opportunities across the globe. Physical attendance is required.
               </p>
             </div>
 
@@ -390,7 +389,7 @@ export function WelcomeView({
 
         {/* Real Database Counts */}
         <section className="space-y-2">
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
             {liveStats.map((stat) => (
               <div
                 key={stat.label}
@@ -548,16 +547,6 @@ export function WelcomeView({
           jobs={sections.warehouseFactory}
           loading={jobsLoading}
           onSeeAll={() => onBrowseJobs({ category: 'Warehouse and Factory', tab: 'jobs' })}
-          onSelectJob={onSelectJob}
-        />
-
-        {/* REMOTE JOBS */}
-        <HomeJobSection
-          title="Remote Jobs"
-          subtitle="Work-from-anywhere roles open to international remote applicants."
-          jobs={sections.remote}
-          loading={jobsLoading}
-          onSeeAll={() => onBrowseJobs({ workMode: 'remote', tab: 'jobs' })}
           onSelectJob={onSelectJob}
         />
 

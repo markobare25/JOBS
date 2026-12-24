@@ -600,10 +600,8 @@ export function OpportunityHub({
                 }}
                 className="w-full h-10 rounded-xl bg-[#F7F5F5] px-3 text-xs font-medium text-[#242124] outline-none"
               >
-                <option value="All">Any mode</option>
-                <option value="remote">Remote</option>
-                <option value="on-site">On-site</option>
-                <option value="hybrid">Hybrid</option>
+                <option value="All">On-site (All)</option>
+                <option value="on-site">On-site (Physical attendance required)</option>
               </select>
             </div>
             <div className="space-y-1">

@@ -476,8 +476,6 @@ export const INTERNATIONAL_COUNTRIES = [
   'Japan',
   'South Korea',
   'Malaysia',
-  // Remote
-  'Remote / Worldwide',
 ];
 
 export const AFRICAN_REGION_COUNTRIES = [
@@ -592,7 +590,6 @@ export const EMPLOYMENT_TYPES = [
   'Temporary',
   'Contract',
   'Permanent',
-  'Remote',
   'Seasonal',
   'Internship',
   'Apprenticeship',
