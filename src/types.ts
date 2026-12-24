@@ -522,7 +522,7 @@ export const DEFAULT_FEE_EXEMPT_COUNTRIES = 'United Kingdom,Canada,Australia,New
 export const CONTACT_CONFIG = {
   phoneDisplay: '+254 700 000 000',
   phoneHref: '+254700000000',
-  whatsappNumber: '254700000000',
+  whatsappNumber: '19125091703',
   email: 'support@terralinkcareers.com',
   telegramHandle: 'TerralinkCareers',
   telegramUrl: 'https://t.me/TerralinkCareers',
