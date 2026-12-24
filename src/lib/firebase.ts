@@ -1,10 +1,10 @@
-import { initializeApp } from 'firebase/app';
+import { getApp, getApps, initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
+const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
 // CRITICAL: Explicit firestoreDatabaseId required for Enterprise/named Firestore databases
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -94,15 +94,35 @@ export function extractSafeErrorMessage(error: unknown, fallback = 'Something we
       return fallback;
     }
   }
-  if (msg.includes('auth/email-already-in-use')) return 'An account with this email already exists.';
+  if (msg.includes('auth/email-already-in-use')) {
+    return 'An account with this email already exists. Please sign in or reset your password.';
+  }
+  if (msg.includes('auth/invalid-email')) {
+    return 'Please enter a valid email address.';
+  }
   if (msg.includes('auth/invalid-credential') || msg.includes('auth/wrong-password') || msg.includes('auth/user-not-found')) {
     return 'Incorrect email or password.';
   }
-  if (msg.includes('auth/weak-password')) return 'Password must be at least 8 characters.';
-  if (msg.includes('auth/too-many-requests')) return 'Too many attempts. Please wait a moment and try again.';
-  if (msg.includes('auth/operation-not-allowed')) {
-    return 'Email/Password sign-in is not yet enabled in Firebase Console (Authentication → Sign-in method). You can continue with Google Sign-In or enable Email/Password.';
+  if (msg.includes('auth/user-disabled')) {
+    return 'This account has been disabled. Please contact support for assistance.';
   }
-  if (msg.includes('auth/popup-closed-by-user')) return 'Sign-in window was closed before completing.';
+  if (msg.includes('auth/weak-password')) {
+    return 'Password must be at least 8 characters and include both letters and numbers.';
+  }
+  if (msg.includes('auth/missing-password')) {
+    return 'Please enter your password.';
+  }
+  if (msg.includes('auth/too-many-requests')) {
+    return 'Too many attempts. Please wait a moment and try again.';
+  }
+  if (msg.includes('auth/network-request-failed')) {
+    return 'Network error. Please check your internet connection and try again.';
+  }
+  if (msg.includes('auth/unauthorized-domain')) {
+    return 'This website domain is not authorized for Firebase Authentication yet. Add your exact deployed hostname in Firebase Console → Authentication → Settings → Authorized domains.';
+  }
+  if (msg.includes('auth/operation-not-allowed')) {
+    return 'Email/Password sign-in is not yet enabled in Firebase Console. Enable it under Authentication → Sign-in method → Email/Password.';
+  }
   return msg || fallback;
 }

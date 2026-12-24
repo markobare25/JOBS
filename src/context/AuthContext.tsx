@@ -2,14 +2,12 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import {
   browserLocalPersistence,
   createUserWithEmailAndPassword,
-  GoogleAuthProvider,
   onAuthStateChanged,
   reload,
   sendEmailVerification,
   sendPasswordResetEmail,
   setPersistence,
   signInWithEmailAndPassword,
-  signInWithPopup,
   signOut,
   updateProfile,
   User as FirebaseUser,
@@ -51,7 +49,6 @@ interface AuthContextValue {
   emailVerified: boolean;
   registerWithEmail: (payload: RegisterPayload) => Promise<void>;
   loginWithEmail: (email: string, password: string) => Promise<void>;
-  loginWithGoogle: (intendedRole: 'job_seeker' | 'employer') => Promise<void>;
   logout: () => Promise<void>;
   sendResetEmail: (email: string) => Promise<void>;
   resendVerification: () => Promise<void>;
@@ -82,7 +79,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const loadUserDocuments = useCallback(async (fbUser: FirebaseUser) => {
+  const loadUserDocuments = useCallback(async (fbUser: FirebaseUser): Promise<UserRecord | null> => {
     const userRef = doc(db, 'users', fbUser.uid);
     let record: UserRecord | null = null;
     try {
@@ -117,6 +114,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSeekerProfile(null);
       setEmployerProfile(null);
     }
+
+    return record;
   }, []);
 
   useEffect(() => {
@@ -143,9 +142,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [loadPlatformSettings, loadUserDocuments]);
 
   const registerWithEmail = useCallback(async (payload: RegisterPayload) => {
+    await setPersistence(auth, browserLocalPersistence).catch(() => {});
     const cred = await createUserWithEmailAndPassword(auth, payload.email.trim(), payload.password);
     const fbUser = cred.user;
-    await updateProfile(fbUser, { displayName: payload.fullName.trim() });
+    try {
+      await updateProfile(fbUser, { displayName: payload.fullName.trim() });
+    } catch {
+      // Non-fatal: full name is also stored in the Firestore profile
+    }
 
     const initialRole: UserRole =
       fbUser.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase() && fbUser.emailVerified
@@ -226,62 +230,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [loadUserDocuments]);
 
   const loginWithEmail = useCallback(async (email: string, password: string) => {
+    await setPersistence(auth, browserLocalPersistence).catch(() => {});
     const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
-    await loadUserDocuments(cred.user);
-  }, [loadUserDocuments]);
+    const existing = await loadUserDocuments(cred.user);
 
-  const loginWithGoogle = useCallback(
-    async (intendedRole: 'job_seeker' | 'employer') => {
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: 'select_account' });
-      const cred = await signInWithPopup(auth, provider);
+    // Recover gracefully if an auth account exists without a Firestore profile document.
+    // Never overwrites existing user data.
+    if (!existing) {
       const fbUser = cred.user;
-
-      const userRef = doc(db, 'users', fbUser.uid);
-      const existingSnap = await getDoc(userRef);
-
-      if (!existingSnap.exists()) {
-        const isBootstrappedAdmin =
-          fbUser.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase() && fbUser.emailVerified;
-        const role: UserRole = isBootstrappedAdmin ? 'admin' : intendedRole;
-
-        try {
-          await setDoc(userRef, {
-            uid: fbUser.uid,
-            fullName: (fbUser.displayName || fbUser.email?.split('@')[0] || 'Terralink User').slice(0, 120),
-            email: (fbUser.email || '').toLowerCase().slice(0, 160),
-            country: 'Kenya',
-            callingCode: '+254',
-            phone: '',
-            role,
-            accountStatus: 'active',
-            profileCompleted: false,
-            paymentStatus: isBootstrappedAdmin ? 'exempt' : 'unpaid',
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-
-          const notifId = makeUniqueId('notif');
-          await setDoc(doc(db, 'notifications', notifId), {
-            id: notifId,
-            userId: fbUser.uid,
-            title: isBootstrappedAdmin ? 'Administrator access active' : 'Welcome to Terralink Careers',
-            body: isBootstrappedAdmin
-              ? 'You are signed in as the platform administrator.'
-              : 'Account created via Google Sign-In. Complete your profile to get started.',
-            type: 'account',
-            read: false,
-            createdAt: serverTimestamp(),
-          });
-        } catch (error) {
-          handleFirestoreError(error, OperationType.CREATE, `users/${fbUser.uid}`);
-        }
+      const fallbackName = (fbUser.displayName || fbUser.email?.split('@')[0] || 'Job Seeker')
+        .trim()
+        .slice(0, 120);
+      const safeName = fallbackName.length >= 2 ? fallbackName : 'Job Seeker';
+      try {
+        await setDoc(doc(db, 'users', fbUser.uid), {
+          uid: fbUser.uid,
+          fullName: safeName,
+          email: (fbUser.email || email).trim().toLowerCase().slice(0, 160),
+          country: 'Kenya',
+          callingCode: '+254',
+          phone: '',
+          role: 'job_seeker',
+          accountStatus: 'active',
+          profileCompleted: false,
+          paymentStatus: 'unpaid',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, `users/${fbUser.uid}`);
       }
-
       await loadUserDocuments(fbUser);
-    },
-    [loadUserDocuments]
-  );
+    }
+  }, [loadUserDocuments]);
 
   const logout = useCallback(async () => {
     await signOut(auth);
@@ -326,7 +307,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         emailVerified: Boolean(firebaseUser?.emailVerified),
         registerWithEmail,
         loginWithEmail,
-        loginWithGoogle,
         logout,
         sendResetEmail,
         resendVerification,
