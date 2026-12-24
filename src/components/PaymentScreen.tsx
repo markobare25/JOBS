@@ -29,11 +29,11 @@ interface PaymentScreenProps {
 }
 
 export function PaymentScreen({ onContactSupport, contextJobTitle }: PaymentScreenProps) {
-  const { firebaseUser, userRecord, platformSettings } = useAuth();
+  const { firebaseUser, isDemoMode, userRecord, platformSettings } = useAuth();
   const [country, setCountry] = useState(userRecord?.country || 'Kenya');
   const [method, setMethod] = useState('');
   const [phone, setPhone] = useState(
-    `${userRecord?.callingCode || '+254'}${userRecord?.phone || ''}`.replace(/\s+/g, '')
+    `${userRecord?.phoneCode || userRecord?.callingCode || '+254'}${userRecord?.phoneNumber || userRecord?.phone || ''}`.replace(/\s+/g, '')
   );
 
   const [fxData, setFxData] = useState<ExchangeRateResponse | null>(null);
@@ -83,7 +83,7 @@ export function PaymentScreen({ onContactSupport, contextJobTitle }: PaymentScre
   }, []);
 
   const loadPayments = async () => {
-    if (!firebaseUser) return;
+    if (isDemoMode || !firebaseUser) return;
     try {
       const q = query(collection(db, 'payments'), where('userId', '==', firebaseUser.uid), limit(20));
       const snap = await getDocs(q);
@@ -96,12 +96,37 @@ export function PaymentScreen({ onContactSupport, contextJobTitle }: PaymentScre
 
   useEffect(() => {
     void loadPayments();
-  }, [firebaseUser?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [firebaseUser?.uid, isDemoMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleInitiatePayment = async () => {
-    if (!firebaseUser || !userRecord || !fxData?.selected) return;
+    if (!userRecord || !fxData?.selected) return;
     setError('');
     setStatusMessage('');
+
+    if (isDemoMode) {
+      const demoRef = `DEMO-${Date.now().toString(36).toUpperCase()}`;
+      const demoPay: PaymentRecord = {
+        id: makeUniqueId('demo-pay'),
+        reference: demoRef,
+        userId: userRecord.uid,
+        userName: userRecord.fullName,
+        userEmail: userRecord.email,
+        country,
+        usdAmount: feeUsd,
+        localAmount: fxData.selected.localAmount,
+        currency: fxData.selected.currency,
+        exchangeRate: fxData.selected.rate,
+        rateDate: fxData.updatedAt,
+        method,
+        provider: 'Demo Preview',
+        status: 'pending',
+      };
+      setPayments((prev) => [demoPay, ...prev]);
+      setStatusMessage(`Demo reference ${demoRef} recorded locally as Pending (no real charge).`);
+      return;
+    }
+
+    if (!firebaseUser) return;
 
     const isKenyaMpesa = country === 'Kenya' && method.toLowerCase().includes('m-pesa');
     if (isKenyaMpesa && phone.replace(/[^0-9]/g, '').length < 9) {
@@ -176,6 +201,10 @@ export function PaymentScreen({ onContactSupport, contextJobTitle }: PaymentScre
   const handleVerify = async (payment: PaymentRecord) => {
     setError('');
     setStatusMessage('');
+    if (isDemoMode) {
+      setStatusMessage(`Demo reference ${payment.reference} stays Pending in preview mode (no live gateway check).`);
+      return;
+    }
     setVerifyingRef(payment.reference);
     try {
       const result = await verifyServerPayment(payment.reference, payment.providerTxId);

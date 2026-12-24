@@ -16,6 +16,9 @@ import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import {
   ADMIN_EMAIL,
   DEFAULT_PLATFORM_SETTINGS,
+  DEMO_USERS,
+  DemoRole,
+  DemoUserProfile,
   EmployerProfile,
   JobSeekerProfile,
   PlatformSettings,
@@ -40,6 +43,8 @@ interface RegisterPayload {
 
 interface AuthContextValue {
   firebaseUser: FirebaseUser | null;
+  demoUser: DemoUserProfile | null;
+  isDemoMode: boolean;
   userRecord: UserRecord | null;
   seekerProfile: JobSeekerProfile | null;
   employerProfile: EmployerProfile | null;
@@ -50,6 +55,8 @@ interface AuthContextValue {
   emailVerified: boolean;
   registerWithEmail: (payload: RegisterPayload) => Promise<void>;
   loginWithEmail: (email: string, password: string) => Promise<void>;
+  loginAsDemo: (role: DemoRole) => void;
+  updateDemoUserRecord: (patch: Partial<UserRecord>) => void;
   logout: () => Promise<void>;
   sendResetEmail: (email: string) => Promise<void>;
   resendVerification: () => Promise<void>;
@@ -59,11 +66,51 @@ interface AuthContextValue {
   setLocalEmployerProfile: (profile: EmployerProfile) => void;
 }
 
+const DEMO_STORAGE_KEY = 'terralink_demo_user';
+
+function readStoredDemoUser(): DemoUserProfile | null {
+  try {
+    const raw = window.localStorage.getItem(DEMO_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<DemoUserProfile>;
+    if (parsed.role === 'job_seeker' && parsed.id === DEMO_USERS.job_seeker.id) {
+      return DEMO_USERS.job_seeker;
+    }
+    if (parsed.role === 'hirer' && parsed.id === DEMO_USERS.hirer.id) {
+      return DEMO_USERS.hirer;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function buildDemoUserRecord(demo: DemoUserProfile): UserRecord {
+  return {
+    uid: demo.id,
+    fullName: demo.fullName,
+    email: demo.email,
+    country: demo.country,
+    callingCode: demo.phoneCode,
+    phone: demo.phoneNumber,
+    phoneCode: demo.phoneCode,
+    phoneNumber: demo.phoneNumber,
+    role: demo.role === 'hirer' ? 'employer' : 'job_seeker',
+    accountStatus: 'active',
+    profileCompleted: false,
+    paymentStatus: 'unpaid',
+  };
+}
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const initialDemo = readStoredDemoUser();
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
-  const [userRecord, setUserRecord] = useState<UserRecord | null>(null);
+  const [demoUser, setDemoUser] = useState<DemoUserProfile | null>(initialDemo);
+  const [userRecord, setUserRecord] = useState<UserRecord | null>(
+    initialDemo ? buildDemoUserRecord(initialDemo) : null
+  );
   const [seekerProfile, setSeekerProfile] = useState<JobSeekerProfile | null>(null);
   const [employerProfile, setEmployerProfile] = useState<EmployerProfile | null>(null);
   const [platformSettings, setPlatformSettings] = useState<PlatformSettings>(DEFAULT_PLATFORM_SETTINGS);
@@ -189,9 +236,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }
           }
         } else {
-          setUserRecord(null);
-          setSeekerProfile(null);
-          setEmployerProfile(null);
+          if (!readStoredDemoUser()) {
+            setUserRecord(null);
+            setSeekerProfile(null);
+            setEmployerProfile(null);
+          }
         }
         if (active) setAuthReady(true);
       });
@@ -334,10 +383,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setFirebaseUser(cred.user);
   }, [ensurePersistence, loadUserDocuments]);
 
+  const loginAsDemo = useCallback((role: DemoRole) => {
+    const profile = DEMO_USERS[role];
+    try {
+      window.localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(profile));
+    } catch {
+      // Ignore storage errors in restricted environments
+    }
+    setProfileError(null);
+    setFirebaseUser(null);
+    setDemoUser(profile);
+    setUserRecord(buildDemoUserRecord(profile));
+    setSeekerProfile(null);
+    setEmployerProfile(null);
+    if (window.location.pathname === '/login' || window.location.pathname === '/register') {
+      window.history.replaceState({}, '', '/');
+    }
+  }, []);
+
+  const updateDemoUserRecord = useCallback((patch: Partial<UserRecord>) => {
+    setUserRecord((prev) => (prev ? { ...prev, ...patch } : prev));
+  }, []);
+
   const logout = useCallback(async () => {
-    await signOut(auth);
-    // Remove any stale app-level user/profile cache entries without touching Firebase internals
-    const staleKeys = ['terralink_user', 'user', 'currentUser', 'userProfile', 'authUser'];
+    if (auth.currentUser) {
+      await signOut(auth).catch(() => {});
+    }
+    // Clear demo session and any stale app-level user/profile cache entries without touching Firebase internals
+    const staleKeys = [DEMO_STORAGE_KEY, 'terralink_user', 'user', 'currentUser', 'userProfile', 'authUser'];
     try {
       for (const key of staleKeys) {
         window.localStorage.removeItem(key);
@@ -346,6 +419,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore storage access errors in restricted iframes
     }
+    setDemoUser(null);
     setFirebaseUser(null);
     setUserRecord(null);
     setSeekerProfile(null);
@@ -367,12 +441,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshUserState = useCallback(async () => {
+    if (demoUser) return;
     if (!auth.currentUser) return;
     await reload(auth.currentUser);
     await auth.currentUser.getIdToken(true);
     setFirebaseUser(auth.currentUser);
     await loadUserDocuments(auth.currentUser);
-  }, [loadUserDocuments]);
+  }, [demoUser, loadUserDocuments]);
 
   const isAdmin = Boolean(
     firebaseUser &&
@@ -384,6 +459,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     <AuthContext.Provider
       value={{
         firebaseUser,
+        demoUser,
+        isDemoMode: Boolean(demoUser),
         userRecord,
         seekerProfile,
         employerProfile,
@@ -391,9 +468,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         authReady,
         profileError,
         isAdmin,
-        emailVerified: Boolean(firebaseUser?.emailVerified),
+        emailVerified: Boolean(demoUser || firebaseUser?.emailVerified),
         registerWithEmail,
         loginWithEmail,
+        loginAsDemo,
+        updateDemoUserRecord,
         logout,
         sendResetEmail,
         resendVerification,

@@ -32,6 +32,44 @@ export interface UserRecord {
   updatedAt?: Timestamp;
 }
 
+export type DemoRole = 'job_seeker' | 'hirer';
+
+export interface DemoUserProfile {
+  id: string;
+  fullName: string;
+  company?: string;
+  email: string;
+  country: string;
+  phoneCode: string;
+  phoneNumber: string;
+  role: DemoRole;
+  isDemo: true;
+}
+
+export const DEMO_USERS: Record<DemoRole, DemoUserProfile> = {
+  job_seeker: {
+    id: 'demo-seeker-001',
+    fullName: 'Maxx Roy',
+    email: 'seeker@terralinkdemo.com',
+    country: 'Kenya',
+    phoneCode: '+254',
+    phoneNumber: '7316464646',
+    role: 'job_seeker',
+    isDemo: true,
+  },
+  hirer: {
+    id: 'demo-hirer-001',
+    fullName: 'Terralink Hiring Team',
+    company: 'Terralink Careers',
+    email: 'hirer@terralinkdemo.com',
+    country: 'Kenya',
+    phoneCode: '+254',
+    phoneNumber: '700000000',
+    role: 'hirer',
+    isDemo: true,
+  },
+};
+
 export interface JobSeekerProfile {
   uid: string;
   fullName: string;

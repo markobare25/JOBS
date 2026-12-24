@@ -27,7 +27,7 @@ const ALLOWED_MIME_TYPES = [
 ];
 
 export function SeekerProfileForm({ onSubmitted }: SeekerProfileFormProps) {
-  const { firebaseUser, userRecord, seekerProfile, setLocalSeekerProfile, refreshUserState } = useAuth();
+  const { firebaseUser, isDemoMode, userRecord, seekerProfile, setLocalSeekerProfile, updateDemoUserRecord, refreshUserState } = useAuth();
 
   const [fullName, setFullName] = useState(seekerProfile?.fullName || userRecord?.fullName || '');
   const [dateOfBirth, setDateOfBirth] = useState(seekerProfile?.dateOfBirth || '');
@@ -100,7 +100,7 @@ export function SeekerProfileForm({ onSubmitted }: SeekerProfileFormProps) {
     file: File | undefined,
     docType: 'cv' | 'certificate' | 'license' | 'passport'
   ) => {
-    if (!file || !firebaseUser) return;
+    if (!file || (!firebaseUser && !isDemoMode)) return;
     setError('');
 
     if (file.size > MAX_UPLOAD_BYTES) {
@@ -111,6 +111,19 @@ export function SeekerProfileForm({ onSubmitted }: SeekerProfileFormProps) {
       setError('Unsupported file format. Please upload PDF, DOCX, DOC, JPG, or PNG.');
       return;
     }
+
+    if (isDemoMode) {
+      if (docType === 'cv') {
+        setCvFileName(file.name);
+        setCvUrl('');
+      }
+      setUploadedStatus((prev) => ({
+        ...prev,
+        [docType]: `Demo reference saved: ${file.name}`,
+      }));
+      return;
+    }
+    if (!firebaseUser) return;
 
     setUploadingDoc(docType);
     const docId = makeUniqueId(docType);
@@ -162,7 +175,7 @@ export function SeekerProfileForm({ onSubmitted }: SeekerProfileFormProps) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser) return;
+    if (!firebaseUser && !isDemoMode) return;
     setError('');
     setSuccess('');
 
@@ -182,8 +195,9 @@ export function SeekerProfileForm({ onSubmitted }: SeekerProfileFormProps) {
     }
 
     setSaving(true);
+    const activeUid = firebaseUser?.uid || userRecord?.uid || 'demo-seeker-001';
     const payload = {
-      uid: firebaseUser.uid,
+      uid: activeUid,
       fullName: clampString(fullName, 120),
       dateOfBirth: clampString(dateOfBirth, 20),
       gender: clampString(gender, 32),
@@ -209,6 +223,23 @@ export function SeekerProfileForm({ onSubmitted }: SeekerProfileFormProps) {
       createdAt: seekerProfile?.createdAt || serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
+
+    if (isDemoMode) {
+      setLocalSeekerProfile(payload as unknown as JobSeekerProfile);
+      updateDemoUserRecord({
+        fullName: clampString(fullName, 120),
+        country: clampString(countryOfResidence, 80),
+        profileCompleted: true,
+      });
+      setSaving(false);
+      setSuccess('Profile saved in Demo Mode! Redirecting to fee preview...');
+      setTimeout(() => onSubmitted(), 600);
+      return;
+    }
+    if (!firebaseUser) {
+      setSaving(false);
+      return;
+    }
 
     try {
       await setDoc(doc(db, 'job_seekers', firebaseUser.uid), payload);

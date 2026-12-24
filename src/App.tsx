@@ -10,6 +10,7 @@ import { JobDetailModal } from './components/JobDetailModal';
 import { VisaServicesView } from './components/VisaServicesView';
 import { HiringEnquiryView } from './components/HiringEnquiryView';
 import { SeekerDashboard } from './components/SeekerDashboard';
+import { HirerDemoDashboard } from './components/HirerDemoDashboard';
 import { FloatingWhatsApp } from './components/FloatingWhatsApp';
 import { db } from './lib/firebase';
 import { JobRecord, SAMPLE_DEMO_JOBS } from './types';
@@ -35,7 +36,7 @@ function pathForRoute(view: PublicView, mode: 'login' | 'register'): string {
 }
 
 function AppContent() {
-  const { firebaseUser, userRecord, platformSettings, authReady, profileError, refreshUserState, logout } = useAuth();
+  const { firebaseUser, demoUser, userRecord, platformSettings, authReady, profileError, refreshUserState, logout } = useAuth();
   const initialRoute = readRouteFromLocation();
   const [publicView, setPublicView] = useState<PublicView>(initialRoute.view);
   const [authMode, setAuthMode] = useState<'login' | 'register'>(initialRoute.mode);
@@ -64,10 +65,13 @@ function AppContent() {
   }, []);
 
   useEffect(() => {
-    if (firebaseUser && userRecord && (window.location.pathname === '/login' || window.location.pathname === '/register')) {
+    if (
+      (demoUser || (firebaseUser && userRecord)) &&
+      (window.location.pathname === '/login' || window.location.pathname === '/register')
+    ) {
       window.history.replaceState({}, '', '/');
     }
-  }, [firebaseUser, userRecord]);
+  }, [demoUser, firebaseUser, userRecord]);
 
   const loadApprovedJobs = useCallback(async () => {
     try {
@@ -120,8 +124,18 @@ function AppContent() {
     );
   }
 
-  // Authenticated Job Seeker Dashboard (No Admin Dashboard, No Employer Portal)
-  if (firebaseUser && userRecord) {
+  // Demo Hirer Dashboard
+  if (demoUser?.role === 'hirer') {
+    return (
+      <>
+        <HirerDemoDashboard jobs={jobs} />
+        <FloatingWhatsApp />
+      </>
+    );
+  }
+
+  // Authenticated Job Seeker Dashboard (real Firebase user or Demo Job Seeker)
+  if ((firebaseUser || demoUser?.role === 'job_seeker') && userRecord) {
     return (
       <>
         <SeekerDashboard jobs={jobs} onRefreshJobs={loadApprovedJobs} />

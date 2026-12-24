@@ -13,7 +13,7 @@ interface AuthViewProps {
 }
 
 export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
-  const { registerWithEmail, loginWithEmail, sendResetEmail } = useAuth();
+  const { registerWithEmail, loginWithEmail, loginAsDemo, sendResetEmail } = useAuth();
   const [mode, setMode] = useState<'login' | 'register' | 'forgot'>(initialMode);
 
   useEffect(() => {
@@ -54,6 +54,15 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
   const handleCountryChange = (info: CountryInfo) => {
     setCountry(info.name);
     setCallingCode(info.callingCode);
+  };
+
+  const handleDemo = (role: 'job_seeker' | 'hirer') => {
+    setError('');
+    setInfo('');
+    setPassword('');
+    setConfirmPassword('');
+    loginAsDemo(role);
+    onSuccess();
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -188,6 +197,34 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
           {info && (
             <div className="rounded-2xl bg-[#EEF3E8] border border-[#D4DFC5] p-4 text-sm text-[#354624]">
               {info}
+            </div>
+          )}
+
+          {mode !== 'forgot' && (
+            <div className="space-y-2.5">
+              <div className="grid sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => handleDemo('job_seeker')}
+                  disabled={submitting}
+                  className="w-full h-11 rounded-full bg-[#F1DCE8] hover:bg-[#E7C9DA] text-[#8D3E54] font-semibold text-xs px-4 transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  Continue as Demo Job Seeker
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDemo('hirer')}
+                  disabled={submitting}
+                  className="w-full h-11 rounded-full border border-[#D9BFC2] hover:border-[#A94F68] hover:bg-[#FCF9FA] text-[#242124] font-semibold text-xs px-4 transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  Continue as Demo Hirer
+                </button>
+              </div>
+              <div className="flex items-center gap-3 text-xs text-[#777078] pt-1">
+                <div className="flex-1 h-px bg-[#EBE2E2]" />
+                <span>or use email</span>
+                <div className="flex-1 h-px bg-[#EBE2E2]" />
+              </div>
             </div>
           )}
 

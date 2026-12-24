@@ -53,6 +53,7 @@ interface SeekerDashboardProps {
 export function SeekerDashboard({ jobs }: SeekerDashboardProps) {
   const {
     firebaseUser,
+    isDemoMode,
     userRecord,
     seekerProfile,
     platformSettings,
@@ -85,6 +86,23 @@ export function SeekerDashboard({ jobs }: SeekerDashboardProps) {
   const firstName = getFirstName(userRecord?.fullName, 'Candidate');
 
   const loadMyData = async () => {
+    if (isDemoMode) {
+      setNotifications((prev) =>
+        prev.length > 0
+          ? prev
+          : [
+              {
+                id: 'demo-welcome-notif',
+                userId: userRecord?.uid || 'demo-seeker-001',
+                title: 'Demo Job Seeker Mode Active',
+                body: 'You are previewing Terralink Careers as Maxx Roy. Profile saves, job applications, and messages stay in this demo session.',
+                type: 'account',
+                read: false,
+              },
+            ]
+      );
+      return;
+    }
     if (!firebaseUser) return;
     try {
       const [appSnap, sentSnap, notifSnap] = await Promise.all([
@@ -102,7 +120,7 @@ export function SeekerDashboard({ jobs }: SeekerDashboardProps) {
 
   useEffect(() => {
     void loadMyData();
-  }, [firebaseUser?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [firebaseUser?.uid, isDemoMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const recommendedJobs = useMemo(() => {
     if (!seekerProfile) return jobs.slice(0, 4);
@@ -118,7 +136,31 @@ export function SeekerDashboard({ jobs }: SeekerDashboardProps) {
   const unreadNotifs = notifications.filter((n) => !n.read).length;
 
   const handleApply = async (job: JobRecord, coverNote: string) => {
-    if (!firebaseUser || !userRecord) return;
+    if (!userRecord) return;
+    if (isDemoMode) {
+      const demoApp: ApplicationRecord = {
+        id: makeUniqueId('demo-app'),
+        jobId: job.id,
+        jobTitle: clampString(job.title, 140),
+        companyName: clampString(job.companyName, 140),
+        destinationCountry: clampString(job.destinationCountry, 80),
+        employerId: job.employerId,
+        seekerId: userRecord.uid,
+        seekerName: clampString(seekerProfile?.fullName || userRecord.fullName, 120),
+        seekerEmail: clampString(userRecord.email, 160),
+        seekerCountry: clampString(seekerProfile?.countryOfResidence || userRecord.country || 'Kenya', 80),
+        seekerJobTitle: clampString(seekerProfile?.preferredJobTitle || '', 120),
+        yearsExperience: clampString(seekerProfile?.yearsExperience || '', 30),
+        coverNote: clampString(coverNote, 1500),
+        status: 'submitted',
+      };
+      setApplications((prev) => [demoApp, ...prev]);
+      setSelectedJob(null);
+      setFeedback(`Demo application submitted for ${job.title}.`);
+      setTab('applications');
+      return;
+    }
+    if (!firebaseUser) return;
     if (!emailVerified) {
       throw new Error('Please verify your email address before submitting job applications.');
     }
@@ -159,7 +201,31 @@ export function SeekerDashboard({ jobs }: SeekerDashboardProps) {
 
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser || !userRecord || !subject.trim() || !msgBody.trim()) return;
+    if (!userRecord || !subject.trim() || !msgBody.trim()) return;
+    if (isDemoMode) {
+      const demoMsg: MessageRecord = {
+        id: makeUniqueId('demo-msg'),
+        senderId: userRecord.uid,
+        senderName: clampString(userRecord.fullName, 120),
+        senderEmail: clampString(userRecord.email, 160),
+        senderPhone: clampString(
+          `${userRecord.phoneCode || userRecord.callingCode || ''} ${userRecord.phoneNumber || userRecord.phone || ''}`.trim(),
+          30
+        ),
+        senderRole: 'job_seeker',
+        recipientId: 'admin',
+        subject: clampString(subject, 180),
+        body: clampString(msgBody, 3000),
+        read: false,
+        status: 'open',
+      };
+      setMessages((prev) => [demoMsg, ...prev]);
+      setSubject('');
+      setMsgBody('');
+      setFeedback('Demo message added to your preview conversation list.');
+      return;
+    }
+    if (!firebaseUser) return;
     setSendingMsg(true);
     setFeedback('');
     const msgId = makeUniqueId('msg');
@@ -195,6 +261,10 @@ export function SeekerDashboard({ jobs }: SeekerDashboardProps) {
 
   const markNotificationRead = async (notif: NotificationRecord) => {
     if (notif.read) return;
+    if (isDemoMode) {
+      setNotifications((prev) => prev.map((n) => (n.id === notif.id ? { ...n, read: true } : n)));
+      return;
+    }
     try {
       await updateDoc(doc(db, 'notifications', notif.id), { read: true });
       setNotifications((prev) => prev.map((n) => (n.id === notif.id ? { ...n, read: true } : n)));
@@ -240,6 +310,11 @@ export function SeekerDashboard({ jobs }: SeekerDashboardProps) {
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
+            {isDemoMode && (
+              <span className="hidden lg:inline-flex items-center rounded-full bg-[#F1DCE8] text-[#A94F68] font-semibold text-xs px-3 py-1.5">
+                Demo Mode
+              </span>
+            )}
             <button
               type="button"
               onClick={() => setTab('notifications')}
@@ -264,7 +339,7 @@ export function SeekerDashboard({ jobs }: SeekerDashboardProps) {
             <button
               type="button"
               onClick={() => void logout()}
-              aria-label="Sign out"
+              aria-label="Log out"
               className="w-10 h-10 rounded-full border border-[#EBE2E2] hover:bg-[#FCF9FA] flex items-center justify-center text-[#777078] hover:text-[#242124] cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
@@ -590,8 +665,8 @@ export function SeekerDashboard({ jobs }: SeekerDashboardProps) {
 
       <JobDetailModal
         job={selectedJob}
-        canApply={canApply}
-        isSignedIn={Boolean(firebaseUser)}
+        canApply={canApply || isDemoMode}
+        isSignedIn={Boolean(firebaseUser || isDemoMode)}
         alreadyApplied={Boolean(selectedJob && appliedJobIds.has(selectedJob.id))}
         isEmployerOrAdmin={false}
         onClose={() => setSelectedJob(null)}
