@@ -27,9 +27,14 @@ import { clampString, formatLocalCurrency, makeUniqueId } from '../lib/validatio
 interface PaymentScreenProps {
   onContactSupport: () => void;
   contextJobTitle?: string;
+  onContinueToApplication?: () => void;
 }
 
-export function PaymentScreen({ onContactSupport, contextJobTitle }: PaymentScreenProps) {
+export function PaymentScreen({
+  onContactSupport,
+  contextJobTitle,
+  onContinueToApplication,
+}: PaymentScreenProps) {
   const { firebaseUser, isDemoMode, userRecord, platformSettings } = useAuth();
   const [country, setCountry] = useState(userRecord?.country || 'Kenya');
   const [method, setMethod] = useState('');
@@ -299,6 +304,15 @@ export function PaymentScreen({ onContactSupport, contextJobTitle }: PaymentScre
                 ? `Candidates in ${country} are exempt under current recruitment compliance rules.`
                 : 'Your registration fee has been confirmed and your account can submit job applications.'}
             </p>
+            {contextJobTitle && onContinueToApplication && (
+              <button
+                type="button"
+                onClick={onContinueToApplication}
+                className="mt-3 inline-flex items-center rounded-full bg-[#354624] hover:bg-[#243018] text-white font-semibold text-xs px-5 py-2.5 cursor-pointer"
+              >
+                Continue to Application: {contextJobTitle}
+              </button>
+            )}
           </div>
         </div>
       ) : (

@@ -1,5 +1,39 @@
 import type { CompanyDirectoryRecord, JobRecord } from '../types';
 
+/**
+ * Safely fetches JSON from API endpoints without crashing on plain-text or HTML error pages
+ * (e.g. "Too Many Requests", "The page could not be found", or Vercel 404/500 pages).
+ */
+async function safeFetchJson<T>(url: string, init?: RequestInit, fallbackError = 'Request failed.'): Promise<{ ok: boolean; status: number; data: T | null; error?: string }> {
+  try {
+    const res = await fetch(url, init);
+    const contentType = res.headers.get('content-type') || '';
+    const text = await res.text();
+    const looksLikeHtml = contentType.includes('text/html') || text.trim().startsWith('<');
+    if (looksLikeHtml) {
+      return { ok: false, status: res.status, data: null, error: fallbackError };
+    }
+    let parsed: unknown = null;
+    if (text.trim().length > 0) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        return { ok: false, status: res.status, data: null, error: fallbackError };
+      }
+    }
+    if (!res.ok) {
+      const msg =
+        parsed && typeof parsed === 'object' && 'error' in parsed && typeof (parsed as { error?: unknown }).error === 'string'
+          ? (parsed as { error: string }).error
+          : fallbackError;
+      return { ok: false, status: res.status, data: parsed as T | null, error: msg };
+    }
+    return { ok: true, status: res.status, data: parsed as T };
+  } catch {
+    return { ok: false, status: 0, data: null, error: fallbackError };
+  }
+}
+
 export interface ExchangeRateResponse {
   base: string;
   usdAmount: number;
@@ -92,11 +126,15 @@ export interface OpportunitySummaryResponse {
 }
 
 export async function fetchOpportunitySummary(): Promise<OpportunitySummaryResponse> {
-  const res = await fetch('/api/opportunities/summary');
-  if (!res.ok) {
-    throw new Error('Could not load live opportunity summary.');
+  const result = await safeFetchJson<OpportunitySummaryResponse>(
+    '/api/opportunities/summary',
+    undefined,
+    'Could not load opportunity summary.'
+  );
+  if (!result.ok || !result.data) {
+    throw new Error(result.error || 'Could not load opportunity summary.');
   }
-  return (await res.json()) as OpportunitySummaryResponse;
+  return result.data;
 }
 
 export async function triggerOpportunitySync(): Promise<{
@@ -108,12 +146,19 @@ export async function triggerOpportunitySync(): Promise<{
   sources: ExternalSourceStatus[];
   lastVerifiedAt: string;
 }> {
-  const res = await fetch('/api/opportunities/sync', { method: 'POST' });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data?.error || 'Could not synchronize job feeds.');
+  const result = await safeFetchJson<{
+    ok: boolean;
+    cached?: boolean;
+    totalActiveJobs: number;
+    totalVisaSponsored: number;
+    connectedSourcesCount: number;
+    sources: ExternalSourceStatus[];
+    lastVerifiedAt: string;
+  }>('/api/opportunities/sync', { method: 'POST' }, 'Could not synchronize job feeds.');
+  if (!result.ok || !result.data) {
+    throw new Error(result.error || 'Could not synchronize job feeds.');
   }
-  return data;
+  return result.data;
 }
 
 export async function fetchExternalOpportunities(params?: {
@@ -148,11 +193,15 @@ export async function fetchExternalOpportunities(params?: {
   if (params?.page) sp.set('page', String(params.page));
   if (params?.pageSize) sp.set('pageSize', String(params.pageSize));
   const query = sp.toString();
-  const res = await fetch(`/api/opportunities/search${query ? `?${query}` : ''}`);
-  if (!res.ok) {
-    throw new Error('Could not load live international opportunities.');
+  const result = await safeFetchJson<ExternalOpportunitiesResponse>(
+    `/api/opportunities/search${query ? `?${query}` : ''}`,
+    undefined,
+    'Could not load international opportunities.'
+  );
+  if (!result.ok || !result.data) {
+    throw new Error(result.error || 'Could not load international opportunities.');
   }
-  return (await res.json()) as ExternalOpportunitiesResponse;
+  return result.data;
 }
 
 export async function reportSuspiciousListing(payload: {
@@ -163,16 +212,19 @@ export async function reportSuspiciousListing(payload: {
   details?: string;
   reporterEmail?: string;
 }): Promise<{ ok: boolean; reportRef: string; telegramSent: boolean }> {
-  const res = await fetch('/api/opportunities/report', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data?.error || 'Could not submit report.');
+  const result = await safeFetchJson<{ ok: boolean; reportRef: string; telegramSent: boolean }>(
+    '/api/opportunities/report',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    'Could not submit report.'
+  );
+  if (!result.ok || !result.data) {
+    throw new Error(result.error || 'Could not submit report.');
   }
-  return data;
+  return result.data;
 }
 
 export async function fetchExchangeRates(country: string, usdAmount = 10): Promise<ExchangeRateResponse> {
@@ -180,17 +232,20 @@ export async function fetchExchangeRates(country: string, usdAmount = 10): Promi
     country,
     usd: String(usdAmount),
   });
-  const res = await fetch(`/api/exchange-rates?${params.toString()}`);
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data?.error || 'Could not load live exchange rates.');
+  const result = await safeFetchJson<ExchangeRateResponse>(
+    `/api/exchange-rates?${params.toString()}`,
+    undefined,
+    'Could not load live exchange rates.'
+  );
+  if (!result.ok || !result.data) {
+    throw new Error(result.error || 'Could not load live exchange rates.');
   }
-  return data as ExchangeRateResponse;
+  return result.data;
 }
 
 export async function fetchPaymentConfig(): Promise<PaymentProviderConfig> {
-  const res = await fetch('/api/payments/config');
-  if (!res.ok) {
+  const result = await safeFetchJson<PaymentProviderConfig>('/api/payments/config');
+  if (!result.ok || !result.data) {
     return {
       flutterwaveConfigured: false,
       mpesaConfigured: false,
@@ -199,7 +254,7 @@ export async function fetchPaymentConfig(): Promise<PaymentProviderConfig> {
       defaultFeeUsd: 10,
     };
   }
-  return (await res.json()) as PaymentProviderConfig;
+  return result.data;
 }
 
 export async function initiateServerPayment(payload: {
@@ -213,16 +268,22 @@ export async function initiateServerPayment(payload: {
   role?: string;
   idempotencyKey?: string;
 }): Promise<InitiatedPaymentPayload> {
-  const res = await fetch('/api/payments/initiate', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  const data = await res.json();
-  if (!res.ok && res.status !== 202) {
-    throw new Error(data?.error || 'Could not start payment request.');
+  const result = await safeFetchJson<InitiatedPaymentPayload>(
+    '/api/payments/initiate',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    'Could not start payment request.'
+  );
+  if (!result.data && !result.ok) {
+    throw new Error(result.error || 'Could not start payment request.');
   }
-  return data as InitiatedPaymentPayload;
+  if (result.status !== 202 && !result.ok) {
+    throw new Error(result.error || 'Could not start payment request.');
+  }
+  return result.data as InitiatedPaymentPayload;
 }
 
 export async function verifyServerPayment(reference: string, transactionId?: string): Promise<{
@@ -232,16 +293,25 @@ export async function verifyServerPayment(reference: string, transactionId?: str
   providerTxId?: string;
   receiptSignature?: string;
 }> {
-  const res = await fetch('/api/payments/verify', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ reference, transactionId }),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data?.error || 'Could not verify payment status.');
+  const result = await safeFetchJson<{
+    verified: boolean;
+    status: 'confirmed' | 'pending' | 'failed';
+    message?: string;
+    providerTxId?: string;
+    receiptSignature?: string;
+  }>(
+    '/api/payments/verify',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reference, transactionId }),
+    },
+    'Could not verify payment status.'
+  );
+  if (!result.ok || !result.data) {
+    throw new Error(result.error || 'Could not verify payment status.');
   }
-  return data;
+  return result.data;
 }
 
 export type TelegramEventType =

@@ -20,6 +20,7 @@ interface JobDetailModalProps {
   job: JobRecord | null;
   canApply: boolean;
   isSignedIn: boolean;
+  profileCompleted?: boolean;
   alreadyApplied: boolean;
   isEmployerOrAdmin: boolean;
   isSaved?: boolean;
@@ -27,14 +28,17 @@ interface JobDetailModalProps {
   onReport?: (job: JobRecord) => void;
   onClose: () => void;
   onApply: (job: JobRecord, coverNote: string) => Promise<void>;
+  onRecordExternalApply?: (job: JobRecord) => void;
+  onRedirectToProfile?: (job: JobRecord) => void;
   onRedirectToPayment: (job: JobRecord) => void;
-  onRedirectToAuth: () => void;
+  onRedirectToAuth: (job: JobRecord) => void;
 }
 
 export function JobDetailModal({
   job,
   canApply,
   isSignedIn,
+  profileCompleted = true,
   alreadyApplied,
   isEmployerOrAdmin,
   isSaved = false,
@@ -42,28 +46,44 @@ export function JobDetailModal({
   onReport,
   onClose,
   onApply,
+  onRecordExternalApply,
+  onRedirectToProfile,
   onRedirectToPayment,
   onRedirectToAuth,
 }: JobDetailModalProps) {
   const [coverNote, setCoverNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [externalConfirmed, setExternalConfirmed] = useState(false);
 
   if (!job) return null;
 
   const hasSafeExternalUrl = Boolean(job.isExternal && job.sourceUrl && isSafeHttpUrl(job.sourceUrl));
 
+  // Strict 4-step sequence: 1) Login -> 2) Profile Completion -> 3) Payment (if eligible) -> 4) Apply
   const handleAction = async () => {
     setError('');
+    // STEP 1: Check login
     if (!isSignedIn) {
-      onRedirectToAuth();
+      onRedirectToAuth(job);
       return;
     }
+    // STEP 2: Check profile completion
+    if (!profileCompleted && onRedirectToProfile) {
+      onRedirectToProfile(job);
+      return;
+    }
+    // STEP 3: Check payment (only once per eligible job seeker account)
+    if (!canApply && !job.isSample) {
+      onRedirectToPayment(job);
+      return;
+    }
+    // STEP 4: Apply
     if (job.isExternal) {
-      if (!canApply) {
-        onRedirectToPayment(job);
-        return;
+      if (onRecordExternalApply) {
+        onRecordExternalApply(job);
       }
+      setExternalConfirmed(true);
       if (hasSafeExternalUrl && job.sourceUrl) {
         const anchor = document.createElement('a');
         anchor.href = job.sourceUrl;
@@ -74,11 +94,7 @@ export function JobDetailModal({
       return;
     }
     if (job.isSample) {
-      setError('This is a demonstration sample listing. Browse live external jobs or verified employer postings to apply.');
-      return;
-    }
-    if (!canApply) {
-      onRedirectToPayment(job);
+      setError('This is a demonstration sample listing. Browse sourced jobs or verified employer postings to apply.');
       return;
     }
     setSubmitting(true);
@@ -192,11 +208,19 @@ export function JobDetailModal({
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-[#554F56]">
             <span
               className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full font-semibold ${
-                job.visaSponsorship ? 'bg-[#E9EED8] text-[#354624]' : 'bg-[#F7F5F5] text-[#5E575D]'
+                job.sponsorshipStatus === 'subject_to_eligibility'
+                  ? 'bg-[#DDE0F2] text-[#3E456B]'
+                  : job.sponsorshipStatus === 'confirmed' || job.visaSponsorship
+                  ? 'bg-[#E9EED8] text-[#354624]'
+                  : 'bg-[#F7F5F5] text-[#5E575D]'
               }`}
             >
               <Globe2 className="w-4 h-4 shrink-0" />
-              {job.visaSponsorship ? 'Visa sponsorship available (source-stated)' : 'Sponsorship not confirmed'}
+              {job.sponsorshipStatus === 'subject_to_eligibility'
+                ? 'Sponsorship available subject to eligibility'
+                : job.sponsorshipStatus === 'confirmed' || job.visaSponsorship
+                ? 'Confirmed sponsorship (source-stated)'
+                : 'Sponsorship not confirmed'}
             </span>
             <span className="inline-flex items-center gap-1.5">
               <Plane className="w-4 h-4 text-[#A94F68]" />
@@ -211,16 +235,21 @@ export function JobDetailModal({
             <div className="rounded-2xl bg-[#DDE0F2]/55 p-4 text-xs text-[#2B304D] leading-relaxed space-y-2">
               <p className="font-semibold">External Application Notice</p>
               <p>
-                This opportunity was retrieved from <strong>{job.sourceName}</strong>. Your final application is completed directly on the official employer or job board website. Always confirm visa sponsorship terms directly with the employer before relocating.
+                This vacancy was sourced from <strong>{job.sourceName}</strong>. Your final application is completed directly on the official employer website. Confirm visa sponsorship terms directly with the employer before relocating.
               </p>
-              {hasSafeExternalUrl && job.sourceUrl && (
+              {externalConfirmed && (
+                <p className="font-semibold text-[#354624]">
+                  Opened official website and saved this application in your tracking history.
+                </p>
+              )}
+              {isSignedIn && profileCompleted && canApply && hasSafeExternalUrl && job.sourceUrl && (
                 <a
                   href={job.sourceUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 font-semibold text-[#A94F68] hover:underline"
                 >
-                  Open official source link <ExternalLink className="w-3.5 h-3.5" />
+                  Open official application website <ExternalLink className="w-3.5 h-3.5" />
                 </a>
               )}
             </div>
@@ -324,7 +353,9 @@ export function JobDetailModal({
               {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
               <span>
                 {!isSignedIn
-                  ? 'APPLY NOW (Login)'
+                  ? 'APPLY NOW (Login Required)'
+                  : !profileCompleted
+                  ? 'Complete Profile to Apply'
                   : job.isSample
                   ? 'Sample Listing'
                   : !canApply
@@ -333,7 +364,7 @@ export function JobDetailModal({
                   ? 'APPLY ON OFFICIAL SITE'
                   : 'APPLY NOW'}
               </span>
-              {job.isExternal && isSignedIn && canApply && <ExternalLink className="w-4 h-4" />}
+              {job.isExternal && isSignedIn && profileCompleted && canApply && <ExternalLink className="w-4 h-4" />}
             </button>
           )}
         </div>

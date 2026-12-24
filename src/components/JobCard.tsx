@@ -100,13 +100,19 @@ export function JobCard({
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
             <span
               className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full ${
-                job.visaSponsorship
+                job.sponsorshipStatus === 'subject_to_eligibility'
+                  ? 'bg-[#DDE0F2] text-[#3E456B]'
+                  : job.sponsorshipStatus === 'confirmed' || job.visaSponsorship
                   ? 'bg-[#E9EED8] text-[#354624]'
                   : 'bg-[#F7F5F5] text-[#6E676D]'
               }`}
             >
               <Globe2 className="w-3 h-3 shrink-0" />
-              {job.visaSponsorship ? 'Visa Sponsorship Available' : 'Sponsorship not confirmed'}
+              {job.sponsorshipStatus === 'subject_to_eligibility'
+                ? 'Sponsorship subject to eligibility'
+                : job.sponsorshipStatus === 'confirmed' || job.visaSponsorship
+                ? 'Confirmed sponsorship'
+                : 'Sponsorship not confirmed'}
             </span>
             <span className="text-[#5E575D] bg-[#F7F5F5] px-2 py-0.5 rounded-full truncate">
               {job.employmentType}

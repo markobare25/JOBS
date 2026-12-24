@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import crypto from 'crypto';
-import express, { Request, Response } from 'express';
+import fs from 'fs';
+import express, { NextFunction, Request, Response } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
@@ -138,7 +139,7 @@ interface ExternalJobDTO {
   description: string;
   deadline: string;
   visaSponsorship: boolean;
-  sponsorshipStatus: 'confirmed' | 'unconfirmed';
+  sponsorshipStatus: 'confirmed' | 'subject_to_eligibility' | 'unconfirmed';
   eligibleNationalities?: string;
   relocationAssistance: boolean;
   verifiedEmployer: boolean;
@@ -1569,10 +1570,65 @@ async function fetchLiveExchangeRates(): Promise<RatesCache> {
   }
 }
 
+function loadSeedCacheFromDisk(): ExternalFeedCache | null {
+  try {
+    const seedPath = path.resolve(__dirname, 'public', 'data', 'jobs-seed.json');
+    if (!fs.existsSync(seedPath)) return null;
+    const raw = fs.readFileSync(seedPath, 'utf8');
+    const parsed = JSON.parse(raw) as {
+      generatedAt?: string;
+      jobs?: ExternalJobDTO[];
+      companies?: ExternalCompanyDTO[];
+    };
+    const jobs = Array.isArray(parsed.jobs) ? parsed.jobs : [];
+    const companies = Array.isArray(parsed.companies) ? parsed.companies : [];
+    if (jobs.length === 0) return null;
+    const categoryCounts: Record<string, number> = {};
+    const countryCounts: Record<string, number> = {};
+    const sourceCounts = new Map<string, number>();
+    let totalVisaSponsored = 0;
+    for (const j of jobs) {
+      if (j.category) categoryCounts[j.category] = (categoryCounts[j.category] || 0) + 1;
+      if (j.destinationCountry) countryCounts[j.destinationCountry] = (countryCounts[j.destinationCountry] || 0) + 1;
+      if (j.sourceName) sourceCounts.set(j.sourceName, (sourceCounts.get(j.sourceName) || 0) + 1);
+      if (j.visaSponsorship || j.sponsorshipStatus === 'confirmed' || j.sponsorshipStatus === 'subject_to_eligibility') {
+        totalVisaSponsored++;
+      }
+    }
+    const sources: ExternalSourceStatusDTO[] = Array.from(sourceCounts.entries()).map(([name, count]) => ({
+      name,
+      ok: true,
+      count,
+      note: 'Pre-populated database',
+    }));
+    return {
+      fetchedAt: Date.now(),
+      syncDurationMs: 0,
+      jobs,
+      companies,
+      sources,
+      lastVerifiedAt: parsed.generatedAt || new Date().toISOString().split('T')[0],
+      totalVisaSponsored,
+      totalCountries: Object.keys(countryCounts).length,
+      categoryCounts,
+      countryCounts,
+    };
+  } catch (err) {
+    console.warn('[JobSeed] Unable to load pre-populated seed on server startup:', err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '1mb' }));
+  if (!externalCache) {
+    externalCache = loadSeedCacheFromDisk();
+    if (externalCache) {
+      console.log(`[JobSeed] Pre-warmed ${externalCache.jobs.length} jobs across ${externalCache.totalCountries} countries from disk.`);
+    }
+  }
 
   // Basic security headers (no X-Frame-Options because preview runs in an iframe)
   app.use((_req, res, next) => {
@@ -2469,6 +2525,20 @@ async function startServer() {
     });
   });
 
+  // Always return JSON for unknown /api/* routes and API errors
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
+  app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
+    if (req.path.startsWith('/api')) {
+      console.error('[API Error]', err.message);
+      res.status(500).json({ error: 'Internal server error.' });
+      return;
+    }
+    next(err);
+  });
+
   // Frontend serving
   if (!isProduction) {
     const vite = await createViteServer({
@@ -2486,16 +2556,12 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Terralink Careers server running on http://0.0.0.0:${PORT}`);
-    // Automated initial warm-up sync + periodic 30-minute background refresh
-    void fetchExternalOpportunities(true).catch((err) => {
-      console.error('[JobSync] Initial warm-up sync failed:', err instanceof Error ? err.message : err);
-    });
-    const timer = setInterval(() => {
+    // External live sync is optional only; never blocks serving the pre-populated database
+    if (!externalCache) {
       void fetchExternalOpportunities(true).catch((err) => {
-        console.error('[JobSync] Scheduled sync failed:', err instanceof Error ? err.message : err);
+        console.warn('[JobSync] Optional warm-up sync skipped:', err instanceof Error ? err.message : err);
       });
-    }, EXTERNAL_CACHE_TTL_MS);
-    if (typeof timer.unref === 'function') timer.unref();
+    }
   });
 }
 

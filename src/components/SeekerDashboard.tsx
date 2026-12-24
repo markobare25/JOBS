@@ -14,18 +14,17 @@ import {
 import {
   AlertCircle,
   Bell,
-  Bookmark,
   Briefcase,
   CheckCircle2,
   CreditCard,
   ExternalLink,
   FileText,
+  Globe2,
+  GraduationCap,
   Home,
   LogOut,
-  MessageSquare,
   Plane,
   Search,
-  Send,
   Trash2,
   UserRound,
 } from 'lucide-react';
@@ -36,7 +35,6 @@ import {
   formatApplicationStatus,
   getFirstName,
   JobRecord,
-  MessageRecord,
   NotificationRecord,
   SavedOpportunityRecord,
   ScholarshipRecord,
@@ -44,6 +42,11 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { db, extractSafeErrorMessage, handleFirestoreError, OperationType } from '../lib/firebase';
 import { notifyTelegramApplicant } from '../lib/api';
+import {
+  loadExternalApplications,
+  saveExternalApplication,
+  TrackedExternalApplication,
+} from '../lib/jobDatabase';
 import { clampString, isSafeHttpUrl, makeUniqueId } from '../lib/validation';
 import { OpportunityHub } from './OpportunityHub';
 import { JobCard } from './JobCard';
@@ -52,22 +55,44 @@ import { ReportListingModal } from './ReportListingModal';
 import { SeekerProfileForm } from './SeekerProfileForm';
 import { PaymentScreen } from './PaymentScreen';
 import { VisaServicesView } from './VisaServicesView';
+import { ScholarshipsView } from './ScholarshipsView';
+import { ContactTerralinkCard } from './ContactTerralinkCard';
 
-type SeekerTab = 'home' | 'jobs' | 'saved' | 'applications' | 'messages' | 'profile' | 'payment' | 'visa' | 'notifications';
+export const PENDING_APPLY_JOB_KEY = 'terralink_pending_apply_job_id';
+
+type SeekerTab =
+  | 'home'
+  | 'jobs'
+  | 'scholarships'
+  | 'saved'
+  | 'applications'
+  | 'profile'
+  | 'payment'
+  | 'visa'
+  | 'notifications';
+
+type AppTrackingFilter =
+  | 'all'
+  | 'submitted'
+  | 'pending'
+  | 'under_review'
+  | 'shortlisted'
+  | 'rejected'
+  | 'saved';
 
 interface SeekerDashboardProps {
-  jobs: JobRecord[];
-  topJobs?: JobRecord[];
-  liveJobCount?: number;
+  allJobs: JobRecord[];
+  allSeedCompanies?: CompanyDirectoryRecord[];
+  jobsLoading?: boolean;
   scholarships?: ScholarshipRecord[];
   companies?: CompanyDirectoryRecord[];
-  onRefreshJobs: () => Promise<void>;
+  onRefreshJobs?: () => Promise<void>;
 }
 
 export function SeekerDashboard({
-  jobs,
-  topJobs = [],
-  liveJobCount,
+  allJobs,
+  allSeedCompanies = [],
+  jobsLoading = false,
   scholarships = [],
   companies = [],
 }: SeekerDashboardProps) {
@@ -85,20 +110,22 @@ export function SeekerDashboard({
 
   const [tab, setTab] = useState<SeekerTab>('home');
   const [selectedJob, setSelectedJob] = useState<JobRecord | null>(null);
+  const [pendingJob, setPendingJob] = useState<JobRecord | null>(null);
   const [paymentContextJob, setPaymentContextJob] = useState<string | undefined>(undefined);
   const [reportTarget, setReportTarget] = useState<{ id: string; title: string; sourceName?: string } | null>(null);
+  const [appFilter, setAppFilter] = useState<AppTrackingFilter>('all');
 
   const [applications, setApplications] = useState<ApplicationRecord[]>([]);
+  const [externalApps, setExternalApps] = useState<TrackedExternalApplication[]>([]);
   const [savedItems, setSavedItems] = useState<SavedOpportunityRecord[]>([]);
-  const [messages, setMessages] = useState<MessageRecord[]>([]);
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [verificationMsg, setVerificationMsg] = useState('');
-
-  // Support message composer
-  const [subject, setSubject] = useState('');
-  const [msgBody, setMsgBody] = useState('');
-  const [sendingMsg, setSendingMsg] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  const activeUid = firebaseUser?.uid || userRecord?.uid || '';
+  const profileCompleted = Boolean(userRecord?.profileCompleted || isDemoMode);
 
   const feeUsd = platformSettings.feeAmountUsd ?? AGENCY_FEE_USD;
   const exemptList = (platformSettings.feeExemptCountries || '')
@@ -114,6 +141,46 @@ export function SeekerDashboard({
 
   const firstName = getFirstName(userRecord?.fullName, 'Candidate');
 
+  // Load user-scoped external applications history
+  useEffect(() => {
+    setExternalApps(loadExternalApplications(activeUid));
+  }, [activeUid]);
+
+  // Resume a pending job application after login/signup redirect
+  useEffect(() => {
+    if (allJobs.length === 0) return;
+    let storedId = '';
+    try {
+      storedId = window.sessionStorage.getItem(PENDING_APPLY_JOB_KEY) || '';
+    } catch {
+      storedId = '';
+    }
+    if (!storedId) return;
+    const match = allJobs.find((j) => j.id === storedId);
+    if (!match) return;
+
+    try {
+      window.sessionStorage.removeItem(PENDING_APPLY_JOB_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+
+    setPendingJob(match);
+    // Strict 4-step sequence: Step 2 Profile -> Step 3 Payment -> Step 4 Apply
+    if (!profileCompleted) {
+      setFeedback(`Complete your profile to continue applying for "${match.title}".`);
+      setTab('profile');
+      return;
+    }
+    if (!canApply && !isDemoMode && !match.isSample) {
+      setPaymentContextJob(match.title);
+      setFeedback(`Activate your one-time registration fee to continue applying for "${match.title}".`);
+      setTab('payment');
+      return;
+    }
+    setSelectedJob(match);
+  }, [allJobs, profileCompleted, canApply, isDemoMode]);
+
   const loadMyData = async () => {
     if (isDemoMode) {
       setNotifications((prev) =>
@@ -124,7 +191,7 @@ export function SeekerDashboard({
                 id: 'demo-welcome-notif',
                 userId: userRecord?.uid || 'demo-seeker-001',
                 title: 'Demo Job Seeker Mode Active',
-                body: 'You are previewing Terralink Careers as Maxx Roy. Profile saves, job applications, and messages stay in this demo session.',
+                body: 'You are previewing Terralink Careers as Maxx Roy. Profile saves and job applications stay in this demo session.',
                 type: 'account',
                 read: false,
               },
@@ -134,19 +201,12 @@ export function SeekerDashboard({
     }
     if (!firebaseUser) return;
     try {
-      const [appSnap, sentSnap, recvSnap, notifSnap, savedSnap] = await Promise.all([
+      const [appSnap, notifSnap, savedSnap] = await Promise.all([
         getDocs(query(collection(db, 'applications'), where('seekerId', '==', firebaseUser.uid), limit(50))),
-        getDocs(query(collection(db, 'messages'), where('senderId', '==', firebaseUser.uid), limit(50))),
-        getDocs(query(collection(db, 'messages'), where('recipientId', '==', firebaseUser.uid), limit(50))),
         getDocs(query(collection(db, 'notifications'), where('userId', '==', firebaseUser.uid), limit(30))),
         getDocs(query(collection(db, 'saved_opportunities'), where('ownerId', '==', firebaseUser.uid), limit(60))),
       ]);
       setApplications(appSnap.docs.map((d) => d.data() as ApplicationRecord));
-      const allMsgs = [
-        ...sentSnap.docs.map((d) => d.data() as MessageRecord),
-        ...recvSnap.docs.map((d) => d.data() as MessageRecord),
-      ];
-      setMessages(Array.from(new Map(allMsgs.map((m) => [m.id, m])).values()));
       setNotifications(notifSnap.docs.map((d) => d.data() as NotificationRecord));
       setSavedItems(savedSnap.docs.map((d) => d.data() as SavedOpportunityRecord));
     } catch (err) {
@@ -158,22 +218,116 @@ export function SeekerDashboard({
     void loadMyData();
   }, [firebaseUser?.uid, isDemoMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const recommendedJobs = useMemo(() => {
-    const employerPosted = jobs.filter((j) => !j.isSample);
-    const pool = [...employerPosted, ...topJobs];
-    const source = pool.length > 0 ? pool : jobs;
-    if (!seekerProfile) return source.slice(0, 4);
-    const matching = source.filter(
+  const topOpportunities = useMemo(() => {
+    const employerPosted = allJobs.filter((j) => !j.isSample && !j.isExternal);
+    const sponsored = allJobs.filter(
+      (j) =>
+        j.visaSponsorship ||
+        j.sponsorshipStatus === 'confirmed' ||
+        j.sponsorshipStatus === 'subject_to_eligibility'
+    );
+    const pool = [...employerPosted, ...sponsored, ...allJobs];
+    if (!seekerProfile) return pool.slice(0, 4);
+    const matching = pool.filter(
       (j) =>
         j.category === seekerProfile.jobCategory ||
         j.destinationCountry === seekerProfile.preferredDestination
     );
-    return (matching.length > 0 ? matching : source).slice(0, 4);
-  }, [jobs, topJobs, seekerProfile]);
+    const deduped = Array.from(new Map((matching.length > 0 ? matching : pool).map((j) => [j.id, j])).values());
+    return deduped.slice(0, 4);
+  }, [allJobs, seekerProfile]);
 
-  const appliedJobIds = useMemo(() => new Set(applications.map((a) => a.jobId)), [applications]);
+  const appliedJobIds = useMemo(() => {
+    const set = new Set(applications.map((a) => a.jobId));
+    externalApps.forEach((a) => set.add(a.jobId));
+    return set;
+  }, [applications, externalApps]);
+
   const savedIds = useMemo(() => new Set(savedItems.map((s) => s.opportunityId)), [savedItems]);
   const unreadNotifs = notifications.filter((n) => !n.read).length;
+
+  const combinedApplications = useMemo(() => {
+    const direct = applications.map((app) => ({
+      id: app.id,
+      jobId: app.jobId,
+      jobTitle: app.jobTitle,
+      companyName: app.companyName,
+      destinationCountry: app.destinationCountry,
+      status: app.status,
+      statusLabel: formatApplicationStatus(app.status),
+      isExternal: false as const,
+      sourceName: 'Terralink Employer',
+      sourceUrl: '',
+      interviewDate: app.interviewDate,
+      interviewNotes: app.interviewNotes,
+      employerNotes: app.employerNotes,
+      appliedAt: '',
+    }));
+    const directJobIds = new Set(direct.map((d) => d.jobId));
+    const ext = externalApps
+      .filter((e) => !directJobIds.has(e.jobId))
+      .map((e) => ({
+        id: e.id,
+        jobId: e.jobId,
+        jobTitle: e.jobTitle,
+        companyName: e.companyName,
+        destinationCountry: e.destinationCountry,
+        status: 'submitted' as const,
+        statusLabel: 'Submitted',
+        isExternal: true as const,
+        sourceName: e.sourceName || 'Official Employer Site',
+        sourceUrl: e.sourceUrl || '',
+        interviewDate: undefined,
+        interviewNotes: undefined,
+        employerNotes: 'External application opened on official website.',
+        appliedAt: e.appliedAt,
+      }));
+    return [...direct, ...ext];
+  }, [applications, externalApps]);
+
+  const trackingCounts = useMemo(() => {
+    const submitted = combinedApplications.filter((a) => a.status === 'submitted').length;
+    const pending = combinedApplications.filter((a) => a.status === 'submitted').length;
+    const underReview = combinedApplications.filter((a) => a.status === 'under_review').length;
+    const shortlisted = combinedApplications.filter(
+      (a) =>
+        a.status === 'shortlisted' ||
+        a.status === 'interview_scheduled' ||
+        a.status === 'offer_extended'
+    ).length;
+    const rejected = combinedApplications.filter((a) => a.status === 'rejected').length;
+    return {
+      all: combinedApplications.length,
+      submitted,
+      pending,
+      underReview,
+      shortlisted,
+      rejected,
+      saved: savedItems.length,
+    };
+  }, [combinedApplications, savedItems.length]);
+
+  const filteredApplications = useMemo(() => {
+    if (appFilter === 'all') return combinedApplications;
+    if (appFilter === 'submitted' || appFilter === 'pending') {
+      return combinedApplications.filter((a) => a.status === 'submitted');
+    }
+    if (appFilter === 'under_review') {
+      return combinedApplications.filter((a) => a.status === 'under_review');
+    }
+    if (appFilter === 'shortlisted') {
+      return combinedApplications.filter(
+        (a) =>
+          a.status === 'shortlisted' ||
+          a.status === 'interview_scheduled' ||
+          a.status === 'offer_extended'
+      );
+    }
+    if (appFilter === 'rejected') {
+      return combinedApplications.filter((a) => a.status === 'rejected');
+    }
+    return [];
+  }, [combinedApplications, appFilter]);
 
   const handleToggleSave = async (item: {
     opportunityId: string;
@@ -216,7 +370,7 @@ export function SeekerDashboard({
 
     if (isDemoMode || !firebaseUser) {
       setSavedItems((prev) => [newRecord, ...prev]);
-      setFeedback(`Saved "${item.title}" to your favourites.`);
+      setFeedback(`Saved "${item.title}" to your saved jobs.`);
       return;
     }
 
@@ -226,19 +380,36 @@ export function SeekerDashboard({
         createdAt: serverTimestamp(),
       });
       setSavedItems((prev) => [newRecord, ...prev]);
-      setFeedback(`Saved "${item.title}" to your favourites.`);
+      setFeedback(`Saved "${item.title}" to your saved jobs.`);
     } catch (err) {
       setFeedback(extractSafeErrorMessage(err));
     }
   };
 
+  // Strict 4-step APPLY NOW handler used from cards & quick sections
   const handleApplyClick = (job: JobRecord) => {
+    setPendingJob(job);
+    if (!profileCompleted) {
+      setSelectedJob(null);
+      setFeedback(`Complete your profile before applying for "${job.title}".`);
+      setTab('profile');
+      return;
+    }
     if (!canApply && !isDemoMode && !job.isSample) {
       setPaymentContextJob(job.title);
+      setSelectedJob(null);
       setTab('payment');
       return;
     }
     setSelectedJob(job);
+  };
+
+  const handleRecordExternalApply = (job: JobRecord) => {
+    const uid = activeUid || 'guest';
+    const next = saveExternalApplication(uid, job);
+    setExternalApps(next);
+    setPendingJob(null);
+    setFeedback(`Official application link opened for "${job.title}" and saved to My Applications.`);
   };
 
   const handleApply = async (job: JobRecord, coverNote: string) => {
@@ -261,8 +432,10 @@ export function SeekerDashboard({
         status: 'submitted',
       };
       setApplications((prev) => [demoApp, ...prev]);
+      setPendingJob(null);
       setSelectedJob(null);
       setFeedback(`Demo application submitted for ${job.title}.`);
+      setAppFilter('all');
       setTab('applications');
       return;
     }
@@ -306,8 +479,10 @@ export function SeekerDashboard({
         dedupeKey: `application_received:${appId}`,
       });
       await loadMyData();
+      setPendingJob(null);
       setSelectedJob(null);
       setFeedback(`Application submitted for ${job.title}.`);
+      setAppFilter('all');
       setTab('applications');
     } catch (err) {
       try {
@@ -318,64 +493,43 @@ export function SeekerDashboard({
     }
   };
 
-  const handleSendMessage = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!userRecord || !subject.trim() || !msgBody.trim()) return;
-    if (isDemoMode) {
-      const demoMsg: MessageRecord = {
-        id: makeUniqueId('demo-msg'),
-        senderId: userRecord.uid,
-        senderName: clampString(userRecord.fullName, 120),
-        senderEmail: clampString(userRecord.email, 160),
-        senderPhone: clampString(
-          `${userRecord.phoneCode || userRecord.callingCode || ''} ${userRecord.phoneNumber || userRecord.phone || ''}`.trim(),
-          30
-        ),
-        senderRole: 'job_seeker',
-        recipientId: 'admin',
-        subject: clampString(subject, 180),
-        body: clampString(msgBody, 3000),
-        read: false,
-        status: 'open',
-      };
-      setMessages((prev) => [demoMsg, ...prev]);
-      setSubject('');
-      setMsgBody('');
-      setFeedback('Demo message added to your preview conversation list.');
+  const handleProfileSaved = () => {
+    void refreshUserState();
+    if (pendingJob) {
+      if (!canApply && !isDemoMode && !pendingJob.isSample) {
+        setPaymentContextJob(pendingJob.title);
+        setFeedback(`Profile saved. Activate your one-time access fee to continue applying for "${pendingJob.title}".`);
+        setTab('payment');
+        return;
+      }
+      setFeedback(`Profile saved. Continue submitting your application for "${pendingJob.title}".`);
+      setSelectedJob(pendingJob);
+      setTab('jobs');
       return;
     }
-    if (!firebaseUser) return;
-    setSendingMsg(true);
-    setFeedback('');
-    const msgId = makeUniqueId('msg');
-    try {
-      await setDoc(doc(db, 'messages', msgId), {
-        id: msgId,
-        senderId: firebaseUser.uid,
-        senderName: clampString(userRecord.fullName, 120),
-        senderEmail: clampString(userRecord.email, 160),
-        senderPhone: clampString(
-          `${userRecord.phoneCode || userRecord.callingCode || ''} ${userRecord.phoneNumber || userRecord.phone || ''}`.trim(),
-          30
-        ),
-        senderRole: 'job_seeker',
-        recipientId: 'admin',
-        subject: clampString(subject, 180),
-        body: clampString(msgBody, 3000),
-        read: false,
-        status: 'open',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      setSubject('');
-      setMsgBody('');
-      setFeedback('Message sent to Terralink Careers support.');
-      await loadMyData();
-    } catch (err) {
-      setFeedback(extractSafeErrorMessage(err));
-    } finally {
-      setSendingMsg(false);
+    if (!canApply && !isDemoMode) {
+      setTab('payment');
+    } else {
+      setFeedback('Profile saved. You can now apply for open opportunities.');
+      setTab('jobs');
     }
+  };
+
+  const handleConfirmLogout = async () => {
+    setLoggingOut(true);
+    try {
+      await logout();
+    } finally {
+      setLoggingOut(false);
+      setConfirmLogoutOpen(false);
+    }
+  };
+
+  const openContactSection = () => {
+    setTab('profile');
+    setTimeout(() => {
+      document.getElementById('contact-terralink')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
   };
 
   const markNotificationRead = async (notif: NotificationRecord) => {
@@ -409,11 +563,11 @@ export function SeekerDashboard({
             {(
               [
                 ['home', 'Home'],
-                ['jobs', 'Explore'],
-                ['saved', `Saved (${savedItems.length})`],
+                ['jobs', 'Jobs'],
+                ['scholarships', 'Scholarships'],
+                ['visa', 'Visa'],
                 ['applications', 'Applications'],
-                ['visa', 'Visa Guide'],
-                ['messages', 'Messages'],
+                ['saved', `Saved (${savedItems.length})`],
               ] as [SeekerTab, string][]
             ).map(([key, label]) => (
               <button
@@ -455,14 +609,6 @@ export function SeekerDashboard({
             >
               <UserRound className="w-3.5 h-3.5" />
               Profile
-            </button>
-            <button
-              type="button"
-              onClick={() => void logout()}
-              aria-label="Log out"
-              className="w-10 h-10 rounded-full border border-[#EBE2E2] hover:bg-[#FCF9FA] flex items-center justify-center text-[#777078] hover:text-[#242124] cursor-pointer"
-            >
-              <LogOut className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -514,7 +660,6 @@ export function SeekerDashboard({
 
         {tab === 'home' && (
           <div className="space-y-8">
-            {/* Screenshot-inspired welcome blush hero card */}
             <section className="bg-[#EBE2E2] rounded-[28px] p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
               <div className="space-y-2">
                 <p className="text-sm font-semibold text-[#A94F68]">
@@ -534,7 +679,7 @@ export function SeekerDashboard({
               >
                 <span className="inline-flex items-center gap-2.5 truncate">
                   <Search className="w-4 h-4 text-[#A94F68]" />
-                  Search available jobs...
+                  Search {allJobs.length > 0 ? allJobs.length.toLocaleString() : 'available'} jobs...
                 </span>
                 <span className="w-9 h-9 rounded-full bg-[#A94F68] text-white flex items-center justify-center shrink-0">
                   <Briefcase className="w-4 h-4" />
@@ -560,17 +705,18 @@ export function SeekerDashboard({
               />
               <QuickTile
                 title="My Applications"
-                subtitle={`${applications.length} submitted`}
+                subtitle={`${combinedApplications.length} submitted`}
                 tint="bg-[#DDE0F2]"
                 icon={<FileText className="w-5 h-5 text-[#3E456B]" />}
-                onClick={() => setTab('applications')}
+                onClick={() => {
+                  setAppFilter('all');
+                  setTab('applications');
+                }}
               />
               <QuickTile
                 title="Open Jobs"
                 subtitle={
-                  liveJobCount && liveJobCount > 0
-                    ? `${liveJobCount.toLocaleString()} live roles`
-                    : 'Browse all open roles'
+                  allJobs.length > 0 ? `${allJobs.length.toLocaleString()} live roles` : 'Browse all open roles'
                 }
                 tint="bg-[#ECE3DF]"
                 icon={<Briefcase className="w-5 h-5 text-[#7B4B55]" />}
@@ -591,7 +737,7 @@ export function SeekerDashboard({
                 </button>
               </div>
               <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                {recommendedJobs.map((job) => (
+                {topOpportunities.map((job) => (
                   <JobCard
                     key={job.id}
                     job={job}
@@ -622,7 +768,9 @@ export function SeekerDashboard({
                 </div>
                 <div>
                   <p className="font-display font-semibold text-sm text-[#242124]">Visa &amp; Relocation Guidance</p>
-                  <p className="text-xs text-[#554F56]">Review our 8-step international employment roadmap and fee transparency disclosures.</p>
+                  <p className="text-xs text-[#554F56]">
+                    Review our 8-step international employment roadmap and fee transparency disclosures.
+                  </p>
                 </div>
               </div>
               <button
@@ -638,9 +786,13 @@ export function SeekerDashboard({
 
         {tab === 'jobs' && (
           <OpportunityHub
-            firestoreJobs={jobs}
+            allJobs={allJobs}
+            allSeedCompanies={allSeedCompanies}
             firestoreScholarships={scholarships}
             firestoreCompanies={companies}
+            jobsLoading={jobsLoading}
+            recommendedCategory={seekerProfile?.jobCategory}
+            recommendedCountry={seekerProfile?.preferredDestination}
             savedIds={savedIds}
             reporterId={firebaseUser?.uid || userRecord?.uid}
             reporterEmail={userRecord?.email}
@@ -650,9 +802,17 @@ export function SeekerDashboard({
           />
         )}
 
+        {tab === 'scholarships' && (
+          <ScholarshipsView
+            scholarships={scholarships}
+            savedIds={savedIds}
+            onToggleSave={(item) => void handleToggleSave(item)}
+          />
+        )}
+
         {tab === 'saved' && (
           <section className="space-y-5">
-            <h2 className="font-display text-2xl font-bold text-[#242124]">Saved Opportunities</h2>
+            <h2 className="font-display text-2xl font-bold text-[#242124]">Saved Jobs &amp; Opportunities</h2>
             {savedItems.length === 0 ? (
               <div className="bg-white rounded-[24px] border border-[#EBE2E2] p-10 text-center space-y-3">
                 <p className="font-display text-lg font-semibold text-[#242124]">No saved opportunities yet</p>
@@ -664,7 +824,7 @@ export function SeekerDashboard({
                   onClick={() => setTab('jobs')}
                   className="rounded-full bg-[#A94F68] text-white font-semibold text-sm px-6 py-3 cursor-pointer"
                 >
-                  Explore Opportunities
+                  Explore Open Jobs
                 </button>
               </div>
             ) : (
@@ -696,7 +856,7 @@ export function SeekerDashboard({
                         <button
                           type="button"
                           onClick={() => {
-                            const match = jobs.find((j) => j.id === item.opportunityId);
+                            const match = allJobs.find((j) => j.id === item.opportunityId);
                             if (match) setSelectedJob(match);
                             else setTab('jobs');
                           }}
@@ -733,12 +893,123 @@ export function SeekerDashboard({
 
         {tab === 'applications' && (
           <section className="space-y-5">
-            <h2 className="font-display text-2xl font-bold text-[#242124]">My Applications</h2>
-            {applications.length === 0 ? (
-              <div className="bg-white rounded-[24px] border border-[#EBE2E2] p-10 text-center space-y-3">
-                <p className="font-display text-lg font-semibold text-[#242124]">No applications yet</p>
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+              <div>
+                <h2 className="font-display text-2xl font-bold text-[#242124]">My Applications</h2>
                 <p className="text-sm text-[#777078]">
-                  Browse international opportunities and apply once your registration access is active.
+                  Track submitted, pending, reviewed, shortlisted, rejected, and saved jobs.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTab('jobs')}
+                className="rounded-full bg-[#A94F68] text-white font-semibold text-xs px-5 py-2.5 cursor-pointer self-start sm:self-auto"
+              >
+                Browse Open Jobs
+              </button>
+            </div>
+
+            {/* Application Tracking Summary Tiles */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              {(
+                [
+                  ['submitted', 'Submitted', trackingCounts.submitted, 'bg-[#DDE0F2] text-[#2A3154]'],
+                  ['pending', 'Pending', trackingCounts.pending, 'bg-[#ECE3DF] text-[#5C4146]'],
+                  ['under_review', 'Under review', trackingCounts.underReview, 'bg-[#F1DCE8] text-[#7B3548]'],
+                  ['shortlisted', 'Shortlisted', trackingCounts.shortlisted, 'bg-[#E9EED8] text-[#354624]'],
+                  ['rejected', 'Rejected', trackingCounts.rejected, 'bg-[#FDF2F4] text-[#8D3E54]'],
+                  ['saved', 'Saved jobs', trackingCounts.saved, 'bg-white border border-[#EBE2E2] text-[#242124]'],
+                ] as [AppTrackingFilter, string, number, string][]
+              ).map(([key, label, count, tone]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setAppFilter(appFilter === key ? 'all' : key)}
+                  className={`${tone} rounded-[20px] p-4 text-left transition-all cursor-pointer ${
+                    appFilter === key ? 'ring-2 ring-[#A94F68]' : 'hover:opacity-90'
+                  }`}
+                >
+                  <p className="font-display text-2xl font-bold tabular-nums">{count}</p>
+                  <p className="text-xs font-semibold mt-0.5">{label}</p>
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  ['all', `All (${trackingCounts.all})`],
+                  ['submitted', `Submitted (${trackingCounts.submitted})`],
+                  ['pending', `Pending (${trackingCounts.pending})`],
+                  ['under_review', `Under review (${trackingCounts.underReview})`],
+                  ['shortlisted', `Shortlisted (${trackingCounts.shortlisted})`],
+                  ['rejected', `Rejected (${trackingCounts.rejected})`],
+                  ['saved', `Saved jobs (${trackingCounts.saved})`],
+                ] as [AppTrackingFilter, string][]
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setAppFilter(key)}
+                  className={`rounded-full px-4 py-1.5 text-xs font-semibold cursor-pointer ${
+                    appFilter === key
+                      ? 'bg-[#242124] text-white'
+                      : 'bg-white border border-[#EBE2E2] text-[#5E575D] hover:text-[#242124]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {appFilter === 'saved' ? (
+              savedItems.length === 0 ? (
+                <div className="bg-white rounded-[24px] border border-[#EBE2E2] p-10 text-center space-y-3">
+                  <p className="font-display text-lg font-semibold text-[#242124]">No saved jobs yet</p>
+                  <button
+                    type="button"
+                    onClick={() => setTab('jobs')}
+                    className="rounded-full bg-[#A94F68] text-white font-semibold text-sm px-6 py-3 cursor-pointer"
+                  >
+                    Explore Open Jobs
+                  </button>
+                </div>
+              ) : (
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {savedItems.map((item) => (
+                    <article
+                      key={item.id}
+                      className="bg-white rounded-[24px] border border-[#EBE2E2] p-5 flex flex-col justify-between gap-3"
+                    >
+                      <div className="space-y-1">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-[#A94F68]">
+                          {item.opportunityType} · {item.country}
+                        </p>
+                        <h3 className="font-display text-base font-bold text-[#242124]">{item.title}</h3>
+                        <p className="text-sm text-[#554F56]">{item.organization}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const match = allJobs.find((j) => j.id === item.opportunityId);
+                          if (match) setSelectedJob(match);
+                          else setTab('jobs');
+                        }}
+                        className="h-9 rounded-full bg-[#F7F5F5] hover:bg-[#EBE2E2] text-[#242124] text-xs font-semibold cursor-pointer"
+                      >
+                        View Details
+                      </button>
+                    </article>
+                  ))}
+                </div>
+              )
+            ) : filteredApplications.length === 0 ? (
+              <div className="bg-white rounded-[24px] border border-[#EBE2E2] p-10 text-center space-y-3">
+                <p className="font-display text-lg font-semibold text-[#242124]">
+                  {combinedApplications.length === 0 ? 'No applications yet' : 'No applications match this status'}
+                </p>
+                <p className="text-sm text-[#777078]">
+                  Browse international opportunities and apply once your profile and eligible registration access are active.
                 </p>
                 <button
                   type="button"
@@ -750,7 +1021,7 @@ export function SeekerDashboard({
               </div>
             ) : (
               <div className="grid gap-4">
-                {applications.map((app) => (
+                {filteredApplications.map((app) => (
                   <article
                     key={app.id}
                     className="bg-white rounded-[24px] border border-[#EBE2E2] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
@@ -760,24 +1031,39 @@ export function SeekerDashboard({
                         {app.destinationCountry}
                         <span aria-hidden="true"> · </span>
                         {app.companyName}
+                        {app.isExternal && (
+                          <>
+                            <span aria-hidden="true"> · </span>
+                            <span className="text-[#A94F68] font-medium">External ({app.sourceName})</span>
+                          </>
+                        )}
                       </p>
                       <h3 className="font-display text-lg font-semibold text-[#242124]">{app.jobTitle}</h3>
+                      {app.appliedAt && <p className="text-xs text-[#8E868C]">Recorded: {app.appliedAt}</p>}
                       {app.interviewDate && (
                         <p className="text-xs font-medium text-[#A94F68]">
                           Interview scheduled: {app.interviewDate}
                         </p>
                       )}
-                      {app.interviewNotes && (
-                        <p className="text-xs text-[#554F56]">Details: {app.interviewNotes}</p>
-                      )}
-                      {app.employerNotes && (
-                        <p className="text-xs text-[#554F56]">Note: {app.employerNotes}</p>
-                      )}
+                      {app.interviewNotes && <p className="text-xs text-[#554F56]">Details: {app.interviewNotes}</p>}
+                      {app.employerNotes && <p className="text-xs text-[#554F56]">Note: {app.employerNotes}</p>}
                     </div>
-                    <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#242124] bg-[#F7F5F5] px-4 py-2 rounded-full whitespace-nowrap shrink-0">
-                      <CheckCircle2 className="w-4 h-4 text-[#A94F68]" />
-                      {formatApplicationStatus(app.status)}
-                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {app.isExternal && app.sourceUrl && isSafeHttpUrl(app.sourceUrl) && (
+                        <a
+                          href={app.sourceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="rounded-full border border-[#EBE2E2] px-3.5 py-2 text-xs font-semibold text-[#242124] inline-flex items-center gap-1"
+                        >
+                          Official Site <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                      <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#242124] bg-[#F7F5F5] px-4 py-2 rounded-full whitespace-nowrap">
+                        <CheckCircle2 className="w-4 h-4 text-[#A94F68]" />
+                        {app.statusLabel}
+                      </span>
+                    </div>
                   </article>
                 ))}
               </div>
@@ -785,16 +1071,49 @@ export function SeekerDashboard({
           </section>
         )}
 
-        {tab === 'profile' && <SeekerProfileForm onSubmitted={() => setTab('payment')} />}
+        {tab === 'profile' && (
+          <div className="space-y-6">
+            <SeekerProfileForm pendingJobTitle={pendingJob?.title} onSubmitted={handleProfileSaved} />
+
+            <div id="contact-terralink">
+              <ContactTerralinkCard />
+            </div>
+
+            <section className="bg-white rounded-[24px] border border-[#EBE2E2] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h3 className="font-display text-lg font-bold text-[#242124]">Account Session</h3>
+                <p className="text-sm text-[#777078]">
+                  Sign out of your Terralink Careers account on this device.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmLogoutOpen(true)}
+                className="inline-flex items-center justify-center gap-2 rounded-full bg-[#FDF2F4] hover:bg-[#F9DCE2] border border-[#EBCAD3] text-[#8D3E54] font-bold text-sm px-7 py-3 cursor-pointer transition-colors"
+              >
+                <LogOut className="w-4 h-4" />
+                LOG OUT
+              </button>
+            </section>
+          </div>
+        )}
 
         {tab === 'payment' && (
           <PaymentScreen
-            contextJobTitle={paymentContextJob}
-            onContactSupport={() => setTab('messages')}
+            contextJobTitle={paymentContextJob || pendingJob?.title}
+            onContactSupport={openContactSection}
+            onContinueToApplication={
+              pendingJob
+                ? () => {
+                    setSelectedJob(pendingJob);
+                    setTab('jobs');
+                  }
+                : undefined
+            }
           />
         )}
 
-        {tab === 'visa' && <VisaServicesView onOpenSupport={() => setTab('messages')} />}
+        {tab === 'visa' && <VisaServicesView />}
 
         {tab === 'notifications' && (
           <section className="space-y-4">
@@ -825,86 +1144,16 @@ export function SeekerDashboard({
             )}
           </section>
         )}
-
-        {tab === 'messages' && (
-          <section className="grid lg:grid-cols-12 gap-6 items-start">
-            <form
-              onSubmit={handleSendMessage}
-              className="lg:col-span-5 bg-white rounded-[24px] border border-[#EBE2E2] p-6 space-y-4"
-            >
-              <h2 className="font-display text-xl font-bold text-[#242124]">Help &amp; Support</h2>
-              <p className="text-xs text-[#777078]">
-                Contact Terralink Careers regarding your profile, applications, visa guidance, or payments.
-              </p>
-              <input
-                type="text"
-                required
-                maxLength={180}
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                placeholder="Subject (e.g., Payment verification question)"
-                className="w-full h-11 rounded-2xl bg-[#F7F5F5] px-4 text-sm outline-none focus:border-[#A94F68] border border-transparent"
-              />
-              <textarea
-                rows={4}
-                required
-                maxLength={3000}
-                value={msgBody}
-                onChange={(e) => setMsgBody(e.target.value)}
-                placeholder="Write your message..."
-                className="w-full rounded-2xl bg-[#F7F5F5] p-4 text-sm outline-none focus:border-[#A94F68] border border-transparent"
-              />
-              <button
-                type="submit"
-                disabled={sendingMsg}
-                className="w-full h-11 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white font-semibold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Send className="w-4 h-4" />
-                {sendingMsg ? 'Sending...' : 'Send Message'}
-              </button>
-            </form>
-
-            <div className="lg:col-span-7 bg-white rounded-[24px] border border-[#EBE2E2] p-6 space-y-4">
-              <h3 className="font-display text-lg font-semibold text-[#242124]">My Conversations</h3>
-              {messages.length === 0 ? (
-                <p className="text-sm text-[#777078]">No messages sent yet.</p>
-              ) : (
-                <div className="space-y-3">
-                  {messages.map((m) => {
-                    const isIncoming = m.recipientId === (firebaseUser?.uid || userRecord?.uid);
-                    return (
-                      <div key={m.id} className={`rounded-2xl p-4 space-y-2 ${isIncoming ? 'bg-[#FCF4F6] border border-[#E8C8D2]' : 'bg-[#F7F5F5]'}`}>
-                        <div className="flex items-center justify-between gap-2">
-                          <p className="font-semibold text-sm text-[#242124]">{m.subject}</p>
-                          <span className="text-xs font-medium text-[#A94F68] capitalize">
-                            {isIncoming ? `From ${m.senderName}` : m.status}
-                          </span>
-                        </div>
-                        <p className="text-sm text-[#554F56]">{m.body}</p>
-                        {m.adminReply && (
-                          <div className="rounded-xl bg-white p-3 text-xs text-[#242124] border border-[#EBE2E2]">
-                            <p className="font-semibold text-[#A94F68] mb-0.5">Reply</p>
-                            <p>{m.adminReply}</p>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </section>
-        )}
       </main>
 
-      {/* Mobile Bottom Navigation Bar matching reference screenshot */}
+      {/* Mobile Bottom Navigation Bar: Home, Jobs, Scholarships, Visa, Profile */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#EBE2E2] grid grid-cols-5 h-16 pb-safe">
         {(
           [
             ['home', 'Home', Home],
             ['jobs', 'Jobs', Search],
-            ['applications', 'Applications', FileText],
-            ['messages', 'Messages', MessageSquare],
+            ['scholarships', 'Scholarships', GraduationCap],
+            ['visa', 'Visa', Globe2],
             ['profile', 'Profile', UserRound],
           ] as [SeekerTab, string, React.ElementType][]
         ).map(([key, label, Icon]) => {
@@ -925,10 +1174,46 @@ export function SeekerDashboard({
         })}
       </nav>
 
+      {/* Logout Confirmation Modal (iframe-safe, no window.confirm) */}
+      {confirmLogoutOpen && (
+        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <div className="bg-white rounded-[28px] border border-[#EBE2E2] max-w-sm w-full p-6 space-y-4 shadow-xl">
+            <div className="w-12 h-12 rounded-2xl bg-[#FDF2F4] text-[#A94F68] flex items-center justify-center">
+              <LogOut className="w-5 h-5" />
+            </div>
+            <div className="space-y-1.5">
+              <h3 className="font-display text-xl font-bold text-[#242124]">Log out of Terralink?</h3>
+              <p className="text-sm text-[#5E575D]">
+                You will be signed out of your account and returned to the homepage. Your saved jobs and applications remain safely stored.
+              </p>
+            </div>
+            <div className="flex items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={loggingOut}
+                onClick={() => setConfirmLogoutOpen(false)}
+                className="flex-1 h-11 rounded-full border border-[#EBE2E2] hover:bg-[#F7F5F5] text-[#242124] font-semibold text-sm cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={loggingOut}
+                onClick={() => void handleConfirmLogout()}
+                className="flex-1 h-11 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white font-semibold text-sm cursor-pointer disabled:opacity-60"
+              >
+                {loggingOut ? 'Logging out...' : 'Confirm Log Out'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <JobDetailModal
         job={selectedJob}
         canApply={canApply || isDemoMode}
         isSignedIn={Boolean(firebaseUser || isDemoMode)}
+        profileCompleted={profileCompleted}
         alreadyApplied={Boolean(selectedJob && appliedJobIds.has(selectedJob.id))}
         isEmployerOrAdmin={false}
         isSaved={Boolean(selectedJob && savedIds.has(selectedJob.id))}
@@ -948,7 +1233,14 @@ export function SeekerDashboard({
         }}
         onClose={() => setSelectedJob(null)}
         onApply={handleApply}
+        onRecordExternalApply={handleRecordExternalApply}
+        onRedirectToProfile={(job) => {
+          setPendingJob(job);
+          setSelectedJob(null);
+          setTab('profile');
+        }}
         onRedirectToPayment={(job) => {
+          setPendingJob(job);
           setPaymentContextJob(job.title);
           setSelectedJob(null);
           setTab('payment');

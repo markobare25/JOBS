@@ -1,10 +1,11 @@
 import { MessageCircle } from 'lucide-react';
-import { CONTACT_CONFIG } from '../types';
+import { getExternalContactLinks } from './ContactTerralinkCard';
 
 export function FloatingWhatsApp() {
-  const href = `https://wa.me/${CONTACT_CONFIG.whatsappNumber}?text=${encodeURIComponent(
-    'Hello Terralink Careers, I would like assistance with international job opportunities.'
-  )}`;
+  const { whatsappHref } = getExternalContactLinks({
+    whatsappText: 'Hello Terralink Careers, I would like assistance with international job opportunities.',
+  });
+  const href = whatsappHref;
 
   return (
     <a

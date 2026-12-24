@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { collection, getDocs, limit, query, where } from 'firebase/firestore';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -12,16 +12,20 @@ import { OpportunityHub } from './components/OpportunityHub';
 import { JobDetailModal } from './components/JobDetailModal';
 import { VisaServicesView } from './components/VisaServicesView';
 import { HiringEnquiryView } from './components/HiringEnquiryView';
-import { SeekerDashboard } from './components/SeekerDashboard';
+import { PENDING_APPLY_JOB_KEY, SeekerDashboard } from './components/SeekerDashboard';
 import { HirerDemoDashboard } from './components/HirerDemoDashboard';
 import { FloatingWhatsApp } from './components/FloatingWhatsApp';
 import { db } from './lib/firebase';
-import { fetchOpportunitySummary, OpportunitySummaryResponse } from './lib/api';
+import {
+  buildHomepageSections,
+  computeDatabaseStats,
+  loadPrepopulatedJobs,
+  mergeJobDatabases,
+} from './lib/jobDatabase';
 import {
   CompanyDirectoryRecord,
   DiscoveryTab,
   JobRecord,
-  SAMPLE_DEMO_JOBS,
   ScholarshipRecord,
 } from './types';
 
@@ -76,13 +80,16 @@ function AppContent() {
   const [initialCountry, setInitialCountry] = useState<string>('All');
   const [initialQuery, setInitialQuery] = useState<string>('');
   const [initialVisaOnly, setInitialVisaOnly] = useState<boolean>(initialRoute.tab === 'visa');
+  const [initialWorkMode, setInitialWorkMode] = useState<string>('All');
+  const [initialExperience, setInitialExperience] = useState<string>('All');
 
-  const [jobs, setJobs] = useState<JobRecord[]>(SAMPLE_DEMO_JOBS);
+  // Offline-first pre-populated database + verified Firestore jobs
+  const [seededJobs, setSeededJobs] = useState<JobRecord[]>([]);
+  const [seedCompanies, setSeedCompanies] = useState<CompanyDirectoryRecord[]>([]);
+  const [firestoreJobs, setFirestoreJobs] = useState<JobRecord[]>([]);
+  const [jobsLoading, setJobsLoading] = useState<boolean>(true);
   const [scholarships, setScholarships] = useState<ScholarshipRecord[]>([]);
   const [companies, setCompanies] = useState<CompanyDirectoryRecord[]>([]);
-  const [summary, setSummary] = useState<OpportunitySummaryResponse | null>(null);
-  const [summaryLoading, setSummaryLoading] = useState<boolean>(true);
-  const [summaryError, setSummaryError] = useState<string>('');
 
   const navigate = useCallback(
     (view: PublicView, mode: 'login' | 'register' = authMode, tab: DiscoveryTab = opportunityTab) => {
@@ -119,14 +126,25 @@ function AppContent() {
     }
   }, [demoUser, firebaseUser, userRecord]);
 
+  const loadSeedDataset = useCallback(async () => {
+    setJobsLoading(true);
+    try {
+      const seed = await loadPrepopulatedJobs();
+      setSeededJobs(seed.jobs);
+      setSeedCompanies(seed.companies);
+    } finally {
+      setJobsLoading(false);
+    }
+  }, []);
+
   const loadApprovedJobs = useCallback(async () => {
     try {
-      const q = query(collection(db, 'jobs'), where('approvalStatus', '==', 'approved'), limit(80));
+      const q = query(collection(db, 'jobs'), where('approvalStatus', '==', 'approved'), limit(500));
       const snap = await getDocs(q);
       const liveJobs = snap.docs.map((d) => d.data() as JobRecord);
-      setJobs(liveJobs.length > 0 ? liveJobs : SAMPLE_DEMO_JOBS);
+      setFirestoreJobs(liveJobs);
     } catch {
-      setJobs(SAMPLE_DEMO_JOBS);
+      // Pre-populated dataset ensures jobs remain available even if Firestore read is offline
     }
   }, []);
 
@@ -139,28 +157,62 @@ function AppContent() {
       if (sSnap) setScholarships(sSnap.docs.map((d) => d.data() as ScholarshipRecord));
       if (coSnap) setCompanies(coSnap.docs.map((d) => d.data() as CompanyDirectoryRecord));
     } catch {
-      // Optional collections fall back to official portals & live feeds
-    }
-  }, []);
-
-  const loadSummary = useCallback(async () => {
-    setSummaryLoading(true);
-    setSummaryError('');
-    try {
-      const data = await fetchOpportunitySummary();
-      setSummary(data);
-    } catch {
-      setSummaryError('Live job counts are temporarily unavailable.');
-    } finally {
-      setSummaryLoading(false);
+      // Optional collections fall back to official portals & bundled companies
     }
   }, []);
 
   useEffect(() => {
+    void loadSeedDataset();
     void loadApprovedJobs();
     void loadPublicCollections();
-    void loadSummary();
-  }, [loadApprovedJobs, loadPublicCollections, loadSummary]);
+  }, [loadSeedDataset, loadApprovedJobs, loadPublicCollections]);
+
+  const allJobs = useMemo(
+    () => mergeJobDatabases(firestoreJobs, seededJobs),
+    [firestoreJobs, seededJobs]
+  );
+
+  const stats = useMemo(
+    () => computeDatabaseStats(allJobs, seedCompanies.length),
+    [allJobs, seedCompanies.length]
+  );
+
+  const sections = useMemo(() => buildHomepageSections(allJobs), [allJobs]);
+
+  const handlePublicAuthRedirect = useCallback(
+    (job: JobRecord) => {
+      try {
+        window.sessionStorage.setItem(PENDING_APPLY_JOB_KEY, job.id);
+      } catch {
+        // Ignore storage errors
+      }
+      setSelectedPublicJob(null);
+      navigate('auth', 'register');
+    },
+    [navigate]
+  );
+
+  const handleBrowseJobs = useCallback(
+    (opts?: {
+      category?: string;
+      country?: string;
+      tab?: DiscoveryTab;
+      searchQuery?: string;
+      visaOnly?: boolean;
+      workMode?: string;
+      experience?: string;
+    }) => {
+      const nextTab = opts?.tab || 'jobs';
+      setInitialCategory(opts?.category || 'All');
+      setInitialCountry(opts?.country || 'All');
+      setInitialQuery(opts?.searchQuery || '');
+      setInitialVisaOnly(Boolean(opts?.visaOnly || nextTab === 'visa'));
+      setInitialWorkMode(opts?.workMode || 'All');
+      setInitialExperience(opts?.experience || 'All');
+      navigate('jobs', authMode, nextTab);
+    },
+    [authMode, navigate]
+  );
 
   // Private owner verification link (never blocked by normal user dashboard redirect)
   if (publicView === 'verify') {
@@ -229,7 +281,7 @@ function AppContent() {
   if (demoUser?.role === 'hirer') {
     return (
       <>
-        <HirerDemoDashboard jobs={jobs} />
+        <HirerDemoDashboard jobs={allJobs} />
         <FloatingWhatsApp />
       </>
     );
@@ -240,9 +292,9 @@ function AppContent() {
     return (
       <>
         <SeekerDashboard
-          jobs={jobs}
-          topJobs={summary?.sections.visaSponsorship?.length ? summary.sections.visaSponsorship : summary?.sections.latest}
-          liveJobCount={summary?.totalActiveJobs}
+          allJobs={allJobs}
+          allSeedCompanies={seedCompanies}
+          jobsLoading={jobsLoading}
           scholarships={scholarships}
           companies={companies}
           onRefreshJobs={loadApprovedJobs}
@@ -312,14 +364,18 @@ function AppContent() {
         </header>
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
           <OpportunityHub
-            firestoreJobs={jobs}
+            allJobs={allJobs}
+            allSeedCompanies={seedCompanies}
             firestoreScholarships={scholarships}
             firestoreCompanies={companies}
+            jobsLoading={jobsLoading}
             initialTab={opportunityTab}
             initialCategory={initialCategory}
             initialCountry={initialCountry}
             initialQuery={initialQuery}
             initialVisaOnly={initialVisaOnly}
+            initialWorkMode={initialWorkMode}
+            initialExperience={initialExperience}
             onSelectJob={setSelectedPublicJob}
             onApplyJob={(job) => setSelectedPublicJob(job)}
           />
@@ -328,15 +384,13 @@ function AppContent() {
           job={selectedPublicJob}
           canApply={false}
           isSignedIn={false}
+          profileCompleted={false}
           alreadyApplied={false}
           isEmployerOrAdmin={false}
           onClose={() => setSelectedPublicJob(null)}
           onApply={async () => {}}
           onRedirectToPayment={() => {}}
-          onRedirectToAuth={() => {
-            setSelectedPublicJob(null);
-            navigate('auth', 'register');
-          }}
+          onRedirectToAuth={handlePublicAuthRedirect}
         />
         <FloatingWhatsApp />
       </div>
@@ -366,7 +420,7 @@ function AppContent() {
           </div>
         </header>
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-          <VisaServicesView onOpenSupport={() => navigate('hiring')} />
+          <VisaServicesView />
         </main>
         <FloatingWhatsApp />
       </div>
@@ -407,22 +461,14 @@ function AppContent() {
     <>
       <WelcomeView
         settings={platformSettings}
-        sampleJobs={jobs}
-        summary={summary}
-        summaryLoading={summaryLoading}
-        summaryError={summaryError}
-        onRetrySummary={() => void loadSummary()}
+        stats={stats}
+        sections={sections}
+        jobsLoading={jobsLoading}
         scholarships={scholarships}
         onStartJobSeeker={(mode = 'register') => navigate('auth', mode)}
         onOpenEmployerAuth={(mode = 'register') => navigate('employer_auth', mode)}
         onContactHiring={() => navigate('hiring')}
-        onBrowseJobs={(cat, ctry, tab = 'jobs', q, visaOnly) => {
-          setInitialCategory(cat || 'All');
-          setInitialCountry(ctry || 'All');
-          setInitialQuery(q || '');
-          setInitialVisaOnly(Boolean(visaOnly || tab === 'visa'));
-          navigate('jobs', authMode, tab);
-        }}
+        onBrowseJobs={handleBrowseJobs}
         onOpenVisa={() => navigate('visa')}
         onSelectJob={setSelectedPublicJob}
       />
@@ -430,15 +476,13 @@ function AppContent() {
         job={selectedPublicJob}
         canApply={false}
         isSignedIn={false}
+        profileCompleted={false}
         alreadyApplied={false}
         isEmployerOrAdmin={false}
         onClose={() => setSelectedPublicJob(null)}
         onApply={async () => {}}
         onRedirectToPayment={() => {}}
-        onRedirectToAuth={() => {
-          setSelectedPublicJob(null);
-          navigate('auth', 'register');
-        }}
+        onRedirectToAuth={handlePublicAuthRedirect}
       />
       <FloatingWhatsApp />
     </>

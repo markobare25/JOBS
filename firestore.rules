@@ -97,8 +97,10 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'uid', 'fullName', 'dateOfBirth', 'gender', 'nationality', 'countryOfResidence', 'phone', 'email',
           'currentLocation', 'jobCategory', 'preferredJobTitle', 'yearsExperience', 'employmentStatus',
-          'educationLevel', 'qualifications', 'skills', 'previousEmployment', 'preferredDestination',
-          'expectedSalary', 'availability', 'cvFileName', 'cvUrl', 'passportNoticeAccepted', 'createdAt', 'updatedAt'
+          'educationLevel', 'fieldOfStudy', 'qualifications', 'skills', 'languages', 'employmentPreferences',
+          'preferredCountries', 'previousEmployment', 'preferredDestination', 'expectedSalary', 'availability',
+          'cvFileName', 'cvUrl', 'academicCertificatesFileName', 'professionalCertificatesFileName',
+          'passportNoticeAccepted', 'createdAt', 'updatedAt'
         ])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
@@ -114,14 +116,20 @@ service cloud.firestore {
         && data.yearsExperience is string && data.yearsExperience.size() <= 30
         && data.employmentStatus is string && data.employmentStatus.size() <= 60
         && data.educationLevel is string && data.educationLevel.size() <= 80
+        && isOptionalString(data, 'fieldOfStudy', 120)
         && isOptionalString(data, 'qualifications', 1000)
         && data.skills is string && data.skills.size() <= 800
+        && isOptionalString(data, 'languages', 240)
+        && isOptionalString(data, 'employmentPreferences', 240)
+        && isOptionalString(data, 'preferredCountries', 300)
         && isOptionalString(data, 'previousEmployment', 1500)
         && data.preferredDestination is string && data.preferredDestination.size() <= 80
         && isOptionalString(data, 'expectedSalary', 60)
         && data.availability is string && data.availability.size() <= 60
         && isOptionalString(data, 'cvFileName', 200)
         && isOptionalString(data, 'cvUrl', 600)
+        && isOptionalString(data, 'academicCertificatesFileName', 200)
+        && isOptionalString(data, 'professionalCertificatesFileName', 200)
         && isOptionalBool(data, 'passportNoticeAccepted')
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -206,9 +214,10 @@ service cloud.firestore {
           'destinationCountry', 'location', 'city', 'category', 'industry', 'workMode',
           'salaryMin', 'salaryMax', 'salaryLabel', 'currency', 'employmentType', 'vacancies',
           'experienceLevel', 'qualifications', 'requiredDocuments', 'shortDescription', 'description',
-          'responsibilities', 'benefits', 'deadline', 'visaSponsorship', 'relocationAssistance',
-          'verifiedEmployer', 'isSample', 'isExternal', 'sourceName', 'sourceUrl', 'publishedAt',
-          'lastVerifiedAt', 'featured', 'approvalStatus', 'tintKey', 'imageKey', 'createdAt', 'updatedAt'
+          'responsibilities', 'benefits', 'deadline', 'visaSponsorship', 'sponsorshipStatus',
+          'eligibleNationalities', 'relocationAssistance', 'verifiedEmployer', 'isSample',
+          'isExternal', 'sourceName', 'sourceUrl', 'publishedAt', 'lastVerifiedAt', 'listingStatus',
+          'featured', 'approvalStatus', 'tintKey', 'imageKey', 'createdAt', 'updatedAt'
         ])
         && data.id is string && data.id == jobId && isValidId(data.id)
         && data.employerId is string && isValidId(data.employerId)
@@ -237,6 +246,8 @@ service cloud.firestore {
         && isOptionalString(data, 'benefits', 1500)
         && data.deadline is string && data.deadline.size() <= 30
         && data.visaSponsorship is bool
+        && (!('sponsorshipStatus' in data) || data.sponsorshipStatus in ['confirmed', 'subject_to_eligibility', 'unconfirmed'])
+        && isOptionalString(data, 'eligibleNationalities', 200)
         && data.relocationAssistance is bool
         && data.verifiedEmployer is bool
         && data.isSample is bool
@@ -245,6 +256,7 @@ service cloud.firestore {
         && isOptionalString(data, 'sourceUrl', 600)
         && isOptionalString(data, 'publishedAt', 40)
         && isOptionalString(data, 'lastVerifiedAt', 40)
+        && (!('listingStatus' in data) || data.listingStatus in ['active', 'unverified', 'archived'])
         && data.featured is bool
         && data.approvalStatus in ['pending', 'approved', 'rejected', 'closed']
         && (!('tintKey' in data) || data.tintKey in ['lavender', 'periwinkle', 'stone', 'sage'])

@@ -9,7 +9,6 @@ import {
   Globe2,
   HeartPulse,
   Laptop,
-  Loader2,
   Mail,
   MessageCircle,
   Phone,
@@ -31,29 +30,29 @@ import {
   PlatformSettings,
   ScholarshipRecord,
 } from '../types';
-import type { OpportunitySummaryResponse } from '../lib/api';
+import type { JobDatabaseSections, StaticJobDatasetStats } from '../lib/jobDatabase';
 import { isSafeHttpUrl } from '../lib/validation';
 import { SafeImage } from './ImageCard';
 import { JobCard } from './JobCard';
 
 interface WelcomeViewProps {
   settings: PlatformSettings;
-  sampleJobs: JobRecord[];
-  summary: OpportunitySummaryResponse | null;
-  summaryLoading?: boolean;
-  summaryError?: string;
-  onRetrySummary?: () => void;
+  stats: StaticJobDatasetStats;
+  sections: JobDatabaseSections;
+  jobsLoading?: boolean;
   scholarships?: ScholarshipRecord[];
   onStartJobSeeker: (mode?: 'login' | 'register') => void;
   onOpenEmployerAuth: (mode?: 'login' | 'register') => void;
   onContactHiring: () => void;
-  onBrowseJobs: (
-    category?: string,
-    country?: string,
-    tab?: DiscoveryTab,
-    searchQuery?: string,
-    visaOnly?: boolean
-  ) => void;
+  onBrowseJobs: (opts?: {
+    category?: string;
+    country?: string;
+    tab?: DiscoveryTab;
+    searchQuery?: string;
+    visaOnly?: boolean;
+    workMode?: string;
+    experience?: string;
+  }) => void;
   onOpenVisa: () => void;
   onSelectJob: (job: JobRecord) => void;
 }
@@ -64,23 +63,21 @@ const POPULAR_CATEGORIES = [
   { name: 'Transport and Logistics', icon: Truck, tint: 'bg-[#DDE0F2]' },
   { name: 'Information Technology', icon: Laptop, tint: 'bg-[#E9EED8]' },
   { name: 'Construction', icon: Wrench, tint: 'bg-[#F1DCE8]' },
-  { name: 'Nursing and Caregiving', icon: ShieldCheck, tint: 'bg-[#DDE0F2]' },
+  { name: 'Cleaning and General Labour', icon: ShieldCheck, tint: 'bg-[#DDE0F2]' },
 ];
 
 const HOW_IT_WORKS = [
   { step: '01', title: 'Create Account', text: 'Register with your country code and email.' },
-  { step: '02', title: 'Complete Profile', text: 'Add skills, qualifications, and upload your CV.' },
-  { step: '03', title: 'Activate Access', text: 'Pay the one-time USD 10 local-currency fee where applicable.' },
-  { step: '04', title: 'Apply & Connect', text: 'Submit applications or apply directly on official sites.' },
+  { step: '02', title: 'Complete Profile', text: 'Add qualifications, experience, languages, and CV.' },
+  { step: '03', title: 'Activate Access', text: 'One-time USD 10 local-currency fee where permitted by law.' },
+  { step: '04', title: 'Apply & Track', text: 'Apply directly or on official employer sites and track status.' },
 ];
 
 export function WelcomeView({
   settings,
-  sampleJobs,
-  summary,
-  summaryLoading = false,
-  summaryError = '',
-  onRetrySummary,
+  stats,
+  sections,
+  jobsLoading = false,
   scholarships = [],
   onStartJobSeeker,
   onOpenEmployerAuth,
@@ -94,44 +91,27 @@ export function WelcomeView({
 
   const handleHeroSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    onBrowseJobs(
-      undefined,
-      heroCountry !== 'All' ? heroCountry : undefined,
-      'jobs',
-      heroQuery.trim() || undefined,
-      false
-    );
+    onBrowseJobs({
+      country: heroCountry !== 'All' ? heroCountry : undefined,
+      tab: 'jobs',
+      searchQuery: heroQuery.trim() || undefined,
+    });
   };
 
   const liveStats = [
-    {
-      label: 'Active Live Jobs',
-      value: summary ? summary.totalActiveJobs.toLocaleString() : summaryLoading ? '—' : '0',
-    },
-    {
-      label: 'Visa Sponsorship Stated',
-      value: summary ? summary.totalVisaSponsored.toLocaleString() : summaryLoading ? '—' : '0',
-    },
-    {
-      label: 'Connected Live Sources',
-      value: summary ? `${summary.connectedSourcesCount}` : summaryLoading ? '—' : '0',
-    },
-    {
-      label: 'Countries Covered',
-      value: summary ? `${summary.totalCountries}` : summaryLoading ? '—' : '0',
-    },
+    { label: 'Jobs Available', value: stats.totalJobs.toLocaleString() },
+    { label: 'Visa Sponsorship', value: stats.totalVisaSponsored.toLocaleString() },
+    { label: 'Countries Represented', value: `${stats.totalCountries}` },
+    { label: 'Casual & Skilled', value: stats.totalCasualJobs.toLocaleString() },
+    { label: 'Professional Roles', value: stats.totalProfessionalJobs.toLocaleString() },
+    { label: 'Remote Jobs', value: stats.totalRemoteJobs.toLocaleString() },
   ];
 
   const allScholarships = [...scholarships.filter((s) => s.active), ...OFFICIAL_SCHOLARSHIP_PORTALS].slice(0, 6);
-  const employerVerifiedJobs = sampleJobs.filter((j) => !j.isSample);
-  const latestSectionJobs =
-    summary?.sections.latest && summary.sections.latest.length > 0
-      ? [...employerVerifiedJobs.slice(0, 2), ...summary.sections.latest].slice(0, 4)
-      : sampleJobs.slice(0, 4);
 
   return (
     <div id="home" className="min-h-screen bg-[#F7F5F5]">
-      {/* Clean 3-zone header: Brand | Nav links | Login CTA (Courses removed, Visa Sponsorship added, Scholarships retained) */}
+      {/* Header */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#EBE2E2]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
           <a
@@ -144,35 +124,35 @@ export function WelcomeView({
           <nav className="hidden md:flex items-center gap-5 text-sm font-medium text-[#777078]">
             <button
               type="button"
-              onClick={() => onBrowseJobs(undefined, undefined, 'jobs')}
+              onClick={() => onBrowseJobs({ tab: 'jobs' })}
               className="hover:text-[#A94F68] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               Jobs
             </button>
             <button
               type="button"
-              onClick={() => onBrowseJobs(undefined, undefined, 'visa', undefined, true)}
+              onClick={() => onBrowseJobs({ tab: 'visa', visaOnly: true })}
               className="hover:text-[#A94F68] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               Visa Sponsorship
             </button>
             <button
               type="button"
-              onClick={() => onBrowseJobs(undefined, undefined, 'internships')}
+              onClick={() => onBrowseJobs({ tab: 'internships' })}
               className="hover:text-[#A94F68] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               Internships
             </button>
             <button
               type="button"
-              onClick={() => onBrowseJobs(undefined, undefined, 'companies')}
+              onClick={() => onBrowseJobs({ tab: 'companies' })}
               className="hover:text-[#A94F68] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               Companies
             </button>
             <button
               type="button"
-              onClick={() => onBrowseJobs(undefined, undefined, 'scholarships')}
+              onClick={() => onBrowseJobs({ tab: 'scholarships' })}
               className="hover:text-[#A94F68] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               Scholarships
@@ -189,8 +169,8 @@ export function WelcomeView({
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-12 sm:space-y-16">
-        {/* Hero section preserving exact blush rounded prompt card */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-12 sm:space-y-14">
+        {/* Hero section */}
         <section className="grid lg:grid-cols-12 gap-6 items-stretch">
           <div className="lg:col-span-7 bg-[#EBE2E2] rounded-[28px] p-7 sm:p-10 lg:p-12 flex flex-col justify-between gap-8">
             <div className="space-y-3">
@@ -199,7 +179,7 @@ export function WelcomeView({
                 {settings.heroHeading || 'Your Career. Your Future.'}
               </h1>
               <p className="text-base sm:text-lg text-[#554F56] max-w-xl leading-relaxed">
-                Explore live international job opportunities, visa sponsorship vacancies, and official scholarships worldwide.
+                Explore verified international, casual, skilled, professional, and remote job opportunities across the globe.
               </p>
             </div>
 
@@ -218,7 +198,7 @@ export function WelcomeView({
                       I&apos;m looking for a job
                     </h2>
                     <p className="text-sm text-[#777078] mt-1">
-                      Create your profile and explore verified international vacancies.
+                      Create your profile and apply to international vacancies.
                     </p>
                   </div>
                 </div>
@@ -258,21 +238,21 @@ export function WelcomeView({
             <SafeImage
               imageKey="hero"
               src={APP_IMAGES.hero}
-              alt="African professionals at an international career hub"
+              alt="Professionals at an international career hub"
               className="w-full h-full"
               imgClassName="w-full h-full object-cover"
             />
             <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent p-6 text-white">
               <p className="font-display text-lg font-semibold">Global Opportunities</p>
               <p className="text-sm text-white/90 mt-0.5">
-                Aggregating genuine jobs across Africa, Europe, North America, the Middle East, and Asia-Pacific.
+                Connecting candidates to real employers across Africa, Europe, North America, the Middle East, and Asia-Pacific.
               </p>
             </div>
           </div>
         </section>
 
-        {/* SECTION 1: Main International Job Search Bar */}
-        <section className="bg-white rounded-[28px] border border-[#EBE2E2] p-5 sm:p-6 shadow-sm space-y-4">
+        {/* Main Search Bar */}
+        <section className="bg-white rounded-[28px] border border-[#EBE2E2] p-5 sm:p-6 shadow-sm">
           <form onSubmit={handleHeroSearch} className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
             <div className="flex-1 flex items-center gap-2.5 h-12 rounded-full bg-[#F7F5F5] px-5">
               <Search className="w-4 h-4 text-[#A94F68] shrink-0" />
@@ -305,7 +285,7 @@ export function WelcomeView({
             </button>
             <button
               type="button"
-              onClick={() => onBrowseJobs(undefined, undefined, 'visa', heroQuery.trim() || undefined, true)}
+              onClick={() => onBrowseJobs({ tab: 'visa', visaOnly: true, searchQuery: heroQuery.trim() || undefined })}
               className="h-12 rounded-full bg-[#E9EED8] hover:bg-[#DCE4C5] text-[#354624] font-semibold text-sm px-5 whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Globe2 className="w-4 h-4" />
@@ -314,71 +294,50 @@ export function WelcomeView({
           </form>
         </section>
 
-        {/* Live Database Statistics (real counts from aggregated sources) */}
-        <section className="space-y-2.5">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
+        {/* Real Database Counts */}
+        <section className="space-y-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
             {liveStats.map((stat) => (
               <div
                 key={stat.label}
-                className="bg-white rounded-[24px] border border-[#EBE2E2] p-5 sm:p-6 text-center shadow-sm"
+                className="bg-white rounded-[22px] border border-[#EBE2E2] p-4 sm:p-5 text-center shadow-sm"
               >
-                <p className="font-display text-2xl sm:text-4xl font-bold text-[#A94F68] tabular-nums leading-none">
-                  {stat.value}
+                <p className="font-display text-2xl sm:text-3xl font-bold text-[#A94F68] tabular-nums leading-none">
+                  {jobsLoading && stats.totalJobs === 0 ? '—' : stat.value}
                 </p>
-                <p className="text-xs sm:text-sm font-semibold text-[#5E575D] mt-2">{stat.label}</p>
+                <p className="text-[11px] sm:text-xs font-semibold text-[#5E575D] mt-2">{stat.label}</p>
               </div>
             ))}
           </div>
-          {summaryError ? (
-            <p className="text-xs text-center text-[#8D3E54]">
-              {summaryError}{' '}
-              {onRetrySummary && (
-                <button
-                  type="button"
-                  onClick={onRetrySummary}
-                  className="underline font-semibold text-[#A94F68] cursor-pointer"
-                >
-                  Retry
-                </button>
-              )}
-            </p>
-          ) : summaryLoading ? (
-            <p className="text-xs text-center text-[#777078] inline-flex items-center justify-center gap-1.5 w-full">
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#A94F68]" />
-              Synchronizing live job feeds...
-            </p>
-          ) : (
-            <p className="text-[11px] text-center text-[#777078]">
-              Live verified database counts from connected public APIs and official employer boards
-              {summary?.lastVerifiedAt ? ` · Last updated ${summary.lastVerifiedAt.slice(0, 16).replace('T', ' ')} UTC` : ''}.
-            </p>
-          )}
+          <p className="text-[11px] text-center text-[#777078]">
+            Actual counts from the pre-populated Terralink Careers job database (employer postings + sourced official career boards).
+          </p>
         </section>
 
-        {/* SECTION 2: VISA SPONSORSHIP JOBS (PRIORITY) */}
+        {/* 1. VISA SPONSORSHIP JOBS */}
         <HomeJobSection
           id="visa-sponsorship-jobs"
           title="Visa Sponsorship Jobs"
-          subtitle="Opportunities where the employer or source explicitly states visa sponsorship availability."
-          jobs={summary?.sections.visaSponsorship || []}
-          loading={summaryLoading}
-          onSeeAll={() => onBrowseJobs(undefined, undefined, 'visa', undefined, true)}
+          subtitle="Opportunities explicitly stating employer visa sponsorship or relocation support."
+          jobs={sections.visaSponsorship}
+          loading={jobsLoading}
           seeAllLabel="View All Visa Jobs >"
+          onSeeAll={() => onBrowseJobs({ tab: 'visa', visaOnly: true })}
           onSelectJob={onSelectJob}
           accentTint="bg-[#E9EED8]/50 border border-[#D8E2BF] rounded-[28px] p-5 sm:p-6"
         />
 
-        {/* SECTION 3: LATEST INTERNATIONAL JOBS */}
+        {/* 2. LATEST JOBS */}
         <HomeJobSection
-          title="Latest International Jobs"
-          subtitle="Freshly published active roles across global employers."
-          jobs={latestSectionJobs}
-          loading={summaryLoading && latestSectionJobs.length === 0}
-          onSeeAll={() => onBrowseJobs(undefined, undefined, 'jobs')}
+          title="Latest Jobs"
+          subtitle="Most recently published international and local vacancies."
+          jobs={sections.latest}
+          loading={jobsLoading}
+          onSeeAll={() => onBrowseJobs({ tab: 'jobs' })}
           onSelectJob={onSelectJob}
         />
 
-        {/* Popular Job Categories */}
+        {/* Popular Categories shortcut strip */}
         <section className="space-y-5">
           <div className="flex items-end justify-between gap-4">
             <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#242124]">
@@ -386,7 +345,7 @@ export function WelcomeView({
             </h2>
             <button
               type="button"
-              onClick={() => onBrowseJobs()}
+              onClick={() => onBrowseJobs({ tab: 'jobs' })}
               className="text-sm font-semibold text-[#A94F68] hover:text-[#8D3E54] whitespace-nowrap cursor-pointer"
             >
               Show All &gt;
@@ -397,7 +356,7 @@ export function WelcomeView({
               <button
                 key={name}
                 type="button"
-                onClick={() => onBrowseJobs(name)}
+                onClick={() => onBrowseJobs({ category: name, tab: 'jobs' })}
                 className={`${tint} rounded-[22px] p-4 text-left flex flex-col justify-between gap-4 hover:shadow-md transition-all cursor-pointer`}
               >
                 <div className="w-10 h-10 rounded-2xl bg-white text-[#A94F68] flex items-center justify-center shadow-sm">
@@ -409,77 +368,107 @@ export function WelcomeView({
           </div>
         </section>
 
-        {/* SECTION 4: JOBS NEAR YOU */}
+        {/* 3. CASUAL JOBS */}
         <HomeJobSection
-          title="Jobs Near You"
-          subtitle="Opportunities across Africa and globally accessible employers."
-          jobs={summary?.sections.nearYou || []}
-          loading={summaryLoading}
-          onSeeAll={() => onBrowseJobs(undefined, 'Kenya', 'jobs')}
+          title="Casual Jobs"
+          subtitle="Cleaning, housekeeping, catering, security, warehouse, delivery, and general labour roles."
+          jobs={sections.casual}
+          loading={jobsLoading}
+          onSeeAll={() => onBrowseJobs({ category: 'Cleaning and General Labour', tab: 'jobs' })}
           onSelectJob={onSelectJob}
         />
 
-        {/* SECTION 5: REMOTE JOBS */}
-        <HomeJobSection
-          title="Remote Jobs"
-          subtitle="Location-flexible roles accepting international remote candidates."
-          jobs={summary?.sections.remote || []}
-          loading={summaryLoading}
-          onSeeAll={() => onBrowseJobs(undefined, 'Remote / Worldwide', 'jobs')}
-          onSelectJob={onSelectJob}
-        />
-
-        {/* SECTION 6: HEALTHCARE JOBS */}
+        {/* 4. HEALTHCARE JOBS */}
         <HomeJobSection
           title="Healthcare Jobs"
-          subtitle="Medical, nursing, caregiving, clinical, and laboratory roles."
-          jobs={summary?.sections.healthcare || []}
-          loading={summaryLoading}
-          onSeeAll={() => onBrowseJobs('Healthcare and Medical', undefined, 'jobs')}
+          subtitle="Medical, nursing, caregiving, clinical, and medical laboratory roles."
+          jobs={sections.healthcare}
+          loading={jobsLoading}
+          onSeeAll={() => onBrowseJobs({ category: 'Medical Laboratory', tab: 'jobs' })}
           onSelectJob={onSelectJob}
         />
 
-        {/* SECTION 7: ENGINEERING JOBS */}
+        {/* 5. CONSTRUCTION JOBS */}
         <HomeJobSection
-          title="Engineering Jobs"
-          subtitle="Civil, mechanical, electrical, infrastructure, and systems engineering roles."
-          jobs={summary?.sections.engineering || []}
-          loading={summaryLoading}
-          onSeeAll={() => onBrowseJobs('Engineering', undefined, 'jobs')}
+          title="Construction Jobs"
+          subtitle="Civil, site management, electricians, plumbers, welders, mechanics, and skilled trades."
+          jobs={sections.construction}
+          loading={jobsLoading}
+          onSeeAll={() => onBrowseJobs({ category: 'Construction', tab: 'jobs' })}
           onSelectJob={onSelectJob}
         />
 
-        {/* SECTION 8: IT AND TECHNOLOGY JOBS */}
-        <HomeJobSection
-          title="IT and Technology Jobs"
-          subtitle="Software development, cloud, cybersecurity, AI, and IT operations roles."
-          jobs={summary?.sections.technology || []}
-          loading={summaryLoading}
-          onSeeAll={() => onBrowseJobs('Information Technology', undefined, 'jobs')}
-          onSelectJob={onSelectJob}
-        />
-
-        {/* SECTION 9: HOSPITALITY JOBS */}
+        {/* 6. HOSPITALITY JOBS */}
         <HomeJobSection
           title="Hospitality Jobs"
-          subtitle="Hotels, restaurants, guest services, and tourism vacancies."
-          jobs={summary?.sections.hospitality || []}
-          loading={summaryLoading}
-          onSeeAll={() => onBrowseJobs('Hospitality and Tourism', undefined, 'jobs')}
+          subtitle="Hotels, restaurants, chefs, waiters, front desk, and guest experience roles."
+          jobs={sections.hospitality}
+          loading={jobsLoading}
+          onSeeAll={() => onBrowseJobs({ category: 'Hotels and Restaurants', tab: 'jobs' })}
           onSelectJob={onSelectJob}
         />
 
-        {/* SECTION 10: GENERAL AND ENTRY-LEVEL JOBS */}
+        {/* 7. WAREHOUSE AND FACTORY JOBS */}
         <HomeJobSection
-          title="General and Entry-Level Jobs"
-          subtitle="Internships, graduate roles, customer service, administration, and entry-level vacancies."
-          jobs={summary?.sections.entryLevel || []}
-          loading={summaryLoading}
-          onSeeAll={() => onBrowseJobs(undefined, undefined, 'internships')}
+          title="Warehouse and Factory Jobs"
+          subtitle="Warehouse assistants, pickers, packers, production operators, and manufacturing."
+          jobs={sections.warehouseFactory}
+          loading={jobsLoading}
+          onSeeAll={() => onBrowseJobs({ category: 'Warehouse and Factory', tab: 'jobs' })}
           onSelectJob={onSelectJob}
         />
 
-        {/* SECTION 11: SCHOLARSHIPS (RETAINED) */}
+        {/* 8. DRIVING AND LOGISTICS JOBS */}
+        <HomeJobSection
+          title="Driving and Logistics Jobs"
+          subtitle="Drivers, delivery riders, couriers, freight, fleet, and supply chain roles."
+          jobs={sections.drivingLogistics}
+          loading={jobsLoading}
+          onSeeAll={() => onBrowseJobs({ category: 'Transport and Logistics', tab: 'jobs' })}
+          onSelectJob={onSelectJob}
+        />
+
+        {/* 9. IT AND TECHNOLOGY JOBS */}
+        <HomeJobSection
+          title="IT and Technology Jobs"
+          subtitle="Software development, AI, cybersecurity, data, and technical support roles."
+          jobs={sections.technology}
+          loading={jobsLoading}
+          onSeeAll={() => onBrowseJobs({ category: 'Software Development', tab: 'jobs' })}
+          onSelectJob={onSelectJob}
+        />
+
+        {/* 10. REMOTE JOBS */}
+        <HomeJobSection
+          title="Remote Jobs"
+          subtitle="Work-from-anywhere roles open to international remote applicants."
+          jobs={sections.remote}
+          loading={jobsLoading}
+          onSeeAll={() => onBrowseJobs({ workMode: 'remote', tab: 'jobs' })}
+          onSelectJob={onSelectJob}
+        />
+
+        {/* 11. ENTRY-LEVEL JOBS */}
+        <HomeJobSection
+          title="Entry-Level Jobs"
+          subtitle="Junior, associate, and early-career opportunities."
+          jobs={sections.entryLevel}
+          loading={jobsLoading}
+          onSeeAll={() => onBrowseJobs({ experience: 'Entry Level (0–1 yr)', tab: 'jobs' })}
+          onSelectJob={onSelectJob}
+        />
+
+        {/* 12. INTERNSHIPS */}
+        <HomeJobSection
+          title="Internships"
+          subtitle="Internships, apprenticeships, working student, and graduate trainee programmes."
+          jobs={sections.internships}
+          loading={jobsLoading}
+          onSeeAll={() => onBrowseJobs({ tab: 'internships' })}
+          onSelectJob={onSelectJob}
+        />
+
+        {/* Scholarships (Retained) */}
         <section id="scholarships" className="space-y-5">
           <div className="flex items-end justify-between gap-4">
             <div>
@@ -493,7 +482,7 @@ export function WelcomeView({
             </div>
             <button
               type="button"
-              onClick={() => onBrowseJobs(undefined, undefined, 'scholarships')}
+              onClick={() => onBrowseJobs({ tab: 'scholarships' })}
               className="text-sm font-semibold text-[#A94F68] hover:text-[#8D3E54] whitespace-nowrap shrink-0 cursor-pointer"
             >
               View All Scholarships &gt;
@@ -538,7 +527,7 @@ export function WelcomeView({
               <button
                 key={dest.name}
                 type="button"
-                onClick={() => onBrowseJobs(undefined, dest.name)}
+                onClick={() => onBrowseJobs({ country: dest.name, tab: 'jobs' })}
                 className="bg-white rounded-[22px] border border-[#EBE2E2] p-5 flex items-center justify-between gap-3 hover:border-[#D9BFC2] hover:shadow-sm transition-all text-left cursor-pointer"
               >
                 <div className="flex items-center gap-3.5 min-w-0">
@@ -570,7 +559,7 @@ export function WelcomeView({
           </div>
         </section>
 
-        {/* Visa & Travel Assistance + Why Choose Terralink Careers */}
+        {/* Visa & Travel Assistance + Why Choose */}
         <section className="grid md:grid-cols-2 gap-5">
           <div className="bg-[#ECE3DF] rounded-[28px] p-6 sm:p-8 flex flex-col sm:flex-row items-center gap-6">
             <div className="flex-1 space-y-4">
@@ -602,7 +591,7 @@ export function WelcomeView({
                 Why Choose Terralink Careers
               </h2>
               <p className="text-sm text-[#4A4E44] leading-relaxed">
-                Simple mobile-first onboarding, live local currency conversion, direct recruitment notifications, and honest immigration disclosures.
+                Instant mobile-first job browsing, transparent sponsorship status, direct application tracking, and honest immigration disclosures.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-semibold text-[#3C4234]">
@@ -750,14 +739,14 @@ export function WelcomeView({
           <div className="flex items-center gap-4">
             <button
               type="button"
-              onClick={() => onBrowseJobs()}
+              onClick={() => onBrowseJobs({ tab: 'jobs' })}
               className="hover:text-[#A94F68] cursor-pointer whitespace-nowrap"
             >
               Find Jobs
             </button>
             <button
               type="button"
-              onClick={() => onBrowseJobs(undefined, undefined, 'scholarships')}
+              onClick={() => onBrowseJobs({ tab: 'scholarships' })}
               className="hover:text-[#A94F68] cursor-pointer whitespace-nowrap"
             >
               Scholarships

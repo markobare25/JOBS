@@ -87,13 +87,19 @@ export interface JobSeekerProfile {
   employmentStatus: string;
   educationLevel: string;
   qualifications?: string;
+  fieldOfStudy?: string;
   skills: string;
+  languages?: string;
+  employmentPreferences?: string;
+  preferredCountries?: string;
   previousEmployment?: string;
   preferredDestination: string;
   expectedSalary?: string;
   availability: string;
   cvFileName?: string;
   cvUrl?: string;
+  academicCertificatesFileName?: string;
+  professionalCertificatesFileName?: string;
   passportNoticeAccepted?: boolean;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
@@ -175,7 +181,7 @@ export interface JobRecord {
   benefits?: string;
   deadline: string;
   visaSponsorship: boolean;
-  sponsorshipStatus?: 'confirmed' | 'unconfirmed';
+  sponsorshipStatus?: 'confirmed' | 'subject_to_eligibility' | 'unconfirmed';
   eligibleNationalities?: string;
   relocationAssistance: boolean;
   verifiedEmployer: boolean;
@@ -185,6 +191,7 @@ export interface JobRecord {
   sourceUrl?: string;
   publishedAt?: string;
   lastVerifiedAt?: string;
+  listingStatus?: 'active' | 'unverified' | 'archived';
   featured: boolean;
   approvalStatus: ApprovalStatus;
   tintKey?: TintKey;
@@ -224,6 +231,8 @@ export interface ScholarshipRecord {
   officialUrl: string;
   sourceName: string;
   lastVerifiedAt?: string;
+  fundingType?: 'Fully Funded' | 'Partially Funded' | 'Varies by Programme';
+  scholarshipType?: 'Government' | 'Foundation / International' | 'University';
   isPortal?: boolean;
   active: boolean;
   createdAt?: Timestamp | string;
@@ -713,6 +722,8 @@ export const OFFICIAL_SCHOLARSHIP_PORTALS: ScholarshipRecord[] = [
     deadline: 'Check official annual cycle',
     officialUrl: 'https://www.chevening.org/scholarships/',
     sourceName: 'Official Government Portal',
+    fundingType: 'Fully Funded',
+    scholarshipType: 'Government',
     lastVerifiedAt: '2026-12-24',
     isPortal: true,
     active: true,
@@ -728,6 +739,25 @@ export const OFFICIAL_SCHOLARSHIP_PORTALS: ScholarshipRecord[] = [
     deadline: 'Check official annual cycle',
     officialUrl: 'https://cscuk.fcdo.gov.uk/scholarships/',
     sourceName: 'Official Government Portal',
+    fundingType: 'Fully Funded',
+    scholarshipType: 'Government',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+  {
+    id: 'portal-gates-cambridge',
+    title: 'Gates Cambridge Scholarships',
+    provider: 'University of Cambridge / Gates Cambridge Trust',
+    country: 'United Kingdom',
+    qualificationLevel: "Master's Degree / PhD",
+    coverage: 'Full cost of studying at Cambridge (verify exact stipend and allowance details online).',
+    eligibility: 'Citizens of countries outside the UK applying for full-time postgraduate study at Cambridge.',
+    deadline: 'Check official annual cycle',
+    officialUrl: 'https://www.gatescambridge.org/',
+    sourceName: 'Official University Trust',
+    fundingType: 'Fully Funded',
+    scholarshipType: 'University',
     lastVerifiedAt: '2026-12-24',
     isPortal: true,
     active: true,
@@ -743,6 +773,8 @@ export const OFFICIAL_SCHOLARSHIP_PORTALS: ScholarshipRecord[] = [
     deadline: 'Varies by programme',
     officialUrl: 'https://www2.daad.de/deutschland/stipendium/datenbank/en/21148-scholarship-database/',
     sourceName: 'Official Academic Database',
+    fundingType: 'Varies by Programme',
+    scholarshipType: 'Government',
     lastVerifiedAt: '2026-12-24',
     isPortal: true,
     active: true,
@@ -758,6 +790,8 @@ export const OFFICIAL_SCHOLARSHIP_PORTALS: ScholarshipRecord[] = [
     deadline: 'Varies by programme',
     officialUrl: 'https://www.eacea.ec.europa.eu/scholarships/erasmus-mundus-catalogue_en',
     sourceName: 'Official EU Portal',
+    fundingType: 'Fully Funded',
+    scholarshipType: 'Government',
     lastVerifiedAt: '2026-12-24',
     isPortal: true,
     active: true,
@@ -773,6 +807,8 @@ export const OFFICIAL_SCHOLARSHIP_PORTALS: ScholarshipRecord[] = [
     deadline: 'Country-specific deadlines',
     officialUrl: 'https://foreign.fulbrightonline.org/',
     sourceName: 'Official Government Portal',
+    fundingType: 'Varies by Programme',
+    scholarshipType: 'Government',
     lastVerifiedAt: '2026-12-24',
     isPortal: true,
     active: true,
@@ -788,6 +824,8 @@ export const OFFICIAL_SCHOLARSHIP_PORTALS: ScholarshipRecord[] = [
     deadline: 'Check official country profile',
     officialUrl: 'https://www.dfat.gov.au/people-to-people/australia-awards/australia-awards-scholarships',
     sourceName: 'Official Government Portal',
+    fundingType: 'Fully Funded',
+    scholarshipType: 'Government',
     lastVerifiedAt: '2026-12-24',
     isPortal: true,
     active: true,
@@ -803,6 +841,8 @@ export const OFFICIAL_SCHOLARSHIP_PORTALS: ScholarshipRecord[] = [
     deadline: 'Varies by partner university',
     officialUrl: 'https://mastercardfdn.org/all/scholars/',
     sourceName: 'Official Foundation Portal',
+    fundingType: 'Fully Funded',
+    scholarshipType: 'Foundation / International',
     lastVerifiedAt: '2026-12-24',
     isPortal: true,
     active: true,
@@ -818,6 +858,8 @@ export const OFFICIAL_SCHOLARSHIP_PORTALS: ScholarshipRecord[] = [
     deadline: 'Check official annual call',
     officialUrl: 'https://hea.ie/policy/internationalisation/goi-ies/',
     sourceName: 'Official Government Portal',
+    fundingType: 'Partially Funded',
+    scholarshipType: 'Government',
     lastVerifiedAt: '2026-12-24',
     isPortal: true,
     active: true,
@@ -833,6 +875,8 @@ export const OFFICIAL_SCHOLARSHIP_PORTALS: ScholarshipRecord[] = [
     deadline: 'Varies by Dutch institution',
     officialUrl: 'https://www.studyinnl.org/finances/nl-scholarship',
     sourceName: 'Official Government Portal',
+    fundingType: 'Partially Funded',
+    scholarshipType: 'Government',
     lastVerifiedAt: '2026-12-24',
     isPortal: true,
     active: true,
@@ -848,6 +892,76 @@ export const OFFICIAL_SCHOLARSHIP_PORTALS: ScholarshipRecord[] = [
     deadline: 'Institution nomination deadlines',
     officialUrl: 'https://vanier.gc.ca/',
     sourceName: 'Official Government Portal',
+    fundingType: 'Fully Funded',
+    scholarshipType: 'Government',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+  {
+    id: 'portal-mext-japan',
+    title: 'MEXT Japanese Government Scholarships',
+    provider: 'Ministry of Education, Culture, Sports, Science and Technology (Japan)',
+    country: 'Japan',
+    qualificationLevel: "Undergraduate / Master's / PhD / Research",
+    coverage: 'Check your local Japanese Embassy or Study in Japan portal for current coverage.',
+    eligibility: 'International applicants meeting age, nationality, and academic criteria.',
+    deadline: 'Embassy / University-specific',
+    officialUrl: 'https://www.studyinjapan.go.jp/en/planning/scholarships/mext-scholarships/',
+    sourceName: 'Official Government Portal',
+    fundingType: 'Fully Funded',
+    scholarshipType: 'Government',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+  {
+    id: 'portal-si-sweden',
+    title: 'Swedish Institute Scholarships for Global Professionals',
+    provider: 'Swedish Institute (Government of Sweden)',
+    country: 'Sweden',
+    qualificationLevel: "Master's Degree",
+    coverage: 'Verify current tuition, living allowance, and travel grant terms on SI portal.',
+    eligibility: 'Citizens of eligible countries with leadership and work experience.',
+    deadline: 'Check official annual cycle',
+    officialUrl: 'https://si.se/en/apply/scholarships/',
+    sourceName: 'Official Government Portal',
+    fundingType: 'Fully Funded',
+    scholarshipType: 'Government',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+  {
+    id: 'portal-stipendium-hungaricum',
+    title: 'Stipendium Hungaricum Scholarship Programme',
+    provider: 'Government of Hungary / Tempus Public Foundation',
+    country: 'Hungary',
+    qualificationLevel: "Undergraduate / Master's / PhD",
+    coverage: 'Check official partner country agreements for tuition, stipend, and housing terms.',
+    eligibility: 'Citizens of participating partner countries nominated by sending authorities.',
+    deadline: 'Check official annual call',
+    officialUrl: 'https://stipendiumhungaricum.hu/',
+    sourceName: 'Official Government Portal',
+    fundingType: 'Fully Funded',
+    scholarshipType: 'Government',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+  {
+    id: 'portal-swiss-gov-excellence',
+    title: 'Swiss Government Excellence Scholarships',
+    provider: 'Federal Commission for Scholarships for Foreign Students (FCS)',
+    country: 'Switzerland',
+    qualificationLevel: 'PhD / Research / Postgraduate',
+    coverage: 'Check official country sheet for current monthly grant and fee conditions.',
+    eligibility: 'International postgraduate researchers and artists with a Swiss academic supervisor.',
+    deadline: 'Country-specific deadlines',
+    officialUrl: 'https://www.sbfi.admin.ch/en/swiss-government-excellence-scholarships',
+    sourceName: 'Official Government Portal',
+    fundingType: 'Fully Funded',
+    scholarshipType: 'Government',
     lastVerifiedAt: '2026-12-24',
     isPortal: true,
     active: true,

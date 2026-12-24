@@ -15,6 +15,7 @@ import { notifyTelegramApplicant } from '../lib/api';
 
 interface SeekerProfileFormProps {
   onSubmitted: () => void;
+  pendingJobTitle?: string;
 }
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -26,7 +27,7 @@ const ALLOWED_MIME_TYPES = [
   'image/png',
 ];
 
-export function SeekerProfileForm({ onSubmitted }: SeekerProfileFormProps) {
+export function SeekerProfileForm({ onSubmitted, pendingJobTitle }: SeekerProfileFormProps) {
   const { firebaseUser, isDemoMode, userRecord, seekerProfile, setLocalSeekerProfile, updateDemoUserRecord, refreshUserState } = useAuth();
 
   const [fullName, setFullName] = useState(seekerProfile?.fullName || userRecord?.fullName || '');
@@ -48,8 +49,12 @@ export function SeekerProfileForm({ onSubmitted }: SeekerProfileFormProps) {
   const [yearsExperience, setYearsExperience] = useState(seekerProfile?.yearsExperience || '1–3 years');
   const [employmentStatus, setEmploymentStatus] = useState(seekerProfile?.employmentStatus || 'Employed');
   const [educationLevel, setEducationLevel] = useState(seekerProfile?.educationLevel || "Bachelor's Degree");
+  const [fieldOfStudy, setFieldOfStudy] = useState(seekerProfile?.fieldOfStudy || '');
   const [qualifications, setQualifications] = useState(seekerProfile?.qualifications || '');
   const [skills, setSkills] = useState(seekerProfile?.skills || '');
+  const [languages, setLanguages] = useState(seekerProfile?.languages || '');
+  const [employmentPreferences, setEmploymentPreferences] = useState(seekerProfile?.employmentPreferences || '');
+  const [preferredCountries, setPreferredCountries] = useState(seekerProfile?.preferredCountries || '');
   const [previousEmployment, setPreviousEmployment] = useState(seekerProfile?.previousEmployment || '');
   const [preferredDestination, setPreferredDestination] = useState(
     seekerProfile?.preferredDestination || DESTINATION_COUNTRIES[0]
@@ -59,6 +64,8 @@ export function SeekerProfileForm({ onSubmitted }: SeekerProfileFormProps) {
 
   const [cvFileName, setCvFileName] = useState(seekerProfile?.cvFileName || '');
   const [cvUrl, setCvUrl] = useState(seekerProfile?.cvUrl || '');
+  const [academicCertName, setAcademicCertName] = useState(seekerProfile?.academicCertificatesFileName || '');
+  const [professionalCertName, setProfessionalCertName] = useState(seekerProfile?.professionalCertificatesFileName || '');
   const [passportNoticeAccepted, setPassportNoticeAccepted] = useState(
     Boolean(seekerProfile?.passportNoticeAccepted)
   );
@@ -84,14 +91,20 @@ export function SeekerProfileForm({ onSubmitted }: SeekerProfileFormProps) {
       setYearsExperience(seekerProfile.yearsExperience);
       setEmploymentStatus(seekerProfile.employmentStatus);
       setEducationLevel(seekerProfile.educationLevel);
+      setFieldOfStudy(seekerProfile.fieldOfStudy || '');
       setQualifications(seekerProfile.qualifications || '');
       setSkills(seekerProfile.skills);
+      setLanguages(seekerProfile.languages || '');
+      setEmploymentPreferences(seekerProfile.employmentPreferences || '');
+      setPreferredCountries(seekerProfile.preferredCountries || '');
       setPreviousEmployment(seekerProfile.previousEmployment || '');
       setPreferredDestination(seekerProfile.preferredDestination);
       setExpectedSalary(seekerProfile.expectedSalary || '');
       setAvailability(seekerProfile.availability);
       setCvFileName(seekerProfile.cvFileName || '');
       setCvUrl(seekerProfile.cvUrl || '');
+      setAcademicCertName(seekerProfile.academicCertificatesFileName || '');
+      setProfessionalCertName(seekerProfile.professionalCertificatesFileName || '');
       setPassportNoticeAccepted(Boolean(seekerProfile.passportNoticeAccepted));
     }
   }, [seekerProfile]);
@@ -155,6 +168,12 @@ export function SeekerProfileForm({ onSubmitted }: SeekerProfileFormProps) {
         createdAt: serverTimestamp(),
       });
 
+      if (docType === 'certificate') {
+        setAcademicCertName(file.name);
+      }
+      if (docType === 'license') {
+        setProfessionalCertName(file.name);
+      }
       if (docType === 'cv') {
         setCvFileName(file.name);
         setCvUrl(downloadUrl);
@@ -223,14 +242,20 @@ export function SeekerProfileForm({ onSubmitted }: SeekerProfileFormProps) {
       yearsExperience: clampString(yearsExperience, 30),
       employmentStatus: clampString(employmentStatus, 60),
       educationLevel: clampString(educationLevel, 80),
+      fieldOfStudy: clampString(fieldOfStudy, 120),
       qualifications: clampString(qualifications, 1000),
       skills: clampString(skills, 800),
+      languages: clampString(languages, 240),
+      employmentPreferences: clampString(employmentPreferences, 240),
+      preferredCountries: clampString(preferredCountries, 300),
       previousEmployment: clampString(previousEmployment, 1500),
       preferredDestination: clampString(preferredDestination, 80),
       expectedSalary: clampString(expectedSalary, 60),
       availability: clampString(availability, 60),
       cvFileName: clampString(cvFileName, 200),
       cvUrl: clampString(cvUrl, 600),
+      academicCertificatesFileName: clampString(academicCertName, 200),
+      professionalCertificatesFileName: clampString(professionalCertName, 200),
       passportNoticeAccepted,
       createdAt: seekerProfile?.createdAt || serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -316,7 +341,9 @@ export function SeekerProfileForm({ onSubmitted }: SeekerProfileFormProps) {
         <div className="space-y-1">
           <h2 className="font-display text-2xl font-bold text-[#242124]">My Employment Profile</h2>
           <p className="text-sm text-[#5E575D]">
-            Complete your details once before activating job application access. Saving your profile does not submit a job application.
+            {pendingJobTitle
+              ? `Complete your profile to continue applying for "${pendingJobTitle}".`
+              : 'Complete your details once before activating job application access. Saving your profile returns you to your application.'}
           </p>
         </div>
         {userRecord?.profileCompleted && (
@@ -437,6 +464,18 @@ export function SeekerProfileForm({ onSubmitted }: SeekerProfileFormProps) {
               <option value="3+ months">3+ months</option>
             </select>
           </Field>
+          <Field label="Field of study">
+            <input type="text" maxLength={120} value={fieldOfStudy} onChange={(e) => setFieldOfStudy(e.target.value)} placeholder="e.g., Nursing, Mechanical Engineering, Hospitality" className={inputCls} />
+          </Field>
+          <Field label="Languages spoken">
+            <input type="text" maxLength={240} value={languages} onChange={(e) => setLanguages(e.target.value)} placeholder="e.g., English, Swahili, German" className={inputCls} />
+          </Field>
+          <Field label="Employment preferences">
+            <input type="text" maxLength={240} value={employmentPreferences} onChange={(e) => setEmploymentPreferences(e.target.value)} placeholder="e.g., Full-time, Shift work, Remote, Contract" className={inputCls} />
+          </Field>
+          <Field label="Preferred countries">
+            <input type="text" maxLength={300} value={preferredCountries} onChange={(e) => setPreferredCountries(e.target.value)} placeholder="e.g., United Kingdom, Germany, Canada, UAE" className={inputCls} />
+          </Field>
         </div>
 
         <Field label="Key skills *">
@@ -508,7 +547,11 @@ export function SeekerProfileForm({ onSubmitted }: SeekerProfileFormProps) {
       <div className="bg-white rounded-[24px] border border-[#EBE2E2] p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div className="flex items-center gap-2 text-xs text-[#777078]">
           <ShieldCheck className="w-4 h-4 text-[#A94F68] shrink-0" />
-          <span>Next step: Review your USD 10 agency registration fee in local currency.</span>
+          <span>
+            {pendingJobTitle
+              ? `Next step: Return to your application for "${pendingJobTitle}".`
+              : 'Next step: Continue to application access review (USD 10 fee applies once where legally permitted).'}
+          </span>
         </div>
         <button
           type="submit"
@@ -516,7 +559,7 @@ export function SeekerProfileForm({ onSubmitted }: SeekerProfileFormProps) {
           className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white font-bold text-sm px-8 py-3.5 transition-colors cursor-pointer disabled:opacity-60"
         >
           {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-          <span>SUBMIT MY PROFILE</span>
+          <span>SAVE AND CONTINUE</span>
         </button>
       </div>
     </form>
