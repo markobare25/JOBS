@@ -19,18 +19,16 @@ export interface StaticJobDataset {
 }
 
 export interface JobDatabaseSections {
+  popular: JobRecord[];
+  latestInternational: JobRecord[];
   visaSponsorship: JobRecord[];
-  latest: JobRecord[];
-  casual: JobRecord[];
   healthcare: JobRecord[];
-  construction: JobRecord[];
-  hospitality: JobRecord[];
-  warehouseFactory: JobRecord[];
+  casual: JobRecord[];
   drivingLogistics: JobRecord[];
-  technology: JobRecord[];
+  warehouseFactory: JobRecord[];
+  hospitality: JobRecord[];
   remote: JobRecord[];
-  entryLevel: JobRecord[];
-  internships: JobRecord[];
+  professional: JobRecord[];
 }
 
 export interface JobFilterParams {
@@ -65,6 +63,83 @@ const CASUAL_CATEGORIES = new Set([
   'Construction',
   'Domestic and Home Care',
 ]);
+
+const HEALTHCARE_POPULAR_RE =
+  /\b(registered nurse|nurse|nursing assistant|nursing|caregiver|care worker|healthcare assistant|medical laboratory|lab technologist|doctor|elderly care|hospital support|home care)\b/i;
+
+const CASUAL_POPULAR_RE =
+  /\b(general worker|cleaner|cleaning|housekeeper|housekeeping|warehouse worker|factory worker|packer|picker|farm worker|fruit picker|construction labourer|labourer|laborer|kitchen assistant|hotel staff|dishwasher)\b/i;
+
+const DRIVING_POPULAR_RE =
+  /\b(truck driver|heavy goods|hgv|delivery driver|taxi driver|bus driver|driver|forklift|warehouse assistant|logistics assistant|courier)\b/i;
+
+const HOSPITALITY_POPULAR_RE =
+  /\b(waiter|waitress|chef|cook|kitchen assistant|hotel receptionist|housekeeping|restaurant assistant|barista|bartender|steward)\b/i;
+
+const OTHER_POPULAR_RE =
+  /\b(security guard|security officer|electrician|plumber|welder|mechanic|customer service|sales assistant|care worker|carpenter|hvac)\b/i;
+
+const PROFESSIONAL_CATEGORIES = new Set([
+  'Information Technology',
+  'Software Development',
+  'Artificial Intelligence',
+  'Cybersecurity',
+  'Finance and Accounting',
+  'Engineering',
+  'Education',
+  'Administration',
+  'Oil and Gas',
+]);
+
+const INTERNATIONAL_PRIORITY_COUNTRIES = new Set([
+  'United Kingdom',
+  'Canada',
+  'Germany',
+  'Australia',
+  'Ireland',
+  'United States',
+  'United Arab Emirates',
+  'Saudi Arabia',
+  'Qatar',
+  'New Zealand',
+  'Netherlands',
+  'Sweden',
+]);
+
+/**
+ * Ranks jobs so the most commonly searched roles appear FIRST:
+ * Healthcare & Nursing -> Casual & General Labour -> Driving & Logistics -> Hospitality -> Skilled Trades & Security -> Specialist Roles.
+ */
+export function getPopularJobPriority(job: JobRecord): number {
+  const hay = `${job.title} ${job.category} ${job.industry || ''}`;
+  let score = 0;
+
+  if (HEALTHCARE_POPULAR_RE.test(hay)) score += 60;
+  else if (CASUAL_POPULAR_RE.test(hay)) score += 52;
+  else if (DRIVING_POPULAR_RE.test(hay)) score += 46;
+  else if (HOSPITALITY_POPULAR_RE.test(hay)) score += 42;
+  else if (OTHER_POPULAR_RE.test(hay)) score += 38;
+
+  if (
+    ['Healthcare and Medical', 'Nursing and Caregiving', 'Medical Laboratory', 'Domestic and Home Care'].includes(
+      job.category
+    )
+  ) {
+    score += 18;
+  } else if (CASUAL_CATEGORIES.has(job.category)) {
+    score += 12;
+  }
+
+  if (job.visaSponsorship || job.sponsorshipStatus === 'confirmed') score += 10;
+  else if (job.sponsorshipStatus === 'subject_to_eligibility') score += 5;
+
+  if (INTERNATIONAL_PRIORITY_COUNTRIES.has(job.destinationCountry)) score += 4;
+  if (job.verifiedEmployer) score += 4;
+  if (job.featured) score += 6;
+  if (job.isSample) score -= 20;
+
+  return score;
+}
 
 let cachedSeedPromise: Promise<StaticJobDataset> | null = null;
 
@@ -172,79 +247,77 @@ export function computeDatabaseStats(jobs: JobRecord[], companiesFallback = 0): 
 
 export function buildHomepageSections(jobs: JobRecord[]): JobDatabaseSections {
   const active = jobs.filter((j) => !isExpiredJob(j.deadline));
-  const pick = (fn: (j: JobRecord) => boolean, limit = 4) => active.filter(fn).slice(0, limit);
+  const prioritized = active.slice().sort((a, b) => {
+    const diff = getPopularJobPriority(b) - getPopularJobPriority(a);
+    if (diff !== 0) return diff;
+    return String(b.publishedAt || '').localeCompare(String(a.publishedAt || ''));
+  });
+
+  const pick = (list: JobRecord[], fn: (j: JobRecord) => boolean, limit = 4) => list.filter(fn).slice(0, limit);
 
   return {
-    visaSponsorship: pick(
-      (j) => j.visaSponsorship || j.sponsorshipStatus === 'confirmed' || j.sponsorshipStatus === 'subject_to_eligibility',
-      8
-    ),
-    latest: active
+    popular: prioritized.slice(0, 24),
+    latestInternational: active
       .slice()
-      .sort((a, b) => String(b.publishedAt || '').localeCompare(String(a.publishedAt || '')))
+      .sort((a, b) => {
+        const aIntl = INTERNATIONAL_PRIORITY_COUNTRIES.has(a.destinationCountry) ? 1 : 0;
+        const bIntl = INTERNATIONAL_PRIORITY_COUNTRIES.has(b.destinationCountry) ? 1 : 0;
+        if (bIntl !== aIntl) return bIntl - aIntl;
+        const dateDiff = String(b.publishedAt || '').localeCompare(String(a.publishedAt || ''));
+        if (dateDiff !== 0) return dateDiff;
+        return getPopularJobPriority(b) - getPopularJobPriority(a);
+      })
       .slice(0, 4),
-    casual: pick(
-      (j) =>
-        CASUAL_CATEGORIES.has(j.category) ||
-        /\b(cleaner|housekeep|cashier|waiter|waitress|kitchen|dishwasher|driver|courier|picker|packer|warehouse|security guard|labour|labor)\b/i.test(
-          j.title
-        ),
+    visaSponsorship: pick(
+      prioritized,
+      (j) => j.visaSponsorship || j.sponsorshipStatus === 'confirmed' || j.sponsorshipStatus === 'subject_to_eligibility',
       4
     ),
     healthcare: pick(
+      prioritized,
       (j) =>
         ['Healthcare and Medical', 'Nursing and Caregiving', 'Medical Laboratory', 'Domestic and Home Care'].includes(
           j.category
-        ) || /\b(nurse|caregiver|medical|lab|clinic|pharmac|hospital|doctor|health)\b/i.test(j.title),
+        ) || HEALTHCARE_POPULAR_RE.test(j.title),
       4
     ),
-    construction: pick(
-      (j) =>
-        j.category === 'Construction' ||
-        j.category === 'Skilled Trades' ||
-        /\b(construction|civil|electrician|plumber|welder|mechanic|carpenter|site|mason|hvac)\b/i.test(j.title),
+    casual: pick(
+      prioritized,
+      (j) => CASUAL_CATEGORIES.has(j.category) || CASUAL_POPULAR_RE.test(j.title),
       4
     ),
-    hospitality: pick(
+    drivingLogistics: pick(
+      prioritized,
       (j) =>
-        j.category === 'Hospitality and Tourism' ||
-        j.category === 'Hotels and Restaurants' ||
-        /\b(hotel|hospitality|restaurant|chef|cook|kitchen|barista|waiter|guest|receptionist|housekeep)\b/i.test(j.title),
+        j.category === 'Driving' ||
+        j.category === 'Transport and Logistics' ||
+        DRIVING_POPULAR_RE.test(j.title),
       4
     ),
     warehouseFactory: pick(
+      prioritized,
       (j) =>
         j.category === 'Warehouse and Factory' ||
         j.category === 'Manufacturing' ||
         /\b(warehouse|factory|production|assembly|packer|picker|forklift|plant|operator)\b/i.test(j.title),
       4
     ),
-    drivingLogistics: pick(
+    hospitality: pick(
+      prioritized,
       (j) =>
-        j.category === 'Driving' ||
-        j.category === 'Transport and Logistics' ||
-        /\b(driver|driving|courier|delivery|rider|logistics|freight|supply chain|fleet|shipping)\b/i.test(j.title),
+        j.category === 'Hospitality and Tourism' ||
+        j.category === 'Hotels and Restaurants' ||
+        HOSPITALITY_POPULAR_RE.test(j.title),
       4
     ),
-    technology: pick(
-      (j) =>
-        ['Information Technology', 'Software Development', 'Artificial Intelligence', 'Cybersecurity'].includes(
-          j.category
-        ),
+    remote: pick(
+      prioritized,
+      (j) => j.workMode === 'remote' || j.destinationCountry === 'Remote / Worldwide',
       4
     ),
-    remote: pick((j) => j.workMode === 'remote' || j.destinationCountry === 'Remote / Worldwide', 4),
-    entryLevel: pick(
-      (j) =>
-        j.experienceLevel === 'Entry Level (0–1 yr)' ||
-        j.experienceLevel === 'No Experience / Entry' ||
-        /\b(entry|junior|jr\.?|associate|no experience|assistant|graduate)\b/i.test(j.title),
-      4
-    ),
-    internships: pick(
-      (j) =>
-        ['Internship', 'Apprenticeship', 'Graduate Trainee'].includes(j.employmentType) ||
-        /\b(intern|internship|apprentice|apprenticeship|trainee|working student|graduate)\b/i.test(j.title),
+    professional: pick(
+      active.slice().sort((a, b) => String(b.publishedAt || '').localeCompare(String(a.publishedAt || ''))),
+      (j) => PROFESSIONAL_CATEGORIES.has(j.category),
       4
     ),
   };
@@ -330,15 +403,18 @@ export function filterAndSortJobs(jobs: JobRecord[], params: JobFilterParams): J
     const recCtry = (params.recommendedCountry || '').toLowerCase();
     return filtered.sort((a, b) => {
       const score = (j: JobRecord) =>
-        (recCat && j.category.toLowerCase() === recCat ? 4 : 0) +
-        (recCtry && j.destinationCountry.toLowerCase() === recCtry ? 3 : 0) +
-        (j.visaSponsorship ? 2 : 0) +
-        (j.verifiedEmployer ? 1 : 0);
-      return score(b) - score(a);
+        getPopularJobPriority(j) +
+        (recCat && j.category.toLowerCase() === recCat ? 25 : 0) +
+        (recCtry && j.destinationCountry.toLowerCase() === recCtry ? 15 : 0);
+      const diff = score(b) - score(a);
+      if (diff !== 0) return diff;
+      return String(b.publishedAt || '').localeCompare(String(a.publishedAt || ''));
     });
   }
   return filtered.sort((a, b) => {
     if (a.isSample !== b.isSample) return a.isSample ? 1 : -1;
+    const priorityDiff = getPopularJobPriority(b) - getPopularJobPriority(a);
+    if (priorityDiff !== 0) return priorityDiff;
     return String(b.publishedAt || '').localeCompare(String(a.publishedAt || ''));
   });
 }

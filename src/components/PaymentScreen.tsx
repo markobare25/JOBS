@@ -1,11 +1,34 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { CheckCircle2, Loader2 } from 'lucide-react';
-import { AFRICAN_COUNTRIES, AGENCY_FEE_USD } from '../types';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Loader2,
+  RefreshCw,
+  ShieldCheck,
+  Smartphone,
+} from 'lucide-react';
+import { AGENCY_FEE_USD } from '../types';
 import { useAuth } from '../context/AuthContext';
-import { ExchangeRateResponse, fetchExchangeRates, initiateServerPayment } from '../lib/api';
+import {
+  ExchangeRateResponse,
+  fetchExchangeRates,
+  fetchPaymentConfig,
+  initiateServerPayment,
+  PaymentProviderConfig,
+  verifyServerPayment,
+} from '../lib/api';
+import {
+  convertUsdAmount,
+  DEFAULT_FALLBACK_RATES,
+  formatAmountWithCode,
+  formatRateDate,
+  getPaymentCountryConfig,
+  isValidKenyanPhone,
+  PAYMENT_COUNTRIES,
+} from '../lib/exchangeRates';
 import { db, extractSafeErrorMessage, handleFirestoreError, OperationType } from '../lib/firebase';
-import { clampString, formatLocalCurrency, makeUniqueId } from '../lib/validation';
+import { clampString, makeUniqueId } from '../lib/validation';
 
 interface PaymentScreenProps {
   onContactSupport?: () => void;
@@ -13,22 +36,47 @@ interface PaymentScreenProps {
   onContinueToApplication?: () => void;
 }
 
+type PaymentStage = 'form' | 'processing' | 'pending_verification' | 'confirmed';
+
 export function PaymentScreen({
   contextJobTitle,
   onContinueToApplication,
 }: PaymentScreenProps) {
   const { firebaseUser, isDemoMode, userRecord, platformSettings } = useAuth();
-  const [country, setCountry] = useState(userRecord?.country || 'Kenya');
+  const initialCountry = getPaymentCountryConfig(userRecord?.country || 'Kenya').name;
+
+  const [country, setCountry] = useState(initialCountry);
   const [method, setMethod] = useState('');
   const [phone, setPhone] = useState(
     `${userRecord?.phoneCode || userRecord?.callingCode || '+254'}${userRecord?.phoneNumber || userRecord?.phone || ''}`.replace(/\s+/g, '')
   );
 
-  const [fxData, setFxData] = useState<ExchangeRateResponse | null>(null);
+  const [providerConfig, setProviderConfig] = useState<PaymentProviderConfig | null>(null);
+  const [fxData, setFxData] = useState<ExchangeRateResponse>(() => {
+    const cfg = getPaymentCountryConfig(initialCountry);
+    const fee = platformSettings.feeAmountUsd ?? AGENCY_FEE_USD;
+    const rate = DEFAULT_FALLBACK_RATES[cfg.currency] ?? 1;
+    return {
+      base: 'USD',
+      usdAmount: fee,
+      provider: 'Standard Fallback Rates',
+      source: 'fallback',
+      updatedAt: new Date().toISOString(),
+      rates: DEFAULT_FALLBACK_RATES,
+      selected: {
+        country: cfg.name,
+        currency: cfg.currency,
+        rate,
+        localAmount: convertUsdAmount(fee, cfg.currency, rate),
+      },
+    };
+  });
   const [fxLoading, setFxLoading] = useState(false);
-  const [fxError, setFxError] = useState('');
 
-  const [processing, setProcessing] = useState(false);
+  const [stage, setStage] = useState<PaymentStage>('form');
+  const [pendingRef, setPendingRef] = useState('');
+  const [pendingTxId, setPendingTxId] = useState('');
+  const [checkingStatus, setCheckingStatus] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
   const [error, setError] = useState('');
 
@@ -40,65 +88,107 @@ export function PaymentScreen({
     userRecord?.paymentStatus === 'exempt' ||
     !platformSettings.feeEnabled;
 
-  const countryInfo = AFRICAN_COUNTRIES.find((c) => c.name === country) || AFRICAN_COUNTRIES[0];
-  const requiresPhone =
-    method.toLowerCase().includes('m-pesa') ||
-    method.toLowerCase().includes('mobile') ||
-    method.toLowerCase().includes('momo');
+  const countryConfig = useMemo(() => getPaymentCountryConfig(country), [country]);
+
+  // Only show payment methods that are actually configured or supported for the selected country
+  const availableMethods = useMemo(() => {
+    if (!providerConfig) return countryConfig.defaultMethods;
+    const configured = countryConfig.defaultMethods.filter((m) =>
+      m.provider === 'mpesa' ? providerConfig.mpesaConfigured : providerConfig.flutterwaveConfigured
+    );
+    // Keep the country's real supported gateway options selectable even if env keys are pending setup
+    return configured.length > 0 ? configured : countryConfig.defaultMethods;
+  }, [countryConfig, providerConfig]);
 
   useEffect(() => {
-    setMethod(countryInfo.paymentMethods[0]);
-  }, [countryInfo.name]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!availableMethods.some((m) => m.id === method)) {
+      setMethod(availableMethods[0]?.id || '');
+    }
+  }, [availableMethods, method]);
 
   useEffect(() => {
-    let active = true;
-    const loadRates = async () => {
+    void fetchPaymentConfig().then(setProviderConfig);
+  }, []);
+
+  const loadRates = useCallback(
+    async (targetCountry: string, forceRefresh = false) => {
       setFxLoading(true);
-      setFxError('');
       try {
-        const data = await fetchExchangeRates(country, feeUsd);
-        if (active) setFxData(data);
-      } catch (err) {
-        if (active) setFxError(err instanceof Error ? err.message : 'Unable to fetch exchange rate.');
+        const data = await fetchExchangeRates(targetCountry, feeUsd, forceRefresh);
+        setFxData(data);
       } finally {
-        if (active) setFxLoading(false);
+        setFxLoading(false);
       }
-    };
-    void loadRates();
-    return () => {
-      active = false;
-    };
-  }, [country, feeUsd]);
+    },
+    [feeUsd]
+  );
+
+  useEffect(() => {
+    void loadRates(country, false);
+  }, [country, loadRates]);
+
+  const selectedMethodObj =
+    availableMethods.find((m) => m.id === method) || availableMethods[0];
+  const requiresPhone = Boolean(selectedMethodObj?.requiresPhone);
+  const isKenyaMpesa =
+    countryConfig.name === 'Kenya' && selectedMethodObj?.provider === 'mpesa';
+
+  const gatewayReady = providerConfig
+    ? isKenyaMpesa
+      ? providerConfig.mpesaConfigured
+      : providerConfig.flutterwaveConfigured
+    : true;
+
+  const convertedAmount = fxData.selected?.localAmount ?? convertUsdAmount(feeUsd, countryConfig.currency, DEFAULT_FALLBACK_RATES[countryConfig.currency] ?? 1);
+  const exchangeRate = fxData.selected?.rate ?? DEFAULT_FALLBACK_RATES[countryConfig.currency] ?? 1;
+  const formattedLocalAmount = formatAmountWithCode(convertedAmount, countryConfig.currency);
+  const rateSourceLabel =
+    fxData.source === 'live'
+      ? 'Live rate'
+      : fxData.source === 'firestore'
+      ? 'Cached server rate'
+      : fxData.source === 'cached'
+      ? 'Last cached rate'
+      : 'Configured fallback rate';
 
   const handleInitiatePayment = async () => {
-    if (!userRecord || !fxData?.selected) return;
+    if (!userRecord || !selectedMethodObj) return;
     setError('');
     setStatusMessage('');
 
+    let normalizedPhone = phone.replace(/[^0-9]/g, '');
+    if (isKenyaMpesa) {
+      const check = isValidKenyanPhone(phone);
+      if (!check.valid) {
+        setError('Please enter a valid Kenyan M-Pesa phone number (for example, 0712345678 or 254712345678).');
+        return;
+      }
+      normalizedPhone = check.normalized;
+    } else if (requiresPhone && normalizedPhone.length < 8) {
+      setError('Please enter a valid mobile money phone number including country code.');
+      return;
+    }
+
     if (isDemoMode) {
-      const demoRef = `DEMO-${Date.now().toString(36).toUpperCase()}`;
-      setStatusMessage(`Ref: ${demoRef}`);
+      setError('Live payments are disabled in preview demo mode. Sign in with a registered job seeker account to pay the agency fee.');
       return;
     }
 
-    if (!firebaseUser) return;
-
-    const isKenyaMpesa = country === 'Kenya' && method.toLowerCase().includes('m-pesa');
-    if (isKenyaMpesa && phone.replace(/[^0-9]/g, '').length < 9) {
-      setError('Enter your M-Pesa phone number.');
+    if (!firebaseUser) {
+      setError('Please sign in to proceed with payment.');
       return;
     }
 
-    setProcessing(true);
-    const idempotencyKey = `${firebaseUser.uid}-${country}-${feeUsd}-${new Date().toISOString().slice(0, 13)}`;
+    setStage('processing');
+    const idempotencyKey = `${firebaseUser.uid}-${countryConfig.name}-${feeUsd}-${new Date().toISOString().slice(0, 13)}`;
     try {
       const initiated = await initiateServerPayment({
         userId: firebaseUser.uid,
         userEmail: userRecord.email,
         userName: userRecord.fullName,
-        country,
-        method,
-        phone,
+        country: countryConfig.name,
+        method: selectedMethodObj.id,
+        phone: normalizedPhone,
         usdAmount: feeUsd,
         role: userRecord.role,
         idempotencyKey,
@@ -126,116 +216,302 @@ export function PaymentScreen({
         updatedAt: serverTimestamp(),
       });
 
+      setPendingRef(tx.reference);
+      setPendingTxId(initiated.checkoutRequestId || '');
+
       if (initiated.status === 'redirect_required' && initiated.paymentLink) {
         const safeLink = new URL(initiated.paymentLink);
         if (safeLink.protocol === 'https:') {
           window.location.href = safeLink.toString();
+          return;
         }
-      } else if (initiated.status === 'stk_push_sent') {
-        setStatusMessage(`STK Push sent (${tx.reference}).`);
+      }
+
+      if (initiated.status === 'stk_push_sent') {
+        setStage('pending_verification');
+        setStatusMessage(
+          initiated.message ||
+            'An M-Pesa STK Push prompt has been sent to your phone. Enter your M-Pesa PIN, then click Check Payment Status.'
+        );
+      } else if (initiated.status === 'provider_not_configured') {
+        setStage('pending_verification');
+        setStatusMessage(
+          initiated.message ||
+            'Your pending payment reference has been recorded. Live gateway verification is awaiting server credentials.'
+        );
       } else {
-        setStatusMessage(`Ref: ${tx.reference}`);
+        setStage('pending_verification');
+        setStatusMessage(
+          initiated.message || 'Your payment is pending confirmation from the payment provider.'
+        );
       }
     } catch (err) {
+      setStage('form');
       try {
         handleFirestoreError(err, OperationType.CREATE, 'payments');
       } catch (wrapped) {
         setError(extractSafeErrorMessage(wrapped));
       }
-    } finally {
-      setProcessing(false);
     }
   };
 
-  if (isPaid) {
+  const handleVerifyStatus = async () => {
+    if (!pendingRef) return;
+    setCheckingStatus(true);
+    setError('');
+    try {
+      const result = await verifyServerPayment(pendingRef, pendingTxId || undefined);
+      if (result.verified) {
+        setStage('confirmed');
+        setStatusMessage(
+          'Your payment has been verified by the server. Your premium membership access is being activated.'
+        );
+      } else if (result.status === 'failed') {
+        setStage('form');
+        setError(result.message || 'The payment failed or was cancelled. Please try again.');
+      } else {
+        setStatusMessage(
+          result.message || 'Payment is still awaiting provider confirmation. Please try again shortly.'
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to check payment status. Please try again.');
+    } finally {
+      setCheckingStatus(false);
+    }
+  };
+
+  if (isPaid || stage === 'confirmed') {
     return (
       <div className="max-w-lg mx-auto bg-white rounded-[28px] border border-[#EBE2E2] p-6 sm:p-8 flex flex-col items-center text-center gap-4">
-        <CheckCircle2 className="w-10 h-10 text-[#354624]" />
-        <p className="font-display text-xl font-bold text-[#242124]">Paid</p>
+        <CheckCircle2 className="w-12 h-12 text-[#354624]" />
+        <div className="space-y-1">
+          <h2 className="font-display text-xl font-bold text-[#242124]">
+            {isPaid ? 'Premium Membership Active' : 'Payment Verified'}
+          </h2>
+          <p className="text-sm text-[#5E575D]">
+            {statusMessage || 'You can now apply for jobs and scholarships directly on Terralink Careers.'}
+          </p>
+        </div>
         {contextJobTitle && onContinueToApplication && (
           <button
             type="button"
             onClick={onContinueToApplication}
             className="w-full h-12 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white font-bold text-sm transition-colors cursor-pointer"
           >
-            Continue
+            Continue to Application
           </button>
         )}
       </div>
     );
   }
 
-  const buttonAmount = fxData?.selected
-    ? formatLocalCurrency(fxData.selected.localAmount, fxData.selected.currency)
-    : `USD ${feeUsd}`;
+  if (stage === 'processing') {
+    return (
+      <div className="max-w-lg mx-auto bg-white rounded-[28px] border border-[#EBE2E2] p-8 flex flex-col items-center text-center gap-4">
+        <Loader2 className="w-10 h-10 text-[#A94F68] animate-spin" />
+        <div className="space-y-1">
+          <h2 className="font-display text-xl font-bold text-[#242124]">Processing Payment</h2>
+          <p className="text-sm text-[#5E575D]">
+            {isKenyaMpesa
+              ? `Sending M-Pesa STK Push for ${formattedLocalAmount} to your phone...`
+              : `Connecting to payment gateway for ${formattedLocalAmount}...`}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (stage === 'pending_verification') {
+    return (
+      <div className="max-w-lg mx-auto bg-white rounded-[28px] border border-[#EBE2E2] p-6 sm:p-8 space-y-5">
+        <div className="flex items-start gap-3">
+          <AlertCircle className="w-6 h-6 text-[#A94F68] shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <h2 className="font-display text-lg font-bold text-[#242124]">Payment Pending Confirmation</h2>
+            <p className="text-sm text-[#5E575D] leading-relaxed">{statusMessage}</p>
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-[#F7F5F5] p-4 space-y-1.5 text-sm">
+          <div className="flex justify-between">
+            <span className="text-[#777078]">Reference</span>
+            <span className="font-mono font-semibold text-[#242124]">{pendingRef}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-[#777078]">Amount</span>
+            <span className="font-semibold text-[#242124] tabular-nums">{formattedLocalAmount}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-[#777078]">Method</span>
+            <span className="font-medium text-[#242124]">{selectedMethodObj?.label}</span>
+          </div>
+        </div>
+
+        {error && (
+          <div className="rounded-2xl bg-[#FDF2F4] border border-[#F0CCD6] p-3 text-sm text-[#8D3E54]">
+            {error}
+          </div>
+        )}
+
+        <div className="flex flex-col sm:flex-row gap-3">
+          <button
+            type="button"
+            disabled={checkingStatus}
+            onClick={handleVerifyStatus}
+            className="flex-1 h-12 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+          >
+            {checkingStatus && <Loader2 className="w-4 h-4 animate-spin" />}
+            <span>Check Payment Status</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setStage('form');
+              setError('');
+            }}
+            className="h-12 px-6 rounded-full border border-[#EBE2E2] hover:border-[#A94F68] text-[#242124] font-semibold text-sm cursor-pointer"
+          >
+            Try Again
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-lg mx-auto bg-white rounded-[28px] border border-[#EBE2E2] p-6 sm:p-8 space-y-5">
+      <div className="space-y-1">
+        <h2 className="font-display text-xl font-bold text-[#242124]">Agency Fee Payment</h2>
+        <p className="text-xs text-[#777078]">
+          One-time USD {feeUsd} fee to activate premium on-site job and scholarship applications.
+        </p>
+      </div>
+
+      {/* Selected Country */}
       <div className="space-y-1.5">
-        <label className="block text-sm font-semibold text-[#242124]">Country</label>
+        <label htmlFor="payment-country" className="block text-sm font-semibold text-[#242124]">
+          Selected Country
+        </label>
         <select
+          id="payment-country"
           value={country}
-          onChange={(e) => setCountry(e.target.value)}
+          onChange={(e) => {
+            setCountry(e.target.value);
+            setError('');
+          }}
           className="w-full h-12 rounded-2xl bg-[#F7F5F5] px-4 text-sm text-[#242124] outline-none focus:border-[#A94F68] border border-transparent"
         >
-          {AFRICAN_COUNTRIES.map((c) => (
+          {PAYMENT_COUNTRIES.map((c) => (
             <option key={c.name} value={c.name}>
-              {c.name}
+              {c.flag} {c.name} ({c.currency})
             </option>
           ))}
         </select>
       </div>
 
+      {/* Payment Method */}
       <div className="space-y-1.5">
-        <label className="block text-sm font-semibold text-[#242124]">Method of Payment</label>
+        <label htmlFor="payment-method" className="block text-sm font-semibold text-[#242124]">
+          Payment Method
+        </label>
         <select
+          id="payment-method"
           value={method}
-          onChange={(e) => setMethod(e.target.value)}
+          onChange={(e) => {
+            setMethod(e.target.value);
+            setError('');
+          }}
           className="w-full h-12 rounded-2xl bg-[#F7F5F5] px-4 text-sm text-[#242124] outline-none focus:border-[#A94F68] border border-transparent"
         >
-          {countryInfo.paymentMethods.map((m) => (
-            <option key={m} value={m}>
-              {m}
+          {availableMethods.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.label}
             </option>
           ))}
         </select>
       </div>
 
-      {requiresPhone && (
-        <div className="space-y-1.5">
-          <label className="block text-sm font-semibold text-[#242124]">Phone Number</label>
-          <input
-            type="tel"
-            maxLength={25}
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            placeholder="254712345678"
-            className="w-full h-12 rounded-2xl bg-[#F7F5F5] px-4 text-sm text-[#242124] tabular-nums outline-none focus:border-[#A94F68] border border-transparent"
-          />
+      {/* Phone Number */}
+      <div className="space-y-1.5">
+        <label
+          htmlFor="payment-phone"
+          className="flex items-center gap-1.5 text-sm font-semibold text-[#242124]"
+        >
+          <Smartphone className="w-4 h-4 text-[#A94F68]" />
+          <span>Phone Number{requiresPhone ? ' *' : ' (optional)'}</span>
+        </label>
+        <input
+          id="payment-phone"
+          type="tel"
+          maxLength={25}
+          value={phone}
+          onChange={(e) => setPhone(e.target.value)}
+          placeholder={isKenyaMpesa ? '254712345678' : `${countryConfig.callingCode}700000000`}
+          className="w-full h-12 rounded-2xl bg-[#F7F5F5] px-4 text-sm text-[#242124] tabular-nums outline-none focus:border-[#A94F68] border border-transparent"
+        />
+      </div>
+
+      {/* Agency Fee & Converted Local Currency Summary */}
+      <div className="rounded-2xl bg-[#FCF9FA] border border-[#EBE2E2] p-4 space-y-2">
+        <div className="flex items-center justify-between text-sm">
+          <span className="text-[#5E575D]">Agency Fee</span>
+          <span className="font-semibold text-[#242124] tabular-nums">USD {feeUsd.toFixed(2)}</span>
+        </div>
+        <div className="flex items-center justify-between">
+          <span className="text-sm font-semibold text-[#242124]">Your Payment Amount</span>
+          <span className="font-display text-xl font-bold text-[#A94F68] tabular-nums">
+            {formattedLocalAmount}
+          </span>
+        </div>
+        <div className="pt-2 border-t border-[#EBE2E2] flex items-center justify-between gap-2 text-[11px] text-[#777078]">
+          <div className="space-y-0.5 tabular-nums">
+            <p>
+              1 USD = {exchangeRate.toLocaleString('en-US', { maximumFractionDigits: 4 })}{' '}
+              {countryConfig.currency} ({rateSourceLabel})
+            </p>
+            <p>Exchange rate last updated: {formatRateDate(fxData.updatedAt)}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadRates(country, true)}
+            disabled={fxLoading}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-[#A94F68] hover:text-[#8D3E54] cursor-pointer shrink-0 disabled:opacity-60"
+            aria-label="Refresh exchange rate"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${fxLoading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+        </div>
+      </div>
+
+      {!gatewayReady && (
+        <div className="rounded-2xl bg-[#ECE3DF] p-3.5 flex items-start gap-2.5 text-xs text-[#4A4144] leading-relaxed">
+          <AlertCircle className="w-4 h-4 text-[#A94F68] shrink-0 mt-0.5" />
+          <span>
+            Live {isKenyaMpesa ? 'M-Pesa' : 'card/mobile money'} credentials are not yet active on the server. Submitting records a pending reference only; accounts are activated after verified confirmation.
+          </span>
         </div>
       )}
 
-      {(error || fxError) && (
+      {error && (
         <div className="rounded-2xl bg-[#FDF2F4] border border-[#F0CCD6] p-3 text-sm text-[#8D3E54]">
-          {error || fxError}
-        </div>
-      )}
-
-      {statusMessage && (
-        <div className="rounded-2xl bg-[#EEF3E8] border border-[#D4DFC5] p-3 text-sm text-[#354624]">
-          {statusMessage}
+          {error}
         </div>
       )}
 
       <button
         type="button"
-        disabled={processing || fxLoading || !fxData?.selected}
         onClick={handleInitiatePayment}
-        className="w-full h-12 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 tabular-nums"
+        className="w-full h-12 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer tabular-nums"
       >
-        {(processing || fxLoading) && <Loader2 className="w-4 h-4 animate-spin" />}
-        <span>Proceed to Pay {buttonAmount}</span>
+        <span>Proceed to Pay {formattedLocalAmount}</span>
       </button>
+
+      <p className="flex items-center justify-center gap-1.5 text-[11px] text-[#777078] text-center">
+        <ShieldCheck className="w-3.5 h-3.5 text-[#A94F68] shrink-0" />
+        <span>Verified server-side before account activation. Charged once per account.</span>
+      </p>
     </div>
   );
 }

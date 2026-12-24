@@ -1,4 +1,14 @@
+import { doc, getDoc } from 'firebase/firestore';
 import type { CompanyDirectoryRecord, JobRecord } from '../types';
+import { db } from './firebase';
+import {
+  convertUsdAmount,
+  DEFAULT_FALLBACK_RATES,
+  ExchangeRateSource,
+  getPaymentCountryConfig,
+  loadCachedFxFromStorage,
+  saveCachedFxToStorage,
+} from './exchangeRates';
 
 /**
  * Safely fetches JSON from API endpoints without crashing on plain-text or HTML error pages
@@ -38,6 +48,7 @@ export interface ExchangeRateResponse {
   base: string;
   usdAmount: number;
   provider: string;
+  source?: ExchangeRateSource;
   updatedAt: string;
   rates: Record<string, number>;
   selected: {
@@ -53,6 +64,7 @@ export interface PaymentProviderConfig {
   flutterwaveConfigured: boolean;
   mpesaConfigured: boolean;
   webhookConfigured: boolean;
+  mpesaCallbackConfigured?: boolean;
   mpesaEnvironment: 'sandbox' | 'production';
   defaultFeeUsd?: number;
 }
@@ -227,20 +239,120 @@ export async function reportSuspiciousListing(payload: {
   return result.data;
 }
 
-export async function fetchExchangeRates(country: string, usdAmount = 10): Promise<ExchangeRateResponse> {
+export async function fetchExchangeRates(
+  country: string,
+  usdAmount = 10,
+  forceRefresh = false
+): Promise<ExchangeRateResponse> {
+  const countryCfg = getPaymentCountryConfig(country);
+  const currency = countryCfg.currency;
+  const buildResponse = (
+    rates: Record<string, number>,
+    provider: string,
+    source: ExchangeRateSource,
+    updatedAt: string
+  ): ExchangeRateResponse => {
+    const rate =
+      typeof rates[currency] === 'number' && Number.isFinite(rates[currency]) && rates[currency] > 0
+        ? rates[currency]
+        : DEFAULT_FALLBACK_RATES[currency] ?? 1;
+    const localAmount = convertUsdAmount(usdAmount, currency, rate);
+    return {
+      base: 'USD',
+      usdAmount,
+      provider,
+      source,
+      updatedAt,
+      rates,
+      selected: {
+        country: countryCfg.name,
+        currency,
+        rate,
+        localAmount,
+      },
+    };
+  };
+
+  // Tier 1: Backend multi-provider exchange rate endpoint
   const params = new URLSearchParams({
-    country,
+    country: countryCfg.name,
     usd: String(usdAmount),
   });
-  const result = await safeFetchJson<ExchangeRateResponse>(
+  if (forceRefresh) params.set('refresh', 'true');
+
+  const apiResult = await safeFetchJson<ExchangeRateResponse>(
     `/api/exchange-rates?${params.toString()}`,
     undefined,
-    'Could not load live exchange rates.'
+    ''
   );
-  if (!result.ok || !result.data) {
-    throw new Error(result.error || 'Could not load live exchange rates.');
+  if (apiResult.ok && apiResult.data?.rates && Object.keys(apiResult.data.rates).length > 0) {
+    const source: ExchangeRateSource = apiResult.data.source || 'live';
+    saveCachedFxToStorage({
+      base: 'USD',
+      provider: apiResult.data.provider || 'exchange-rate-api',
+      source,
+      updatedAt: apiResult.data.updatedAt || new Date().toISOString(),
+      rates: apiResult.data.rates,
+    });
+    return buildResponse(
+      apiResult.data.rates,
+      apiResult.data.provider || 'exchange-rate-api',
+      source,
+      apiResult.data.updatedAt || new Date().toISOString()
+    );
   }
-  return result.data;
+
+  // Tier 2: Firestore cached or admin-maintained rates (exchange_rates/latest)
+  try {
+    const snap = await getDoc(doc(db, 'exchange_rates', 'latest'));
+    if (snap.exists()) {
+      const data = snap.data() as { rates?: Record<string, number>; provider?: string; updatedAt?: string };
+      if (data.rates && typeof data.rates === 'object') {
+        const updatedAt = data.updatedAt || new Date().toISOString();
+        saveCachedFxToStorage({
+          base: 'USD',
+          provider: data.provider || 'Firestore Cache',
+          source: 'firestore',
+          updatedAt,
+          rates: data.rates,
+        });
+        return buildResponse(data.rates, data.provider || 'Firestore Cache', 'firestore', updatedAt);
+      }
+    }
+  } catch {
+    // Continue to browser cache & fallback
+  }
+
+  // Tier 3: Browser localStorage last retrieved rates
+  const cached = loadCachedFxFromStorage();
+  if (cached && cached.rates && Object.keys(cached.rates).length > 0) {
+    return buildResponse(cached.rates, cached.provider, 'cached', cached.updatedAt);
+  }
+
+  // Tier 4: Admin fallback doc in Firestore, then baseline fallback table
+  try {
+    const fallbackSnap = await getDoc(doc(db, 'exchange_rates', 'fallback'));
+    if (fallbackSnap.exists()) {
+      const data = fallbackSnap.data() as { rates?: Record<string, number>; updatedAt?: string };
+      if (data.rates && typeof data.rates === 'object') {
+        return buildResponse(
+          { ...DEFAULT_FALLBACK_RATES, ...data.rates },
+          'Admin Fallback Table',
+          'fallback',
+          data.updatedAt || new Date().toISOString()
+        );
+      }
+    }
+  } catch {
+    // Fall through to baseline constants
+  }
+
+  return buildResponse(
+    DEFAULT_FALLBACK_RATES,
+    'Standard Fallback Rates',
+    'fallback',
+    new Date().toISOString()
+  );
 }
 
 export async function fetchPaymentConfig(): Promise<PaymentProviderConfig> {

@@ -39,6 +39,9 @@ const COUNTRY_CURRENCY_MAP: Record<string, string> = {
   Zimbabwe: 'USD',
   Senegal: 'XOF',
   "Côte d'Ivoire": 'XOF',
+  Egypt: 'EGP',
+  Morocco: 'MAD',
+  Botswana: 'BWP',
   'United Kingdom': 'GBP',
   Canada: 'CAD',
   'United States': 'USD',
@@ -48,31 +51,74 @@ const COUNTRY_CURRENCY_MAP: Record<string, string> = {
   Ireland: 'EUR',
   Netherlands: 'EUR',
   France: 'EUR',
+  Sweden: 'SEK',
+  Switzerland: 'CHF',
+  'United Arab Emirates': 'AED',
   UAE: 'AED',
   Qatar: 'QAR',
   'Saudi Arabia': 'SAR',
+  Kuwait: 'KWD',
+  Singapore: 'SGD',
+  India: 'INR',
+  Japan: 'JPY',
 };
 
-const FEE_EXEMPT_COUNTRIES = new Set([
-  'united kingdom',
-  'canada',
-  'australia',
-  'new zealand',
-  'germany',
-  'ireland',
-  'netherlands',
-  'france',
-]);
+const ZERO_DECIMAL_CURRENCIES = new Set(['UGX', 'TZS', 'RWF', 'JPY', 'XAF', 'XOF']);
+const THREE_DECIMAL_CURRENCIES = new Set(['KWD', 'BHD', 'OMR']);
+
+const BASELINE_FALLBACK_RATES: Record<string, number> = {
+  USD: 1,
+  KES: 129.5,
+  UGX: 3680,
+  TZS: 2620,
+  NGN: 1580,
+  GHS: 15.2,
+  ZAR: 18.2,
+  ETB: 125.0,
+  RWF: 1380,
+  ZMW: 27.5,
+  XAF: 605,
+  XOF: 605,
+  EGP: 49.5,
+  MAD: 10.0,
+  BWP: 13.7,
+  GBP: 0.79,
+  EUR: 0.92,
+  CAD: 1.39,
+  AUD: 1.53,
+  NZD: 1.68,
+  AED: 3.6725,
+  SAR: 3.75,
+  QAR: 3.64,
+  KWD: 0.307,
+  CHF: 0.88,
+  SEK: 10.6,
+  SGD: 1.34,
+  INR: 84.5,
+  JPY: 153,
+};
+
+function currencyDecimals(code: string): number {
+  const upper = code.toUpperCase();
+  if (ZERO_DECIMAL_CURRENCIES.has(upper)) return 0;
+  if (THREE_DECIMAL_CURRENCIES.has(upper)) return 3;
+  return 2;
+}
+
+const RATES_CACHE_FILE = path.resolve(__dirname, 'data', 'exchange-rates-cache.json');
+const RATES_FALLBACK_FILE = path.resolve(__dirname, 'data', 'exchange-rates-fallback.json');
 
 interface RatesCache {
   fetchedAt: number;
   timeLastUpdateUtc: string;
   provider: string;
+  source: 'live' | 'cached' | 'fallback';
   rates: Record<string, number>;
 }
 
 let ratesCache: RatesCache | null = null;
 const RATES_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+const RATES_REFRESH_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 hours
 
 // Idempotency store for initiated transaction references (in-memory ledger)
 const initiatedPayments = new Map<
@@ -88,6 +134,8 @@ const initiatedPayments = new Map<
     rateDate: string;
     method: string;
     provider: string;
+    checkoutRequestId?: string;
+    providerTxId?: string;
     status: 'pending' | 'confirmed' | 'failed';
     createdAt: string;
   }
@@ -1526,49 +1574,180 @@ async function sendTelegramMessage(text: string): Promise<{ sent: boolean; reaso
   }
 }
 
-async function fetchLiveExchangeRates(): Promise<RatesCache> {
-  const now = Date.now();
-  if (ratesCache && now - ratesCache.fetchedAt < RATES_CACHE_TTL_MS) {
-    return ratesCache;
-  }
-
-  const configuredUrl = process.env.EXCHANGE_RATE_API_URL?.trim();
-  const endpoint =
-    configuredUrl && configuredUrl.startsWith('https://')
-      ? configuredUrl
-      : 'https://open.er-api.com/v6/latest/USD';
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8000);
-
+function readDiskRatesCache(): RatesCache | null {
   try {
-    const response = await fetch(endpoint, {
+    if (!fs.existsSync(RATES_CACHE_FILE)) return null;
+    const raw = fs.readFileSync(RATES_CACHE_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<RatesCache>;
+    if (!parsed.rates || typeof parsed.rates !== 'object' || typeof parsed.rates.USD !== 'number') {
+      return null;
+    }
+    return {
+      fetchedAt: typeof parsed.fetchedAt === 'number' ? parsed.fetchedAt : Date.now(),
+      timeLastUpdateUtc: parsed.timeLastUpdateUtc || new Date().toISOString(),
+      provider: parsed.provider || 'cached-rates',
+      source: 'cached',
+      rates: parsed.rates,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeDiskRatesCache(cache: RatesCache): void {
+  try {
+    const dir = path.dirname(RATES_CACHE_FILE);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(RATES_CACHE_FILE, JSON.stringify(cache, null, 2), 'utf8');
+  } catch {
+    // Non-fatal on read-only filesystems
+  }
+}
+
+function readFallbackRates(): RatesCache {
+  try {
+    if (fs.existsSync(RATES_FALLBACK_FILE)) {
+      const raw = fs.readFileSync(RATES_FALLBACK_FILE, 'utf8');
+      const parsed = JSON.parse(raw) as { updatedAt?: string; rates?: Record<string, number> };
+      if (parsed.rates && typeof parsed.rates === 'object') {
+        return {
+          fetchedAt: Date.now(),
+          timeLastUpdateUtc: parsed.updatedAt || new Date().toISOString(),
+          provider: 'admin-fallback',
+          source: 'fallback',
+          rates: { ...BASELINE_FALLBACK_RATES, ...parsed.rates, USD: 1 },
+        };
+      }
+    }
+  } catch {
+    // Fall through to baseline fallback rates
+  }
+  return {
+    fetchedAt: Date.now(),
+    timeLastUpdateUtc: new Date().toISOString(),
+    provider: 'configured-fallback',
+    source: 'fallback',
+    rates: { ...BASELINE_FALLBACK_RATES },
+  };
+}
+
+async function fetchFxJsonWithTimeout(url: string, timeoutMs = 6000): Promise<unknown> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, {
       signal: controller.signal,
       headers: { Accept: 'application/json' },
     });
-    if (!response.ok) {
-      throw new Error(`Exchange rate provider returned HTTP ${response.status}`);
-    }
-    const data = (await response.json()) as {
-      result?: string;
-      time_last_update_utc?: string;
-      rates?: Record<string, number>;
-    };
-    if (!data.rates || typeof data.rates !== 'object' || typeof data.rates.USD !== 'number') {
-      throw new Error('Malformed exchange rate payload');
-    }
-
-    ratesCache = {
-      fetchedAt: now,
-      timeLastUpdateUtc: data.time_last_update_utc || new Date().toUTCString(),
-      provider: 'open.er-api.com',
-      rates: data.rates,
-    };
-    return ratesCache;
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return await response.json();
   } finally {
     clearTimeout(timeout);
   }
 }
+
+async function fetchLiveExchangeRates(forceRefresh = false): Promise<RatesCache> {
+  const now = Date.now();
+  if (!forceRefresh && ratesCache && ratesCache.source === 'live' && now - ratesCache.fetchedAt < RATES_CACHE_TTL_MS) {
+    return ratesCache;
+  }
+
+  const configuredUrl = process.env.EXCHANGE_RATE_API_URL?.trim();
+  const providers: Array<{ name: string; url: string; parse: (raw: unknown) => { rates: Record<string, number>; updatedAt: string } | null }> = [];
+
+  if (configuredUrl && configuredUrl.startsWith('https://')) {
+    providers.push({
+      name: 'configured-api',
+      url: configuredUrl,
+      parse: (raw) => {
+        const d = raw as { rates?: Record<string, number>; conversion_rates?: Record<string, number>; time_last_update_utc?: string; date?: string };
+        const rates = d.rates || d.conversion_rates;
+        if (!rates || typeof rates !== 'object') return null;
+        return { rates: { ...rates, USD: 1 }, updatedAt: d.time_last_update_utc || d.date || new Date().toISOString() };
+      },
+    });
+  }
+
+  providers.push(
+    {
+      name: 'open.er-api.com',
+      url: 'https://open.er-api.com/v6/latest/USD',
+      parse: (raw) => {
+        const d = raw as { rates?: Record<string, number>; time_last_update_utc?: string };
+        if (!d.rates || typeof d.rates.KES !== 'number') return null;
+        return { rates: { ...d.rates, USD: 1 }, updatedAt: d.time_last_update_utc || new Date().toISOString() };
+      },
+    },
+    {
+      name: 'api.exchangerate-api.com',
+      url: 'https://api.exchangerate-api.com/v4/latest/USD',
+      parse: (raw) => {
+        const d = raw as { rates?: Record<string, number>; time_last_updated?: number; date?: string };
+        if (!d.rates || typeof d.rates.KES !== 'number') return null;
+        const updatedAt = d.time_last_updated ? new Date(d.time_last_updated * 1000).toISOString() : d.date || new Date().toISOString();
+        return { rates: { ...d.rates, USD: 1 }, updatedAt };
+      },
+    },
+    {
+      name: 'currency-api.pages.dev',
+      url: 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json',
+      parse: (raw) => {
+        const d = raw as { date?: string; usd?: Record<string, number> };
+        if (!d.usd || typeof d.usd.kes !== 'number') return null;
+        const upperRates: Record<string, number> = { USD: 1 };
+        for (const [k, v] of Object.entries(d.usd)) {
+          if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+            upperRates[k.toUpperCase()] = v;
+          }
+        }
+        return { rates: upperRates, updatedAt: d.date || new Date().toISOString() };
+      },
+    }
+  );
+
+  for (const p of providers) {
+    try {
+      const json = await fetchFxJsonWithTimeout(p.url, 6000);
+      const parsed = p.parse(json);
+      if (parsed && parsed.rates) {
+        const fresh: RatesCache = {
+          fetchedAt: now,
+          timeLastUpdateUtc: parsed.updatedAt,
+          provider: p.name,
+          source: 'live',
+          rates: { ...BASELINE_FALLBACK_RATES, ...parsed.rates, USD: 1 },
+        };
+        ratesCache = fresh;
+        writeDiskRatesCache(fresh);
+        return fresh;
+      }
+    } catch {
+      // Try next provider seamlessly
+    }
+  }
+
+  // Fallback Tier 3: In-memory stale cache or persisted disk cache
+  if (ratesCache && ratesCache.rates && Object.keys(ratesCache.rates).length > 0) {
+    return { ...ratesCache, source: 'cached' };
+  }
+  const diskCache = readDiskRatesCache();
+  if (diskCache) {
+    ratesCache = diskCache;
+    return diskCache;
+  }
+
+  // Fallback Tier 4: Admin-maintained fallback file or baseline table
+  const fallback = readFallbackRates();
+  ratesCache = fallback;
+  return fallback;
+}
+
+// Pre-warm exchange rates on startup and refresh periodically (never crashes server)
+void fetchLiveExchangeRates().catch(() => undefined);
+const fxRefreshTimer = setInterval(() => {
+  void fetchLiveExchangeRates(true).catch(() => undefined);
+}, RATES_REFRESH_INTERVAL_MS);
+fxRefreshTimer.unref();
 
 function loadSeedCacheFromDisk(): ExternalFeedCache | null {
   try {
@@ -1861,47 +2040,47 @@ async function startServer() {
   });
 
   app.get('/api/exchange-rates', async (req: Request, res: Response) => {
+    const feeParam = Number(req.query.usd ?? DEFAULT_FEE_USD);
+    const usdAmount = Number.isFinite(feeParam) && feeParam >= 0 && feeParam <= 100 ? feeParam : DEFAULT_FEE_USD;
+    const force = req.query.refresh === 'true';
+
+    let cache: RatesCache;
     try {
-      const feeParam = Number(req.query.usd ?? DEFAULT_FEE_USD);
-      const usdAmount = Number.isFinite(feeParam) && feeParam >= 0 && feeParam <= 100 ? feeParam : DEFAULT_FEE_USD;
-      const cache = await fetchLiveExchangeRates();
-
-      const supportedCurrencies = Array.from(new Set(Object.values(COUNTRY_CURRENCY_MAP)));
-      const filteredRates: Record<string, number> = {};
-      for (const code of supportedCurrencies) {
-        if (typeof cache.rates[code] === 'number' && Number.isFinite(cache.rates[code])) {
-          filteredRates[code] = cache.rates[code];
-        }
-      }
-
-      const country = safeString(req.query.country, 80);
-      const selectedCurrency = COUNTRY_CURRENCY_MAP[country] || 'USD';
-      const rate = filteredRates[selectedCurrency] ?? 1;
-      const localAmount = Number((usdAmount * rate).toFixed(selectedCurrency === 'UGX' || selectedCurrency === 'TZS' || selectedCurrency === 'RWF' ? 0 : 2));
-      const isExemptCountry = FEE_EXEMPT_COUNTRIES.has(country.toLowerCase());
-
-      res.json({
-        base: 'USD',
-        usdAmount,
-        provider: cache.provider,
-        updatedAt: cache.timeLastUpdateUtc,
-        rates: filteredRates,
-        selected: country
-          ? {
-              country,
-              currency: selectedCurrency,
-              rate,
-              localAmount,
-              feeExempt: isExemptCountry,
-            }
-          : null,
-      });
-    } catch (error) {
-      res.status(502).json({
-        error: 'Unable to reach live exchange rate service. Please try again in a moment.',
-        details: error instanceof Error ? error.message : 'Unknown error',
-      });
+      cache = await fetchLiveExchangeRates(force);
+    } catch {
+      cache = readDiskRatesCache() || readFallbackRates();
     }
+
+    const supportedCurrencies = Array.from(new Set([...Object.values(COUNTRY_CURRENCY_MAP), ...Object.keys(BASELINE_FALLBACK_RATES)]));
+    const filteredRates: Record<string, number> = {};
+    for (const code of supportedCurrencies) {
+      const val = cache.rates[code] ?? BASELINE_FALLBACK_RATES[code];
+      if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+        filteredRates[code] = val;
+      }
+    }
+
+    const country = safeString(req.query.country, 80);
+    const selectedCurrency = COUNTRY_CURRENCY_MAP[country] || 'USD';
+    const rate = filteredRates[selectedCurrency] ?? 1;
+    const localAmount = Number((usdAmount * rate).toFixed(currencyDecimals(selectedCurrency)));
+
+    res.json({
+      base: 'USD',
+      usdAmount,
+      provider: cache.provider,
+      source: cache.source,
+      updatedAt: cache.timeLastUpdateUtc,
+      rates: filteredRates,
+      selected: country
+        ? {
+            country,
+            currency: selectedCurrency,
+            rate,
+            localAmount,
+          }
+        : null,
+    });
   });
 
   app.get('/api/payments/config', (_req: Request, res: Response) => {
@@ -1916,6 +2095,7 @@ async function startServer() {
       flutterwaveConfigured,
       mpesaConfigured,
       webhookConfigured: Boolean(process.env.FLUTTERWAVE_WEBHOOK_HASH?.trim()),
+      mpesaCallbackConfigured: Boolean(process.env.MPESA_CALLBACK_URL?.trim() || process.env.APP_URL?.trim()),
       mpesaEnvironment: process.env.MPESA_ENV === 'production' ? 'production' : 'sandbox',
       defaultFeeUsd: DEFAULT_FEE_USD,
     });
@@ -1933,14 +2113,7 @@ async function startServer() {
       const role = safeString(req.body?.role, 30);
 
       if (role === 'employer') {
-        res.status(400).json({ error: 'Employer accounts are free and exempt from job seeker registration fees.' });
-        return;
-      }
-
-      if (FEE_EXEMPT_COUNTRIES.has(country.toLowerCase())) {
-        res.status(400).json({
-          error: `Job seeker recruitment fees are disabled for ${country} under applicable compliance settings.`,
-        });
+        res.status(400).json({ error: 'Employer accounts are free and exempt from job seeker agency fees.' });
         return;
       }
 
@@ -1949,22 +2122,24 @@ async function startServer() {
         Number.isFinite(feeUsdInput) && feeUsdInput >= 1 && feeUsdInput <= 100 ? feeUsdInput : DEFAULT_FEE_USD;
 
       if (!userId || !userEmail || !country || !method) {
-        res.status(400).json({ error: 'Missing required payment details (userId, userEmail, country, method).' });
+        res.status(400).json({ error: 'Missing required payment details (country, payment method, and account).' });
         return;
       }
 
       if (idempotencyKey && initiatedPayments.has(idempotencyKey)) {
+        const prev = initiatedPayments.get(idempotencyKey)!;
         res.json({
           duplicatePrevented: true,
-          transaction: initiatedPayments.get(idempotencyKey),
+          status: prev.status === 'confirmed' ? 'confirmed' : 'pending',
+          transaction: prev,
         });
         return;
       }
 
       const rates = await fetchLiveExchangeRates();
       const currency = COUNTRY_CURRENCY_MAP[country] || 'USD';
-      const exchangeRate = rates.rates[currency] ?? 1;
-      const decimals = currency === 'UGX' || currency === 'TZS' || currency === 'RWF' ? 0 : 2;
+      const exchangeRate = rates.rates[currency] ?? BASELINE_FALLBACK_RATES[currency] ?? 1;
+      const decimals = currencyDecimals(currency);
       const localAmount = Number((usdAmount * exchangeRate).toFixed(decimals));
 
       const reference = `TLK-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
@@ -2074,24 +2249,29 @@ async function startServer() {
             PartyA: normalizedPhone,
             PartyB: shortcode,
             PhoneNumber: normalizedPhone,
-            CallBackURL: process.env.MPESA_CALLBACK_URL?.trim() || `${process.env.APP_URL || ''}/api/payments/webhook`,
+            CallBackURL: process.env.MPESA_CALLBACK_URL?.trim() || `${process.env.APP_URL || ''}/api/payments/mpesa/callback`,
             AccountReference: reference,
-            TransactionDesc: 'Terralink USD 10 Registration Fee',
+            TransactionDesc: 'Terralink USD 10 Agency Fee',
           }),
         });
         const stkData = (await stkRes.json()) as { ResponseCode?: string; CustomerMessage?: string; CheckoutRequestID?: string; errorMessage?: string };
         if (stkRes.ok && stkData.ResponseCode === '0') {
-          initiatedPayments.set(idempotencyKey || reference, record);
+          const stkRecord = { ...record, checkoutRequestId: stkData.CheckoutRequestID };
+          initiatedPayments.set(idempotencyKey || reference, stkRecord);
+          initiatedPayments.set(reference, stkRecord);
+          if (stkData.CheckoutRequestID) {
+            initiatedPayments.set(stkData.CheckoutRequestID, stkRecord);
+          }
           res.json({
             status: 'stk_push_sent',
-            message: stkData.CustomerMessage || 'Check your phone to enter your M-Pesa PIN.',
+            message: stkData.CustomerMessage || 'Check your phone and enter your M-Pesa PIN.',
             checkoutRequestId: stkData.CheckoutRequestID,
-            transaction: record,
+            transaction: stkRecord,
           });
           return;
         }
         res.status(502).json({
-          error: stkData.errorMessage || 'M-Pesa STK Push request could not be completed.',
+          error: stkData.errorMessage || 'M-Pesa STK Push request could not be completed. Please try again.',
           transaction: record,
         });
         return;
@@ -2123,13 +2303,100 @@ async function startServer() {
       return;
     }
 
+    const ledgerEntry = initiatedPayments.get(reference) || (providerTxId ? initiatedPayments.get(providerTxId) : undefined);
+
+    // Handle M-Pesa verification via Daraja callback status or STK Query API
+    if (ledgerEntry?.provider === 'mpesa') {
+      if (ledgerEntry.status === 'confirmed') {
+        res.json({
+          verified: true,
+          status: 'confirmed',
+          providerTxId: ledgerEntry.providerTxId || ledgerEntry.checkoutRequestId || '',
+          amount: ledgerEntry.localAmount,
+          currency: ledgerEntry.currency,
+          receiptSignature: signReceipt(`${reference}|${ledgerEntry.localAmount}|${ledgerEntry.currency}|${ledgerEntry.providerTxId || ''}`),
+        });
+        return;
+      }
+      if (ledgerEntry.status === 'failed') {
+        res.json({
+          verified: false,
+          status: 'failed',
+          message: 'M-Pesa payment was cancelled or failed. You can retry.',
+        });
+        return;
+      }
+      if (
+        ledgerEntry.checkoutRequestId &&
+        process.env.MPESA_CONSUMER_KEY?.trim() &&
+        process.env.MPESA_CONSUMER_SECRET?.trim() &&
+        process.env.MPESA_SHORTCODE?.trim() &&
+        process.env.MPESA_PASSKEY?.trim()
+      ) {
+        try {
+          const mpesaBase =
+            process.env.MPESA_ENV === 'production'
+              ? 'https://api.safaricom.co.ke'
+              : 'https://sandbox.safaricom.co.ke';
+          const basicAuth = Buffer.from(
+            `${process.env.MPESA_CONSUMER_KEY.trim()}:${process.env.MPESA_CONSUMER_SECRET.trim()}`
+          ).toString('base64');
+          const tokenRes = await fetch(`${mpesaBase}/oauth/v1/generate?grant_type=client_credentials`, {
+            headers: { Authorization: `Basic ${basicAuth}` },
+          });
+          const tokenData = (await tokenRes.json()) as { access_token?: string };
+          if (tokenRes.ok && tokenData.access_token) {
+            const timestamp = new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14);
+            const shortcode = process.env.MPESA_SHORTCODE.trim();
+            const passkey = process.env.MPESA_PASSKEY.trim();
+            const password = Buffer.from(`${shortcode}${passkey}${timestamp}`).toString('base64');
+            const queryRes = await fetch(`${mpesaBase}/mpesa/stkpushquery/v1/query`, {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${tokenData.access_token}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                BusinessShortCode: shortcode,
+                Password: password,
+                Timestamp: timestamp,
+                CheckoutRequestID: ledgerEntry.checkoutRequestId,
+              }),
+            });
+            const queryData = (await queryRes.json()) as { ResultCode?: string | number; ResultDesc?: string };
+            if (queryRes.ok && String(queryData.ResultCode) === '0') {
+              ledgerEntry.status = 'confirmed';
+              initiatedPayments.set(reference, ledgerEntry);
+              res.json({
+                verified: true,
+                status: 'confirmed',
+                providerTxId: ledgerEntry.checkoutRequestId,
+                amount: ledgerEntry.localAmount,
+                currency: ledgerEntry.currency,
+                receiptSignature: signReceipt(`${reference}|${ledgerEntry.localAmount}|${ledgerEntry.currency}|${ledgerEntry.checkoutRequestId}`),
+              });
+              return;
+            }
+          }
+        } catch {
+          // Fall through to pending message
+        }
+      }
+      res.json({
+        verified: false,
+        status: 'pending',
+        message: 'Awaiting M-Pesa confirmation from Safaricom. Please complete the prompt on your phone and try checking again.',
+      });
+      return;
+    }
+
     const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
     if (!secretKey) {
       res.json({
         verified: false,
         status: 'pending',
         message:
-          'Live payment verification is awaiting server payment credentials (FLUTTERWAVE_SECRET_KEY). Accounts are never activated from unverified browser responses.',
+          'Payment verification is awaiting live gateway credentials on the server. Accounts are never activated without verified confirmation.',
       });
       return;
     }
@@ -2190,6 +2457,57 @@ async function startServer() {
         details: error instanceof Error ? error.message : 'Unknown error',
       });
     }
+  });
+
+  // Safaricom Daraja M-Pesa STK Push server-side callback
+  app.post('/api/payments/mpesa/callback', (req: Request, res: Response) => {
+    const stk = req.body?.Body?.stkCallback as
+      | {
+          CheckoutRequestID?: string;
+          ResultCode?: number;
+          ResultDesc?: string;
+          CallbackMetadata?: { Item?: Array<{ Name?: string; Value?: string | number }> };
+        }
+      | undefined;
+
+    if (!stk || !stk.CheckoutRequestID) {
+      res.status(400).json({ ResultCode: 1, ResultDesc: 'Invalid callback payload.' });
+      return;
+    }
+
+    const checkoutId = safeString(stk.CheckoutRequestID, 120);
+    const existing = initiatedPayments.get(checkoutId);
+    if (existing) {
+      if (Number(stk.ResultCode) === 0) {
+        const items = stk.CallbackMetadata?.Item || [];
+        const amountItem = items.find((i) => i.Name === 'Amount');
+        const receiptItem = items.find((i) => i.Name === 'MpesaReceiptNumber');
+        const paidAmount = Number(amountItem?.Value ?? 0);
+        const expectedAmount = Math.max(1, Math.round(existing.localAmount));
+        if (paidAmount >= expectedAmount) {
+          existing.status = 'confirmed';
+          existing.providerTxId = safeString(receiptItem?.Value, 80);
+          initiatedPayments.set(checkoutId, existing);
+          initiatedPayments.set(existing.reference, existing);
+          void sendTelegramMessage(
+            [
+              'PAYMENT CONFIRMED (M-PESA CALLBACK)',
+              'Terralink Careers',
+              '',
+              `Reference: ${existing.reference}`,
+              `M-Pesa Receipt: ${existing.providerTxId || 'N/A'}`,
+              `Amount: KES ${paidAmount} (USD ${existing.usdAmount})`,
+            ].join('\n')
+          );
+        }
+      } else {
+        existing.status = 'failed';
+        initiatedPayments.set(checkoutId, existing);
+        initiatedPayments.set(existing.reference, existing);
+      }
+    }
+
+    res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
   });
 
   app.post('/api/payments/webhook', (req: Request, res: Response) => {

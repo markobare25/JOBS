@@ -5,10 +5,8 @@ import {
   Briefcase,
   Building2,
   Compass,
-  ExternalLink,
   Globe2,
   HeartPulse,
-  Laptop,
   Mail,
   MessageCircle,
   Phone,
@@ -31,7 +29,7 @@ import {
   ScholarshipRecord,
 } from '../types';
 import type { JobDatabaseSections, StaticJobDatasetStats } from '../lib/jobDatabase';
-import { isSafeHttpUrl } from '../lib/validation';
+import { assignUniqueFeaturedImages, AssignedFeaturedJob } from '../lib/featuredImages';
 import { SafeImage } from './ImageCard';
 import { JobCard } from './JobCard';
 
@@ -60,18 +58,18 @@ interface WelcomeViewProps {
 
 const POPULAR_CATEGORIES = [
   { name: 'Healthcare and Medical', icon: HeartPulse, tint: 'bg-[#F1DCE8]' },
-  { name: 'Hospitality and Tourism', icon: UtensilsCrossed, tint: 'bg-[#ECE3DF]' },
-  { name: 'Transport and Logistics', icon: Truck, tint: 'bg-[#DDE0F2]' },
-  { name: 'Information Technology', icon: Laptop, tint: 'bg-[#E9EED8]' },
-  { name: 'Construction', icon: Wrench, tint: 'bg-[#F1DCE8]' },
   { name: 'Cleaning and General Labour', icon: ShieldCheck, tint: 'bg-[#DDE0F2]' },
+  { name: 'Driving', icon: Truck, tint: 'bg-[#E9EED8]' },
+  { name: 'Hotels and Restaurants', icon: UtensilsCrossed, tint: 'bg-[#ECE3DF]' },
+  { name: 'Warehouse and Factory', icon: Briefcase, tint: 'bg-[#F1DCE8]' },
+  { name: 'Skilled Trades', icon: Wrench, tint: 'bg-[#DDE0F2]' },
 ];
 
 const HOW_IT_WORKS = [
   { step: '01', title: 'Create Account', text: 'Register with your country code and email.' },
   { step: '02', title: 'Complete Profile', text: 'Add qualifications, experience, languages, and CV.' },
-  { step: '03', title: 'Activate Access', text: 'One-time USD 10 local-currency fee where permitted by law.' },
-  { step: '04', title: 'Apply & Track', text: 'Apply directly or on official employer sites and track status.' },
+  { step: '03', title: 'Activate Access', text: 'One-time USD 10 agency fee in your local currency.' },
+  { step: '04', title: 'Apply & Track', text: 'Submit all job and scholarship applications directly on Terralink Careers.' },
 ];
 
 export function WelcomeView({
@@ -110,6 +108,7 @@ export function WelcomeView({
   ];
 
   const allScholarships = [...scholarships.filter((s) => s.active), ...OFFICIAL_SCHOLARSHIP_PORTALS].slice(0, 6);
+  const featuredPopularJobs = assignUniqueFeaturedImages(sections.popular, 8);
 
   return (
     <div id="home" className="min-h-screen bg-[#F7F5F5]">
@@ -316,28 +315,53 @@ export function WelcomeView({
           </p>
         </section>
 
-        {/* 1. VISA SPONSORSHIP JOBS */}
-        <HomeJobSection
-          id="visa-sponsorship-jobs"
-          title="Visa Sponsorship Jobs"
-          subtitle="Opportunities explicitly stating employer visa sponsorship or relocation support."
-          jobs={sections.visaSponsorship}
-          loading={jobsLoading}
-          seeAllLabel="View All Visa Jobs >"
-          onSeeAll={() => onBrowseJobs({ tab: 'visa', visaOnly: true })}
-          onSelectJob={onSelectJob}
-          accentTint="bg-[#E9EED8]/50 border border-[#D8E2BF] rounded-[28px] p-5 sm:p-6"
-        />
-
-        {/* 2. LATEST JOBS */}
-        <HomeJobSection
-          title="Latest Jobs"
-          subtitle="Most recently published international and local vacancies."
-          jobs={sections.latest}
-          loading={jobsLoading}
-          onSeeAll={() => onBrowseJobs({ tab: 'jobs' })}
-          onSelectJob={onSelectJob}
-        />
+        {/* POPULAR JOB OPPORTUNITIES — ONLY section using unique AI-generated featured images */}
+        <section id="popular-jobs" className="space-y-5">
+          <div className="flex items-end justify-between gap-4">
+            <div>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#242124]">
+                Popular Job Opportunities
+              </h2>
+              <p className="text-sm text-[#777078] mt-1">
+                High-demand healthcare, nursing, caregiving, casual labour, driving, warehouse, hospitality, and skilled trade roles.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onBrowseJobs({ tab: 'jobs' })}
+              className="text-sm font-semibold text-[#A94F68] hover:text-[#8D3E54] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              View All Jobs &gt;
+            </button>
+          </div>
+          {jobsLoading && featuredPopularJobs.length === 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="bg-white rounded-[22px] p-4 space-y-3 animate-pulse border border-[#EBE2E2]">
+                  <div className="aspect-[16/9] w-full rounded-[16px] bg-[#EBE2E2]" />
+                  <div className="h-4 bg-[#EBE2E2] rounded-full w-3/4" />
+                  <div className="h-3 bg-[#F7F5F5] rounded-full w-1/2" />
+                  <div className="h-9 bg-[#EBE2E2] rounded-full w-full" />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {featuredPopularJobs.map((item: AssignedFeaturedJob) => (
+                <JobCard
+                  key={`popular-${item.job.id}-${item.imageId}`}
+                  job={item.job}
+                  onOpen={onSelectJob}
+                  onApplyClick={onSelectJob}
+                  compact
+                  showImage
+                  featuredImageUrl={item.imageUrl}
+                  featuredImageAlt={item.imageAlt}
+                />
+              ))}
+            </div>
+          )}
+        </section>
 
         {/* Popular Categories shortcut strip */}
         <section className="space-y-5">
@@ -370,77 +394,71 @@ export function WelcomeView({
           </div>
         </section>
 
-        {/* 3. CASUAL JOBS */}
+        {/* LATEST INTERNATIONAL JOBS (text-only cards) */}
+        <HomeJobSection
+          id="latest-international-jobs"
+          title="Latest International Jobs"
+          subtitle="Recently published international vacancies in countries recruiting foreign workers."
+          jobs={sections.latestInternational}
+          loading={jobsLoading}
+          onSeeAll={() => onBrowseJobs({ tab: 'jobs' })}
+          onSelectJob={onSelectJob}
+        />
+
+        {/* VISA SPONSORSHIP JOBS */}
+        <HomeJobSection
+          id="visa-sponsorship-jobs"
+          title="Visa Sponsorship Jobs"
+          subtitle="Opportunities stating employer visa sponsorship or relocation support."
+          jobs={sections.visaSponsorship}
+          loading={jobsLoading}
+          seeAllLabel="View All Visa Jobs >"
+          onSeeAll={() => onBrowseJobs({ tab: 'visa', visaOnly: true })}
+          onSelectJob={onSelectJob}
+          accentTint="bg-[#E9EED8]/50 border border-[#D8E2BF] rounded-[28px] p-5 sm:p-6"
+        />
+
+        {/* HEALTHCARE JOBS */}
+        <HomeJobSection
+          title="Healthcare Jobs"
+          subtitle="Registered nurses, nursing assistants, caregivers, doctors, and medical laboratory roles."
+          jobs={sections.healthcare}
+          loading={jobsLoading}
+          onSeeAll={() => onBrowseJobs({ category: 'Nursing and Caregiving', tab: 'jobs' })}
+          onSelectJob={onSelectJob}
+        />
+
+        {/* CASUAL JOBS */}
         <HomeJobSection
           title="Casual Jobs"
-          subtitle="Cleaning, housekeeping, catering, security, warehouse, delivery, and general labour roles."
+          subtitle="Cleaners, housekeepers, general workers, farm workers, kitchen assistants, and hospitality staff."
           jobs={sections.casual}
           loading={jobsLoading}
           onSeeAll={() => onBrowseJobs({ category: 'Cleaning and General Labour', tab: 'jobs' })}
           onSelectJob={onSelectJob}
         />
 
-        {/* 4. HEALTHCARE JOBS */}
+        {/* DRIVING JOBS */}
         <HomeJobSection
-          title="Healthcare Jobs"
-          subtitle="Medical, nursing, caregiving, clinical, and medical laboratory roles."
-          jobs={sections.healthcare}
+          title="Driving Jobs"
+          subtitle="Truck drivers, HGV drivers, delivery drivers, bus drivers, taxi drivers, and forklift operators."
+          jobs={sections.drivingLogistics}
           loading={jobsLoading}
-          onSeeAll={() => onBrowseJobs({ category: 'Medical Laboratory', tab: 'jobs' })}
+          onSeeAll={() => onBrowseJobs({ category: 'Driving', tab: 'jobs' })}
           onSelectJob={onSelectJob}
         />
 
-        {/* 5. CONSTRUCTION JOBS */}
+        {/* WAREHOUSE JOBS */}
         <HomeJobSection
-          title="Construction Jobs"
-          subtitle="Civil, site management, electricians, plumbers, welders, mechanics, and skilled trades."
-          jobs={sections.construction}
-          loading={jobsLoading}
-          onSeeAll={() => onBrowseJobs({ category: 'Construction', tab: 'jobs' })}
-          onSelectJob={onSelectJob}
-        />
-
-        {/* 6. HOSPITALITY JOBS */}
-        <HomeJobSection
-          title="Hospitality Jobs"
-          subtitle="Hotels, restaurants, chefs, waiters, front desk, and guest experience roles."
-          jobs={sections.hospitality}
-          loading={jobsLoading}
-          onSeeAll={() => onBrowseJobs({ category: 'Hotels and Restaurants', tab: 'jobs' })}
-          onSelectJob={onSelectJob}
-        />
-
-        {/* 7. WAREHOUSE AND FACTORY JOBS */}
-        <HomeJobSection
-          title="Warehouse and Factory Jobs"
-          subtitle="Warehouse assistants, pickers, packers, production operators, and manufacturing."
+          title="Warehouse Jobs"
+          subtitle="Warehouse workers, assistants, pickers, packers, factory workers, and production roles."
           jobs={sections.warehouseFactory}
           loading={jobsLoading}
           onSeeAll={() => onBrowseJobs({ category: 'Warehouse and Factory', tab: 'jobs' })}
           onSelectJob={onSelectJob}
         />
 
-        {/* 8. DRIVING AND LOGISTICS JOBS */}
-        <HomeJobSection
-          title="Driving and Logistics Jobs"
-          subtitle="Drivers, delivery riders, couriers, freight, fleet, and supply chain roles."
-          jobs={sections.drivingLogistics}
-          loading={jobsLoading}
-          onSeeAll={() => onBrowseJobs({ category: 'Transport and Logistics', tab: 'jobs' })}
-          onSelectJob={onSelectJob}
-        />
-
-        {/* 9. IT AND TECHNOLOGY JOBS */}
-        <HomeJobSection
-          title="IT and Technology Jobs"
-          subtitle="Software development, AI, cybersecurity, data, and technical support roles."
-          jobs={sections.technology}
-          loading={jobsLoading}
-          onSeeAll={() => onBrowseJobs({ category: 'Software Development', tab: 'jobs' })}
-          onSelectJob={onSelectJob}
-        />
-
-        {/* 10. REMOTE JOBS */}
+        {/* REMOTE JOBS */}
         <HomeJobSection
           title="Remote Jobs"
           subtitle="Work-from-anywhere roles open to international remote applicants."
@@ -450,23 +468,13 @@ export function WelcomeView({
           onSelectJob={onSelectJob}
         />
 
-        {/* 11. ENTRY-LEVEL JOBS */}
+        {/* PROFESSIONAL JOBS */}
         <HomeJobSection
-          title="Entry-Level Jobs"
-          subtitle="Junior, associate, and early-career opportunities."
-          jobs={sections.entryLevel}
+          title="Professional Jobs"
+          subtitle="Engineering, IT, software development, finance, education, and corporate roles."
+          jobs={sections.professional}
           loading={jobsLoading}
-          onSeeAll={() => onBrowseJobs({ experience: 'Entry Level (0–1 yr)', tab: 'jobs' })}
-          onSelectJob={onSelectJob}
-        />
-
-        {/* 12. INTERNSHIPS */}
-        <HomeJobSection
-          title="Internships"
-          subtitle="Internships, apprenticeships, working student, and graduate trainee programmes."
-          jobs={sections.internships}
-          loading={jobsLoading}
-          onSeeAll={() => onBrowseJobs({ tab: 'internships' })}
+          onSeeAll={() => onBrowseJobs({ category: 'Engineering', tab: 'jobs' })}
           onSelectJob={onSelectJob}
         />
 
@@ -806,9 +814,10 @@ function HomeJobSection({
       {loading && jobs.length === 0 ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="bg-white rounded-[24px] p-4 space-y-3 animate-pulse border border-[#EBE2E2]">
-              <div className="aspect-[16/10] w-full rounded-[18px] bg-[#EBE2E2]" />
-              <div className="h-4 bg-[#EBE2E2] rounded-full w-3/4" />
+            <div key={i} className="bg-white rounded-[22px] p-4 space-y-3 animate-pulse border border-[#EBE2E2]">
+              <div className="h-3 bg-[#F7F5F5] rounded-full w-1/3" />
+              <div className="h-4 bg-[#EBE2E2] rounded-full w-4/5" />
+              <div className="h-3 bg-[#F7F5F5] rounded-full w-2/3" />
               <div className="h-3 bg-[#F7F5F5] rounded-full w-1/2" />
               <div className="h-9 bg-[#EBE2E2] rounded-full w-full" />
             </div>

@@ -42,6 +42,8 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { db, extractSafeErrorMessage, handleFirestoreError, OperationType } from '../lib/firebase';
 import { notifyTelegramApplicant } from '../lib/api';
+import { assignUniqueFeaturedImages } from '../lib/featuredImages';
+import { getPopularJobPriority } from '../lib/jobDatabase';
 import { clampString, makeUniqueId } from '../lib/validation';
 import { OpportunityHub } from './OpportunityHub';
 import { JobCard } from './JobCard';
@@ -246,22 +248,14 @@ export function SeekerDashboard({
   }, [firebaseUser?.uid, isDemoMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const topOpportunities = useMemo(() => {
-    const employerPosted = allJobs.filter((j) => !j.isSample && !j.isExternal);
-    const sponsored = allJobs.filter(
-      (j) =>
-        j.visaSponsorship ||
-        j.sponsorshipStatus === 'confirmed' ||
-        j.sponsorshipStatus === 'subject_to_eligibility'
-    );
-    const pool = [...employerPosted, ...sponsored, ...allJobs];
-    if (!seekerProfile) return pool.slice(0, 4);
-    const matching = pool.filter(
-      (j) =>
-        j.category === seekerProfile.jobCategory ||
-        j.destinationCountry === seekerProfile.preferredDestination
-    );
-    const deduped = Array.from(new Map((matching.length > 0 ? matching : pool).map((j) => [j.id, j])).values());
-    return deduped.slice(0, 4);
+    const sorted = allJobs.slice().sort((a, b) => {
+      const score = (j: JobRecord) =>
+        getPopularJobPriority(j) +
+        (seekerProfile && j.category === seekerProfile.jobCategory ? 12 : 0) +
+        (seekerProfile && j.destinationCountry === seekerProfile.preferredDestination ? 8 : 0);
+      return score(b) - score(a);
+    });
+    return assignUniqueFeaturedImages(sorted, 4);
   }, [allJobs, seekerProfile]);
 
   const appliedJobIds = useMemo(() => {
@@ -867,13 +861,13 @@ export function SeekerDashboard({
                 </button>
               </div>
               <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                {topOpportunities.map((job) => (
+                {topOpportunities.map((item) => (
                   <JobCard
-                    key={job.id}
-                    job={job}
+                    key={`top-${item.job.id}-${item.imageId}`}
+                    job={item.job}
                     onOpen={setSelectedJob}
                     onApplyClick={handleApplyClick}
-                    isSaved={savedIds.has(job.id)}
+                    isSaved={savedIds.has(item.job.id)}
                     onToggleSave={(j) =>
                       void handleToggleSave({
                         opportunityId: j.id,
@@ -885,6 +879,9 @@ export function SeekerDashboard({
                       })
                     }
                     compact
+                    showImage
+                    featuredImageUrl={item.imageUrl}
+                    featuredImageAlt={item.imageAlt}
                   />
                 ))}
               </div>
