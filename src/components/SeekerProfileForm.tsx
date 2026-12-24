@@ -30,25 +30,20 @@ const ALLOWED_MIME_TYPES = [
 export function SeekerProfileForm({ onSubmitted, pendingJobTitle }: SeekerProfileFormProps) {
   const { firebaseUser, isDemoMode, userRecord, seekerProfile, setLocalSeekerProfile, updateDemoUserRecord, refreshUserState } = useAuth();
 
-  const [fullName, setFullName] = useState(seekerProfile?.fullName || userRecord?.fullName || '');
+  const [fullName, setFullName] = useState(seekerProfile?.fullName || '');
   const [dateOfBirth, setDateOfBirth] = useState(seekerProfile?.dateOfBirth || '');
   const [gender, setGender] = useState(seekerProfile?.gender || '');
-  const [nationality, setNationality] = useState(seekerProfile?.nationality || userRecord?.country || 'Kenya');
-  const [countryOfResidence, setCountryOfResidence] = useState(
-    seekerProfile?.countryOfResidence || userRecord?.country || 'Kenya'
-  );
-  const [phone, setPhone] = useState(
-    seekerProfile?.phone ||
-      `${userRecord?.phoneCode || userRecord?.callingCode || ''} ${userRecord?.phoneNumber || userRecord?.phone || ''}`.trim()
-  );
-  const [email, setEmail] = useState(seekerProfile?.email || userRecord?.email || firebaseUser?.email || '');
+  const [nationality, setNationality] = useState(seekerProfile?.nationality || '');
+  const [countryOfResidence, setCountryOfResidence] = useState(seekerProfile?.countryOfResidence || '');
+  const [phone, setPhone] = useState(seekerProfile?.phone || '');
+  const [email, setEmail] = useState(seekerProfile?.email || '');
   const [currentLocation, setCurrentLocation] = useState(seekerProfile?.currentLocation || '');
 
-  const [jobCategory, setJobCategory] = useState(seekerProfile?.jobCategory || JOB_CATEGORIES[0]);
+  const [jobCategory, setJobCategory] = useState(seekerProfile?.jobCategory || '');
   const [preferredJobTitle, setPreferredJobTitle] = useState(seekerProfile?.preferredJobTitle || '');
-  const [yearsExperience, setYearsExperience] = useState(seekerProfile?.yearsExperience || '1–3 years');
-  const [employmentStatus, setEmploymentStatus] = useState(seekerProfile?.employmentStatus || 'Employed');
-  const [educationLevel, setEducationLevel] = useState(seekerProfile?.educationLevel || "Bachelor's Degree");
+  const [yearsExperience, setYearsExperience] = useState(seekerProfile?.yearsExperience || '');
+  const [employmentStatus, setEmploymentStatus] = useState(seekerProfile?.employmentStatus || '');
+  const [educationLevel, setEducationLevel] = useState(seekerProfile?.educationLevel || '');
   const [fieldOfStudy, setFieldOfStudy] = useState(seekerProfile?.fieldOfStudy || '');
   const [qualifications, setQualifications] = useState(seekerProfile?.qualifications || '');
   const [skills, setSkills] = useState(seekerProfile?.skills || '');
@@ -56,11 +51,9 @@ export function SeekerProfileForm({ onSubmitted, pendingJobTitle }: SeekerProfil
   const [employmentPreferences, setEmploymentPreferences] = useState(seekerProfile?.employmentPreferences || '');
   const [preferredCountries, setPreferredCountries] = useState(seekerProfile?.preferredCountries || '');
   const [previousEmployment, setPreviousEmployment] = useState(seekerProfile?.previousEmployment || '');
-  const [preferredDestination, setPreferredDestination] = useState(
-    seekerProfile?.preferredDestination || DESTINATION_COUNTRIES[0]
-  );
+  const [preferredDestination, setPreferredDestination] = useState(seekerProfile?.preferredDestination || '');
   const [expectedSalary, setExpectedSalary] = useState(seekerProfile?.expectedSalary || '');
-  const [availability, setAvailability] = useState(seekerProfile?.availability || 'Within 30 days');
+  const [availability, setAvailability] = useState(seekerProfile?.availability || '');
 
   const [cvFileName, setCvFileName] = useState(seekerProfile?.cvFileName || '');
   const [cvUrl, setCvUrl] = useState(seekerProfile?.cvUrl || '');
@@ -181,7 +174,7 @@ export function SeekerProfileForm({ onSubmitted, pendingJobTitle }: SeekerProfil
           eventType: 'cv_uploaded',
           applicantId: firebaseUser.uid,
           fullName: clampString(fullName || userRecord?.fullName || 'Candidate', 120),
-          country: clampString(countryOfResidence || userRecord?.country || 'Kenya', 80),
+          country: clampString(countryOfResidence || '', 80),
           phone: clampString(phone, 30),
           email: clampString(email || userRecord?.email || '', 160),
           preferredJob: clampString(preferredJobTitle, 120),
@@ -218,7 +211,13 @@ export function SeekerProfileForm({ onSubmitted, pendingJobTitle }: SeekerProfil
       !phone.trim() ||
       !email.trim() ||
       !currentLocation.trim() ||
+      !jobCategory.trim() ||
       !preferredJobTitle.trim() ||
+      !yearsExperience.trim() ||
+      !employmentStatus.trim() ||
+      !educationLevel.trim() ||
+      !preferredDestination.trim() ||
+      !availability.trim() ||
       !skills.trim()
     ) {
       setError('Please complete all required personal and employment fields before submitting.');
@@ -387,7 +386,8 @@ export function SeekerProfileForm({ onSubmitted, pendingJobTitle }: SeekerProfil
             <input type="text" required maxLength={80} value={nationality} onChange={(e) => setNationality(e.target.value)} className={inputCls} />
           </Field>
           <Field label="Country of residence *">
-            <select value={countryOfResidence} onChange={(e) => setCountryOfResidence(e.target.value)} className={inputCls}>
+            <select required value={countryOfResidence} onChange={(e) => setCountryOfResidence(e.target.value)} className={inputCls}>
+              <option value="">Select country</option>
               {AFRICAN_COUNTRIES.map((c) => (
                 <option key={c.name} value={c.name}>{c.name}</option>
               ))}
@@ -395,13 +395,13 @@ export function SeekerProfileForm({ onSubmitted, pendingJobTitle }: SeekerProfil
             </select>
           </Field>
           <Field label="Phone number *">
-            <input type="tel" required maxLength={30} value={phone} onChange={(e) => setPhone(e.target.value)} className={`${inputCls} tabular-nums`} />
+            <input type="tel" autoComplete="off" required maxLength={30} value={phone} onChange={(e) => setPhone(e.target.value)} className={`${inputCls} tabular-nums`} />
           </Field>
           <Field label="Email address *">
-            <input type="email" required maxLength={160} value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} />
+            <input type="email" autoComplete="off" required maxLength={160} value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} />
           </Field>
           <Field label="Current city / location *">
-            <input type="text" required maxLength={120} value={currentLocation} onChange={(e) => setCurrentLocation(e.target.value)} placeholder="e.g., Nairobi" className={inputCls} />
+            <input type="text" autoComplete="off" required maxLength={120} value={currentLocation} onChange={(e) => setCurrentLocation(e.target.value)} className={inputCls} />
           </Field>
         </div>
       </section>
@@ -411,17 +411,19 @@ export function SeekerProfileForm({ onSubmitted, pendingJobTitle }: SeekerProfil
         <h3 className="font-display text-lg font-semibold text-[#242124]">Employment Information</h3>
         <div className="grid sm:grid-cols-2 gap-4">
           <Field label="Job category *">
-            <select value={jobCategory} onChange={(e) => setJobCategory(e.target.value)} className={inputCls}>
+            <select required value={jobCategory} onChange={(e) => setJobCategory(e.target.value)} className={inputCls}>
+              <option value="">Select job category</option>
               {JOB_CATEGORIES.map((c) => (
                 <option key={c} value={c}>{c}</option>
               ))}
             </select>
           </Field>
           <Field label="Preferred job title *">
-            <input type="text" required maxLength={120} value={preferredJobTitle} onChange={(e) => setPreferredJobTitle(e.target.value)} placeholder="e.g., Registered Nurse" className={inputCls} />
+            <input type="text" required maxLength={120} value={preferredJobTitle} onChange={(e) => setPreferredJobTitle(e.target.value)} className={inputCls} />
           </Field>
           <Field label="Years of experience *">
-            <select value={yearsExperience} onChange={(e) => setYearsExperience(e.target.value)} className={inputCls}>
+            <select required value={yearsExperience} onChange={(e) => setYearsExperience(e.target.value)} className={inputCls}>
+              <option value="">Select experience</option>
               <option value="0–1 year">0–1 year</option>
               <option value="1–3 years">1–3 years</option>
               <option value="3–5 years">3–5 years</option>
@@ -430,7 +432,8 @@ export function SeekerProfileForm({ onSubmitted, pendingJobTitle }: SeekerProfil
             </select>
           </Field>
           <Field label="Current employment status *">
-            <select value={employmentStatus} onChange={(e) => setEmploymentStatus(e.target.value)} className={inputCls}>
+            <select required value={employmentStatus} onChange={(e) => setEmploymentStatus(e.target.value)} className={inputCls}>
+              <option value="">Select status</option>
               <option value="Employed">Employed</option>
               <option value="Self-employed">Self-employed</option>
               <option value="Seeking employment">Seeking employment</option>
@@ -438,7 +441,8 @@ export function SeekerProfileForm({ onSubmitted, pendingJobTitle }: SeekerProfil
             </select>
           </Field>
           <Field label="Highest education level *">
-            <select value={educationLevel} onChange={(e) => setEducationLevel(e.target.value)} className={inputCls}>
+            <select required value={educationLevel} onChange={(e) => setEducationLevel(e.target.value)} className={inputCls}>
+              <option value="">Select education level</option>
               <option value="High School / Secondary">High School / Secondary</option>
               <option value="Vocational / Technical Certificate">Vocational / Technical Certificate</option>
               <option value="Diploma">Diploma</option>
@@ -447,17 +451,19 @@ export function SeekerProfileForm({ onSubmitted, pendingJobTitle }: SeekerProfil
             </select>
           </Field>
           <Field label="Preferred destination country *">
-            <select value={preferredDestination} onChange={(e) => setPreferredDestination(e.target.value)} className={inputCls}>
+            <select required value={preferredDestination} onChange={(e) => setPreferredDestination(e.target.value)} className={inputCls}>
+              <option value="">Select destination</option>
               {DESTINATION_COUNTRIES.map((c) => (
                 <option key={c} value={c}>{c}</option>
               ))}
             </select>
           </Field>
           <Field label="Expected salary (optional)">
-            <input type="text" maxLength={60} value={expectedSalary} onChange={(e) => setExpectedSalary(e.target.value)} placeholder="e.g., £30,000 / year" className={inputCls} />
+            <input type="text" maxLength={60} value={expectedSalary} onChange={(e) => setExpectedSalary(e.target.value)} className={inputCls} />
           </Field>
           <Field label="Availability *">
-            <select value={availability} onChange={(e) => setAvailability(e.target.value)} className={inputCls}>
+            <select required value={availability} onChange={(e) => setAvailability(e.target.value)} className={inputCls}>
+              <option value="">Select availability</option>
               <option value="Immediately">Immediately</option>
               <option value="Within 30 days">Within 30 days</option>
               <option value="1–3 months">1–3 months</option>
@@ -465,7 +471,7 @@ export function SeekerProfileForm({ onSubmitted, pendingJobTitle }: SeekerProfil
             </select>
           </Field>
           <Field label="Field of study">
-            <input type="text" maxLength={120} value={fieldOfStudy} onChange={(e) => setFieldOfStudy(e.target.value)} placeholder="e.g., Nursing, Mechanical Engineering, Hospitality" className={inputCls} />
+            <input type="text" maxLength={120} value={fieldOfStudy} onChange={(e) => setFieldOfStudy(e.target.value)} className={inputCls} />
           </Field>
           <Field label="Languages spoken">
             <input type="text" maxLength={240} value={languages} onChange={(e) => setLanguages(e.target.value)} placeholder="e.g., English, Swahili, German" className={inputCls} />

@@ -295,7 +295,7 @@ function makeJob(fields) {
     workMode,
     ...(typeof fields.salaryMin === 'number' && fields.salaryMin > 0 ? { salaryMin: Math.round(fields.salaryMin) } : {}),
     ...(typeof fields.salaryMax === 'number' && fields.salaryMax > 0 ? { salaryMax: Math.round(fields.salaryMax) } : {}),
-    salaryLabel: String(fields.salaryLabel || 'Competitive / Not disclosed').slice(0, 75),
+    salaryLabel: String(fields.salaryLabel || '').slice(0, 75),
     currency: String(fields.currency || 'USD').slice(0, 10),
     employmentType: inferEmploymentType(title, fields.employmentType || '', workMode),
     vacancies: 1,
@@ -450,7 +450,7 @@ async function fetchJobicy() {
           ? `${cur} ${min.toLocaleString()} – ${max.toLocaleString()} / yr`
           : min > 0
           ? `${cur} ${min.toLocaleString()}+ / yr`
-          : 'Competitive / Not disclosed';
+          : '';
       const geo = item.jobGeo || 'Remote / Worldwide';
       const country = inferCountry(geo);
       return makeJob({
@@ -486,7 +486,7 @@ async function fetchRemoteOk() {
       const salaryLabel =
         min > 0 && max > 0
           ? `USD ${min.toLocaleString()} – ${max.toLocaleString()} / yr`
-          : 'Competitive / Not disclosed';
+          : '';
       const loc = item.location || 'Remote / Worldwide';
       return makeJob({
         title: item.position,
@@ -520,7 +520,7 @@ async function fetchHimalayas() {
       const salaryLabel =
         min > 0 && max > 0
           ? `${cur} ${min.toLocaleString()} – ${max.toLocaleString()} / yr`
-          : 'Competitive / Not disclosed';
+          : '';
       const locs = Array.isArray(item.locationRestrictions) && item.locationRestrictions.length > 0
         ? item.locationRestrictions.join(', ')
         : 'Remote / Worldwide';
@@ -584,7 +584,7 @@ async function fetchRemotive() {
         destinationCountry: inferCountry(item.candidate_required_location || 'Remote / Worldwide'),
         location: item.candidate_required_location || 'Remote / Worldwide',
         remoteFlag: true,
-        salaryLabel: item.salary || 'Competitive / Not disclosed',
+        salaryLabel: item.salary || '',
         employmentType: item.job_type || '',
         description: item.description,
         sourceName: 'Remotive',

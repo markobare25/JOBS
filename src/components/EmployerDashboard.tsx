@@ -99,27 +99,27 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
 
   // Company profile form
   const [compName, setCompName] = useState(employerProfile?.companyName || '');
-  const [compCountry, setCompCountry] = useState(employerProfile?.country || userRecord?.country || 'Kenya');
+  const [compCountry, setCompCountry] = useState(employerProfile?.country || '');
   const [compCity, setCompCity] = useState(employerProfile?.city || '');
   const [compAddress, setCompAddress] = useState(employerProfile?.physicalAddress || '');
   const [compIndustry, setCompIndustry] = useState(employerProfile?.industry || INDUSTRIES[0]);
   const [compWebsite, setCompWebsite] = useState(employerProfile?.website || '');
   const [compDescription, setCompDescription] = useState(employerProfile?.description || '');
-  const [compContactName, setCompContactName] = useState(employerProfile?.contactName || userRecord?.fullName || '');
+  const [compContactName, setCompContactName] = useState(employerProfile?.contactName || '');
   const [compContactPosition, setCompContactPosition] = useState(employerProfile?.contactPosition || '');
   const [compContactPhone, setCompContactPhone] = useState(employerProfile?.contactPhone || '');
   const [savingCompany, setSavingCompany] = useState(false);
 
   // Verification submission form
   const [vCompanyName, setVCompanyName] = useState(employerProfile?.companyName || '');
-  const [vCountry, setVCountry] = useState(employerProfile?.country || userRecord?.country || 'Kenya');
+  const [vCountry, setVCountry] = useState(employerProfile?.country || '');
   const [vRegNumber, setVRegNumber] = useState(employerProfile?.registrationNumber || '');
   const [vLicenseNumber, setVLicenseNumber] = useState(employerProfile?.businessLicenseNumber || '');
   const [vAddress, setVAddress] = useState(employerProfile?.physicalAddress || '');
   const [vWebsite, setVWebsite] = useState(employerProfile?.website || '');
-  const [vEmail, setVEmail] = useState(employerProfile?.contactEmail || userRecord?.email || '');
-  const [vContactPerson, setVContactPerson] = useState(employerProfile?.contactName || userRecord?.fullName || '');
-  const [vContactPosition, setVContactPosition] = useState(employerProfile?.contactPosition || 'Hiring Manager');
+  const [vEmail, setVEmail] = useState(employerProfile?.contactEmail || '');
+  const [vContactPerson, setVContactPerson] = useState(employerProfile?.contactName || '');
+  const [vContactPosition, setVContactPosition] = useState(employerProfile?.contactPosition || '');
   const [vPhone, setVPhone] = useState(employerProfile?.contactPhone || '');
   const [regCertMeta, setRegCertMeta] = useState<{ name: string; url: string }>({ name: '', url: '' });
   const [licenseMeta, setLicenseMeta] = useState<{ name: string; url: string }>({ name: '', url: '' });
@@ -131,7 +131,7 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
   const [jTitle, setJTitle] = useState('');
   const [jCategory, setJCategory] = useState(JOB_CATEGORIES[0]);
   const [jIndustry, setJIndustry] = useState(employerProfile?.industry || INDUSTRIES[0]);
-  const [jCountry, setJCountry] = useState(employerProfile?.country || 'Kenya');
+  const [jCountry, setJCountry] = useState(employerProfile?.country || '');
   const [jCity, setJCity] = useState('');
   const [jVacancies, setJVacancies] = useState(1);
   const [jSalaryLabel, setJSalaryLabel] = useState('');
@@ -141,7 +141,7 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
   const [jWorkMode, setJWorkMode] = useState<'on-site' | 'remote' | 'hybrid'>('on-site');
   const [jDeadline, setJDeadline] = useState('');
   const [jQuals, setJQuals] = useState('');
-  const [jReqDocs, setJReqDocs] = useState('CV / Resume, Cover Letter');
+  const [jReqDocs, setJReqDocs] = useState('');
   const [jDescription, setJDescription] = useState('');
   const [jResponsibilities, setJResponsibilities] = useState('');
   const [jBenefits, setJBenefits] = useState('');
@@ -159,7 +159,7 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
   const [eTitle, setETitle] = useState('');
   const [eCategory, setECategory] = useState(JOB_CATEGORIES[0]);
   const [eIndustry, setEIndustry] = useState(INDUSTRIES[0]);
-  const [eCountry, setECountry] = useState('Kenya');
+  const [eCountry, setECountry] = useState('');
   const [eCity, setECity] = useState('');
   const [eVacancies, setEVacancies] = useState(1);
   const [eSalaryLabel, setESalaryLabel] = useState('');
@@ -482,7 +482,7 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
         category: clampString(jCategory, 80),
         industry: clampString(jIndustry, 80),
         workMode: jWorkMode,
-        salaryLabel: clampString(jSalaryLabel || 'Competitive', 80),
+        salaryLabel: clampString(jSalaryLabel || '', 80),
         currency: clampString(jCurrency || 'USD', 10),
         employmentType: clampString(jEmpType, 40),
         vacancies: Math.max(1, Math.min(500, Number(jVacancies) || 1)),
@@ -550,7 +550,7 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
     setETitle(job.title || '');
     setECategory(job.category || JOB_CATEGORIES[0]);
     setEIndustry(job.industry || INDUSTRIES[0]);
-    setECountry(job.destinationCountry || 'Kenya');
+    setECountry(job.destinationCountry || '');
     setECity(job.city || '');
     setEVacancies(job.vacancies || 1);
     setESalaryLabel(job.salaryLabel || '');
@@ -587,7 +587,7 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
         category: clampString(eCategory, 80),
         industry: clampString(eIndustry, 80),
         workMode: eWorkMode,
-        salaryLabel: clampString(eSalaryLabel || 'Competitive', 80),
+        salaryLabel: clampString(eSalaryLabel || '', 80),
         currency: clampString(eCurrency || 'USD', 10),
         employmentType: clampString(eEmpType, 40),
         vacancies: Math.max(1, Math.min(500, Number(eVacancies) || 1)),
@@ -933,7 +933,8 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
                   </select>
                 </Field>
                 <Field label="Country *">
-                  <select value={compCountry} onChange={(e) => setCompCountry(e.target.value)} className={inputCls}>
+                  <select required value={compCountry} onChange={(e) => setCompCountry(e.target.value)} className={inputCls}>
+                    <option value="">Select country</option>
                     {INTERNATIONAL_COUNTRIES.filter((c) => c !== 'Remote / Worldwide').map((c) => (
                       <option key={c} value={c}>{c}</option>
                     ))}
@@ -1031,7 +1032,8 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
                     <input type="text" required value={vCompanyName} onChange={(e) => setVCompanyName(e.target.value)} className={inputCls} />
                   </Field>
                   <Field label="Country of registration *">
-                    <select value={vCountry} onChange={(e) => setVCountry(e.target.value)} className={inputCls}>
+                    <select required value={vCountry} onChange={(e) => setVCountry(e.target.value)} className={inputCls}>
+                      <option value="">Select country</option>
                       {INTERNATIONAL_COUNTRIES.filter((c) => c !== 'Remote / Worldwide').map((c) => (
                         <option key={c} value={c}>{c}</option>
                       ))}
@@ -1144,7 +1146,8 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
                     </select>
                   </Field>
                   <Field label="Country *">
-                    <select value={jCountry} onChange={(e) => setJCountry(e.target.value)} className={inputCls}>
+                    <select required value={jCountry} onChange={(e) => setJCountry(e.target.value)} className={inputCls}>
+                      <option value="">Select country</option>
                       {INTERNATIONAL_COUNTRIES.map((c) => (
                         <option key={c} value={c}>{c}</option>
                       ))}
@@ -1580,7 +1583,8 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
                 </select>
               </Field>
               <Field label="Country *">
-                <select value={eCountry} onChange={(e) => setECountry(e.target.value)} className={inputCls}>
+                <select required value={eCountry} onChange={(e) => setECountry(e.target.value)} className={inputCls}>
+                  <option value="">Select country</option>
                   {INTERNATIONAL_COUNTRIES.map((c) => (
                     <option key={c}>{c}</option>
                   ))}

@@ -1,4 +1,5 @@
 import type { CompanyDirectoryRecord, JobRecord } from '../types';
+import { cleanJobTitle, getDisplaySalary } from './jobFormatting';
 
 export interface StaticJobDatasetStats {
   totalJobs: number;
@@ -64,20 +65,23 @@ const CASUAL_CATEGORIES = new Set([
   'Domestic and Home Care',
 ]);
 
-const HEALTHCARE_POPULAR_RE =
-  /\b(registered nurse|nurse|nursing assistant|nursing|caregiver|care worker|healthcare assistant|medical laboratory|lab technologist|doctor|elderly care|hospital support|home care)\b/i;
+const NURSING_CARE_RE =
+  /\b(registered nurse|nurse practitioner|psychiatric nurse|staff nurse|nurse|nursing assistant|nursing|caregiver|care worker|care assistant|healthcare assistant|support worker|elderly care|home care|midwife)\b/i;
 
 const CASUAL_POPULAR_RE =
-  /\b(general worker|cleaner|cleaning|housekeeper|housekeeping|warehouse worker|factory worker|packer|picker|farm worker|fruit picker|construction labourer|labourer|laborer|kitchen assistant|hotel staff|dishwasher)\b/i;
+  /\b(casual|general worker|general assistant|general store|cleaner|cleaning operative|cleaning|welfare cleaner|industrial cleaner|housekeeper|housekeeping|warehouse worker|warehouse operative|warehouse assistant|factory worker|packer|picker|farm worker|fruit picker|construction labourer|labourer|laborer|kitchen assistant|kitchen porter|hotel staff|dishwasher|porter)\b/i;
 
 const DRIVING_POPULAR_RE =
-  /\b(truck driver|heavy goods|hgv|delivery driver|taxi driver|bus driver|driver|forklift|warehouse assistant|logistics assistant|courier)\b/i;
+  /\b(truck driver|heavy goods|hgv|delivery driver|taxi driver|bus driver|driver|forklift|courier)\b/i;
 
 const HOSPITALITY_POPULAR_RE =
-  /\b(waiter|waitress|chef|cook|kitchen assistant|hotel receptionist|housekeeping|restaurant assistant|barista|bartender|steward)\b/i;
+  /\b(waiter|waitress|head chef|relief chef|chef|cook|hotel receptionist|restaurant assistant|barista|bartender|steward)\b/i;
 
-const OTHER_POPULAR_RE =
-  /\b(security guard|security officer|electrician|plumber|welder|mechanic|customer service|sales assistant|care worker|carpenter|hvac)\b/i;
+const SECURITY_TRADES_RE =
+  /\b(security guard|security officer|electrician|plumber|welder|mechanic|carpenter|hvac|maintenance)\b/i;
+
+const NICHE_LAB_EXCLUDE_RE =
+  /\b(scientist|lc\/?ms|analytical|microbiolog|chromatograph|spectrometr|food quality inspector|team lead|phd|bioinformatic|regulatory affairs)\b/i;
 
 const PROFESSIONAL_CATEGORIES = new Set([
   'Information Technology',
@@ -107,38 +111,111 @@ const INTERNATIONAL_PRIORITY_COUNTRIES = new Set([
 ]);
 
 /**
- * Ranks jobs so the most commonly searched roles appear FIRST:
- * Healthcare & Nursing -> Casual & General Labour -> Driving & Logistics -> Hospitality -> Skilled Trades & Security -> Specialist Roles.
+ * Ranks jobs so the most commonly requested roles appear FIRST:
+ * Nursing & Caregiving -> Casual, Cleaners, Warehouse & Kitchen -> Driving -> Hospitality -> Security & Skilled Trades.
+ * Niche lab scientist / Eurofins team lead listings are placed lower so they do not crowd out top jobs.
  */
 export function getPopularJobPriority(job: JobRecord): number {
-  const hay = `${job.title} ${job.category} ${job.industry || ''}`;
+  const title = job.title || '';
+  const hay = `${title} ${job.category}`;
   let score = 0;
 
-  if (HEALTHCARE_POPULAR_RE.test(hay)) score += 60;
-  else if (CASUAL_POPULAR_RE.test(hay)) score += 52;
-  else if (DRIVING_POPULAR_RE.test(hay)) score += 46;
-  else if (HOSPITALITY_POPULAR_RE.test(hay)) score += 42;
-  else if (OTHER_POPULAR_RE.test(hay)) score += 38;
-
-  if (
-    ['Healthcare and Medical', 'Nursing and Caregiving', 'Medical Laboratory', 'Domestic and Home Care'].includes(
-      job.category
-    )
-  ) {
-    score += 18;
+  if (NURSING_CARE_RE.test(title)) {
+    score += 95;
+  } else if (CASUAL_POPULAR_RE.test(title)) {
+    score += 88;
+  } else if (DRIVING_POPULAR_RE.test(title)) {
+    score += 78;
+  } else if (HOSPITALITY_POPULAR_RE.test(title)) {
+    score += 74;
+  } else if (SECURITY_TRADES_RE.test(title) && !/\b(cyber|infosec|product security|application security|software|cloud|ict)\b/i.test(title)) {
+    score += 70;
+  } else if (job.category === 'Nursing and Caregiving' || job.category === 'Domestic and Home Care') {
+    score += 68;
+  } else if (job.category === 'Cleaning and General Labour') {
+    score += 66;
+  } else if (job.category === 'Warehouse and Factory' || job.category === 'Driving') {
+    score += 60;
+  } else if (job.category === 'Hotels and Restaurants' || job.category === 'Hospitality and Tourism') {
+    score += 56;
+  } else if (job.category === 'Security' || job.category === 'Skilled Trades' || job.category === 'Construction') {
+    score += 52;
+  } else if (job.category === 'Healthcare and Medical') {
+    score += 48;
   } else if (CASUAL_CATEGORIES.has(job.category)) {
+    score += 42;
+  } else if (job.category === 'Medical Laboratory') {
     score += 12;
   }
 
-  if (job.visaSponsorship || job.sponsorshipStatus === 'confirmed') score += 10;
-  else if (job.sponsorshipStatus === 'subject_to_eligibility') score += 5;
+  // Push highly technical lab scientist / inspector listings down below nursing & casual jobs
+  if (NICHE_LAB_EXCLUDE_RE.test(title) && !NURSING_CARE_RE.test(title)) {
+    score -= 40;
+  }
+
+  if (job.visaSponsorship || job.sponsorshipStatus === 'confirmed') score += 8;
+  else if (job.sponsorshipStatus === 'subject_to_eligibility') score += 4;
 
   if (INTERNATIONAL_PRIORITY_COUNTRIES.has(job.destinationCountry)) score += 4;
   if (job.verifiedEmployer) score += 4;
-  if (job.featured) score += 6;
+  if (job.featured) score += 4;
   if (job.isSample) score -= 20;
 
   return score;
+}
+
+/**
+ * Interleaves high-priority job buckets so top listings immediately showcase a diverse mix
+ * of nursing, caregiving, casual/cleaning, warehouse, driving, kitchen/hospitality, and security roles
+ * instead of repeating the same role title back to back.
+ */
+function interleaveTopJobs(sorted: JobRecord[]): JobRecord[] {
+  const seenTitleCount = new Map<string, number>();
+  const primary: JobRecord[] = [];
+  const overflow: JobRecord[] = [];
+
+  for (const job of sorted) {
+    const key = cleanJobTitle(job.title).toLowerCase();
+    const count = seenTitleCount.get(key) || 0;
+    if (count < 2) {
+      seenTitleCount.set(key, count + 1);
+      primary.push(job);
+    } else {
+      overflow.push(job);
+    }
+  }
+
+  // Round-robin the top few distinct buckets so Nursing + Casual/Cleaning + Warehouse + Driving + Hospitality + Security lead
+  const buckets: JobRecord[][] = [[], [], [], [], [], []];
+  const rest: JobRecord[] = [];
+  for (const job of primary) {
+    const t = job.title || '';
+    if (NURSING_CARE_RE.test(t) && buckets[0].length < 8) buckets[0].push(job);
+    else if (/\b(cleaner|cleaning|housekeep|general worker|general assistant|general store|casual|labourer|laborer)\b/i.test(t) && buckets[1].length < 8) buckets[1].push(job);
+    else if (/\b(warehouse|factory|packer|picker|production)\b/i.test(t) && !/\bengineer\b/i.test(t) && buckets[2].length < 8) buckets[2].push(job);
+    else if (/\b(kitchen|chef|cook|waiter|waitress|hotel|barista|steward)\b/i.test(t) && buckets[3].length < 8) buckets[3].push(job);
+    else if (DRIVING_POPULAR_RE.test(t) && buckets[4].length < 8) buckets[4].push(job);
+    else if (/\b(security guard|security officer|electrician|plumber|welder|mechanic|carpenter)\b/i.test(t) && !/\b(cyber|infosec|product security|application security|software|cloud|ict)\b/i.test(t) && buckets[5].length < 8) buckets[5].push(job);
+    else rest.push(job);
+  }
+
+  const head: JobRecord[] = [];
+  const maxLen = Math.max(...buckets.map((b) => b.length));
+  for (let i = 0; i < maxLen; i++) {
+    for (const b of buckets) {
+      if (i < b.length) head.push(b[i]);
+    }
+  }
+  return [...head, ...rest, ...overflow];
+}
+
+function normalizeJobRecord(job: JobRecord): JobRecord {
+  const cleanSal = getDisplaySalary(job.salaryLabel);
+  return {
+    ...job,
+    title: cleanJobTitle(job.title),
+    salaryLabel: cleanSal || '',
+  };
 }
 
 let cachedSeedPromise: Promise<StaticJobDataset> | null = null;
@@ -161,7 +238,7 @@ export function loadPrepopulatedJobs(): Promise<StaticJobDataset> {
         throw new Error('Dataset returned HTML instead of JSON.');
       }
       const parsed = JSON.parse(text) as Partial<StaticJobDataset>;
-      const jobs = Array.isArray(parsed.jobs) ? parsed.jobs : [];
+      const jobs = Array.isArray(parsed.jobs) ? parsed.jobs.map(normalizeJobRecord) : [];
       const companies = Array.isArray(parsed.companies) ? parsed.companies : [];
       return {
         generatedAt: parsed.generatedAt || new Date().toISOString(),
@@ -191,13 +268,16 @@ export function mergeJobDatabases(firestoreJobs: JobRecord[], seededJobs: JobRec
   const byId = new Map<string, JobRecord>();
   const bySignature = new Map<string, JobRecord>();
 
-  const employerVerified = firestoreJobs.filter((j) => !j.isSample && j.approvalStatus !== 'closed' && j.approvalStatus !== 'rejected');
+  const employerVerified = firestoreJobs
+    .filter((j) => !j.isSample && j.approvalStatus !== 'closed' && j.approvalStatus !== 'rejected')
+    .map(normalizeJobRecord);
   for (const job of employerVerified) {
     const sig = `${job.title.toLowerCase()}|${job.companyName.toLowerCase()}|${job.destinationCountry.toLowerCase()}`;
     byId.set(job.id, job);
     bySignature.set(sig, job);
   }
-  for (const job of seededJobs) {
+  for (const rawJob of seededJobs) {
+    const job = normalizeJobRecord(rawJob);
     if (byId.has(job.id)) continue;
     const sig = `${job.title.toLowerCase()}|${job.companyName.toLowerCase()}|${job.destinationCountry.toLowerCase()}`;
     if (bySignature.has(sig)) continue;
@@ -247,11 +327,13 @@ export function computeDatabaseStats(jobs: JobRecord[], companiesFallback = 0): 
 
 export function buildHomepageSections(jobs: JobRecord[]): JobDatabaseSections {
   const active = jobs.filter((j) => !isExpiredJob(j.deadline));
-  const prioritized = active.slice().sort((a, b) => {
-    const diff = getPopularJobPriority(b) - getPopularJobPriority(a);
-    if (diff !== 0) return diff;
-    return String(b.publishedAt || '').localeCompare(String(a.publishedAt || ''));
-  });
+  const prioritized = interleaveTopJobs(
+    active.slice().sort((a, b) => {
+      const diff = getPopularJobPriority(b) - getPopularJobPriority(a);
+      if (diff !== 0) return diff;
+      return String(b.publishedAt || '').localeCompare(String(a.publishedAt || ''));
+    })
+  );
 
   const pick = (list: JobRecord[], fn: (j: JobRecord) => boolean, limit = 4) => list.filter(fn).slice(0, limit);
 
@@ -263,9 +345,9 @@ export function buildHomepageSections(jobs: JobRecord[]): JobDatabaseSections {
         const aIntl = INTERNATIONAL_PRIORITY_COUNTRIES.has(a.destinationCountry) ? 1 : 0;
         const bIntl = INTERNATIONAL_PRIORITY_COUNTRIES.has(b.destinationCountry) ? 1 : 0;
         if (bIntl !== aIntl) return bIntl - aIntl;
-        const dateDiff = String(b.publishedAt || '').localeCompare(String(a.publishedAt || ''));
-        if (dateDiff !== 0) return dateDiff;
-        return getPopularJobPriority(b) - getPopularJobPriority(a);
+        const priorityDiff = getPopularJobPriority(b) - getPopularJobPriority(a);
+        if (priorityDiff !== 0) return priorityDiff;
+        return String(b.publishedAt || '').localeCompare(String(a.publishedAt || ''));
       })
       .slice(0, 4),
     visaSponsorship: pick(
@@ -276,9 +358,8 @@ export function buildHomepageSections(jobs: JobRecord[]): JobDatabaseSections {
     healthcare: pick(
       prioritized,
       (j) =>
-        ['Healthcare and Medical', 'Nursing and Caregiving', 'Medical Laboratory', 'Domestic and Home Care'].includes(
-          j.category
-        ) || HEALTHCARE_POPULAR_RE.test(j.title),
+        ['Healthcare and Medical', 'Nursing and Caregiving', 'Domestic and Home Care'].includes(j.category) ||
+        NURSING_CARE_RE.test(j.title),
       4
     ),
     casual: pick(
@@ -411,12 +492,14 @@ export function filterAndSortJobs(jobs: JobRecord[], params: JobFilterParams): J
       return String(b.publishedAt || '').localeCompare(String(a.publishedAt || ''));
     });
   }
-  return filtered.sort((a, b) => {
-    if (a.isSample !== b.isSample) return a.isSample ? 1 : -1;
-    const priorityDiff = getPopularJobPriority(b) - getPopularJobPriority(a);
-    if (priorityDiff !== 0) return priorityDiff;
-    return String(b.publishedAt || '').localeCompare(String(a.publishedAt || ''));
-  });
+  return interleaveTopJobs(
+    filtered.sort((a, b) => {
+      if (a.isSample !== b.isSample) return a.isSample ? 1 : -1;
+      const priorityDiff = getPopularJobPriority(b) - getPopularJobPriority(a);
+      if (priorityDiff !== 0) return priorityDiff;
+      return String(b.publishedAt || '').localeCompare(String(a.publishedAt || ''));
+    })
+  );
 }
 
 export function getSponsorshipLabel(job: JobRecord): {

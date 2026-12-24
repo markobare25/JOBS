@@ -1,13 +1,38 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import {
+  doc,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+} from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
-// CRITICAL: Explicit firestoreDatabaseId required for Enterprise/named Firestore databases
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+function createFirestoreInstance() {
+  // CRITICAL: Explicit firestoreDatabaseId required for Enterprise/named Firestore databases.
+  // Force HTTP long polling in browsers so streaming WebChannel connections cannot stall
+  // for 10s behind sandboxed iframes, reverse proxies, mobile networks, or firewalls.
+  if (typeof window !== 'undefined') {
+    try {
+      return initializeFirestore(
+        app,
+        {
+          experimentalForceLongPolling: true,
+          ignoreUndefinedProperties: true,
+        },
+        firebaseConfig.firestoreDatabaseId
+      );
+    } catch {
+      return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    }
+  }
+  return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+}
+
+export const db = createFirestoreInstance();
 export const auth = getAuth(app);
 export const storage = getStorage(app);
 
@@ -63,18 +88,37 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+let connectionCheckPromise: Promise<boolean> | null = null;
+
 export async function testConnection(): Promise<boolean> {
-  try {
-    await getDocFromServer(doc(db, 'platform_settings', 'global'));
-    return true;
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-      return false;
-    }
-    // Missing document or permission error still confirms online connectivity
-    return true;
+  if (connectionCheckPromise) {
+    return connectionCheckPromise;
   }
+  connectionCheckPromise = (async () => {
+    try {
+      await getDocFromServer(doc(db, 'platform_settings', 'global'));
+      return true;
+    } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code)
+          : '';
+      const message = error instanceof Error ? error.message : '';
+      if (
+        code === 'unavailable' ||
+        message.includes('the client is offline') ||
+        message.includes('Could not reach Cloud Firestore backend')
+      ) {
+        console.warn('Firestore backend is currently unreachable. Continuing with local data until reconnected.');
+        return false;
+      }
+      // Missing document or permission error still confirms online connectivity
+      return true;
+    } finally {
+      connectionCheckPromise = null;
+    }
+  })();
+  return connectionCheckPromise;
 }
 
 export function extractSafeErrorMessage(error: unknown, fallback = 'Something went wrong. Please try again.'): string {

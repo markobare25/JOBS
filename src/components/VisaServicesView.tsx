@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import {
-  AlertCircle,
   Briefcase,
   CheckCircle2,
   ChevronDown,
@@ -223,18 +222,6 @@ export function VisaServicesView({ services }: VisaServicesViewProps) {
             alt="Organized passport holder and travel document folder"
             className="w-full h-52 sm:h-60 rounded-[22px]"
           />
-        </div>
-      </section>
-
-      <section className="bg-white rounded-[24px] border border-[#EBE2E2] p-5 sm:p-6 flex items-start gap-4">
-        <div className="w-10 h-10 rounded-2xl bg-[#F1DCE8] text-[#A94F68] flex items-center justify-center shrink-0">
-          <AlertCircle className="w-5 h-5" />
-        </div>
-        <div className="space-y-1 text-sm text-[#4A454B] leading-relaxed">
-          <h2 className="font-display font-semibold text-[#242124]">Important Visa Disclaimer</h2>
-          <p>
-            Visa approval is determined solely by the relevant government immigration authorities and <strong>cannot be guaranteed by Terralink Careers</strong>. Any registration fee covers platform profile access only and does not guarantee employment or a visa.
-          </p>
         </div>
       </section>
 

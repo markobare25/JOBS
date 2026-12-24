@@ -13,7 +13,7 @@ export function CountrySelect({ value, onChange, label }: CountrySelectProps) {
   const [query, setQuery] = useState('');
   const wrapperRef = useRef<HTMLDivElement>(null);
 
-  const selected = AFRICAN_COUNTRIES.find((c) => c.name === value) || AFRICAN_COUNTRIES[0];
+  const selected = AFRICAN_COUNTRIES.find((c) => c.name === value) || null;
 
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -35,9 +35,15 @@ export function CountrySelect({ value, onChange, label }: CountrySelectProps) {
         className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent hover:border-[#D9BFC2] focus:border-[#A94F68] focus:bg-white px-4 text-sm flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
       >
         <span className="inline-flex items-center gap-2.5 truncate">
-          <span className="text-lg leading-none" aria-hidden="true">{selected.flag}</span>
-          <span className="font-medium text-[#242124]">{selected.name}</span>
-          <span className="text-xs text-[#777078] tabular-nums">{selected.callingCode}</span>
+          {selected ? (
+            <>
+              <span className="text-lg leading-none" aria-hidden="true">{selected.flag}</span>
+              <span className="font-medium text-[#242124]">{selected.name}</span>
+              <span className="text-xs text-[#777078] tabular-nums">{selected.callingCode}</span>
+            </>
+          ) : (
+            <span className="text-[#777078]">Select country</span>
+          )}
         </span>
         <ChevronDown className={`w-4 h-4 text-[#777078] shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>

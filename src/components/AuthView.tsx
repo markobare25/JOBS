@@ -25,8 +25,8 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
   }, [initialMode]);
 
   const [fullName, setFullName] = useState('');
-  const [country, setCountry] = useState('Kenya');
-  const [callingCode, setCallingCode] = useState('+254');
+  const [country, setCountry] = useState('');
+  const [callingCode, setCallingCode] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -109,6 +109,10 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
     // Registration validation
     if (fullName.trim().length < 2) {
       setError('Please enter your full name.');
+      return;
+    }
+    if (!country.trim()) {
+      setError('Please select your country.');
       return;
     }
     if (!isValidPhone(phone)) {
@@ -241,7 +245,7 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
                     maxLength={120}
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    placeholder="e.g., Amina Ochieng"
+                    placeholder="Enter your full name"
                     className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white px-4 text-sm outline-none transition-colors"
                   />
                 </div>
@@ -258,10 +262,11 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
                     <input
                       type="text"
                       name="tel-country-code"
-                      autoComplete="tel-country-code"
+                      autoComplete="off"
                       maxLength={10}
                       value={callingCode}
                       onChange={(e) => setCallingCode(e.target.value)}
+                      placeholder="Code"
                       className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white px-3 text-sm tabular-nums outline-none"
                     />
                   </div>
@@ -270,12 +275,12 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
                     <input
                       type="tel"
                       name="tel-national"
-                      autoComplete="tel-national"
+                      autoComplete="off"
                       required
                       maxLength={30}
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      placeholder="712 345 678"
+                      placeholder="Enter phone number"
                       className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white px-4 text-sm tabular-nums outline-none"
                     />
                   </div>
@@ -288,12 +293,12 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
               <input
                 type="email"
                 name="email"
-                autoComplete="email"
+                autoComplete="off"
                 required
                 maxLength={160}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
+                placeholder="Enter email address"
                 className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white px-4 text-sm outline-none transition-colors"
               />
             </div>

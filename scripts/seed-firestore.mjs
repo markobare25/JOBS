@@ -75,7 +75,7 @@ async function main() {
         workMode: raw.workMode === 'remote' || raw.workMode === 'hybrid' ? raw.workMode : 'on-site',
         ...(typeof raw.salaryMin === 'number' ? { salaryMin: raw.salaryMin } : {}),
         ...(typeof raw.salaryMax === 'number' ? { salaryMax: raw.salaryMax } : {}),
-        salaryLabel: String(raw.salaryLabel || 'Competitive / Not disclosed').slice(0, 80),
+        salaryLabel: String(raw.salaryLabel || '').slice(0, 80),
         currency: String(raw.currency || 'USD').slice(0, 10),
         employmentType: String(raw.employmentType || 'Full-time').slice(0, 40),
         vacancies: Math.max(1, Math.min(500, Number(raw.vacancies || 1))),

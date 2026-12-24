@@ -23,7 +23,7 @@ export function EmployerAuthView({
 
   const [fullName, setFullName] = useState('');
   const [companyName, setCompanyName] = useState('');
-  const [country, setCountry] = useState('Kenya');
+  const [country, setCountry] = useState('');
   const [physicalAddress, setPhysicalAddress] = useState('');
   const [phone, setPhone] = useState('');
   const [website, setWebsite] = useState('');
@@ -96,6 +96,10 @@ export function EmployerAuthView({
     }
     if (!companyName.trim() || companyName.trim().length < 2) {
       setError('Please enter your company name.');
+      return;
+    }
+    if (!country.trim()) {
+      setError('Please select your country.');
       return;
     }
     if (!physicalAddress.trim()) {
@@ -259,7 +263,7 @@ export function EmployerAuthView({
                       maxLength={120}
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
-                      placeholder="e.g., Jane Mwangi"
+                      placeholder="Enter full name"
                       className={inputCls}
                     />
                   </div>
@@ -271,7 +275,7 @@ export function EmployerAuthView({
                       maxLength={140}
                       value={companyName}
                       onChange={(e) => setCompanyName(e.target.value)}
-                      placeholder="e.g., Horizon Care Ltd"
+                      placeholder="Enter company name"
                       className={inputCls}
                     />
                   </div>
@@ -281,10 +285,12 @@ export function EmployerAuthView({
                   <div className="space-y-1.5">
                     <label className="text-xs font-semibold text-[#242124]">Country *</label>
                     <select
+                      required
                       value={country}
                       onChange={(e) => setCountry(e.target.value)}
                       className={inputCls}
                     >
+                      <option value="">Select country</option>
                       {INTERNATIONAL_COUNTRIES.filter((c) => c !== 'Remote / Worldwide').map((c) => (
                         <option key={c} value={c}>
                           {c}
@@ -301,7 +307,7 @@ export function EmployerAuthView({
                       maxLength={30}
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      placeholder={`${inferredCallingCode} 700 000 000`}
+                      placeholder="Enter phone number"
                       className={`${inputCls} tabular-nums`}
                     />
                   </div>

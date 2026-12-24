@@ -99,7 +99,7 @@ export function HirerDemoDashboard({ jobs }: HirerDemoDashboardProps) {
       destinationCountry: destination,
       location: location.trim(),
       category,
-      salaryLabel: salaryLabel.trim() || 'Competitive package',
+      salaryLabel: salaryLabel.trim(),
       currency: 'USD',
       employmentType: 'Full-time',
       vacancies: 2,

@@ -11,6 +11,7 @@ import {
   MapPin,
 } from 'lucide-react';
 import { JobRecord } from '../types';
+import { cleanJobTitle, getDisplaySalary } from '../lib/jobFormatting';
 
 interface JobCardProps {
   job: JobRecord;
@@ -42,6 +43,8 @@ export function JobCard({
   featuredImageAlt,
 }: JobCardProps) {
   const hasFeaturedPhoto = Boolean(showImage && featuredImageUrl);
+  const displayTitle = cleanJobTitle(job.title);
+  const displaySalary = getDisplaySalary(job.salaryLabel);
   const sourceBadge = job.isSample
     ? 'Sample Listing'
     : job.isExternal
@@ -132,7 +135,7 @@ export function JobCard({
           </div>
 
           <h3 className="font-display text-base font-semibold text-[#242124] leading-snug line-clamp-2">
-            {job.title}
+            {displayTitle}
           </h3>
 
           <div className="space-y-1 text-xs text-[#554F56]">
@@ -173,47 +176,47 @@ export function JobCard({
       </div>
 
       <div className="pt-2.5 border-t border-[#F2ECEB] space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <p className="text-sm font-bold text-[#242124] tabular-nums truncate flex items-center gap-1.5">
-              <Banknote className="w-3.5 h-3.5 text-[#A94F68] shrink-0" />
-              <span className="truncate">{job.salaryLabel}</span>
-            </p>
-            {!compact && job.deadline && (
-              <p className="text-[11px] text-[#777078] inline-flex items-center gap-1 mt-0.5 tabular-nums">
-                <CalendarDays className="w-3 h-3" />
-                <span>Deadline: {job.deadline}</span>
-              </p>
+        {(displaySalary || (!compact && job.deadline) || (onReport && !compact)) && (
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              {displaySalary && (
+                <p className="text-sm font-bold text-[#242124] tabular-nums truncate flex items-center gap-1.5">
+                  <Banknote className="w-3.5 h-3.5 text-[#A94F68] shrink-0" />
+                  <span className="truncate">{displaySalary}</span>
+                </p>
+              )}
+              {!compact && job.deadline && (
+                <p className="text-[11px] text-[#777078] inline-flex items-center gap-1 mt-0.5 tabular-nums">
+                  <CalendarDays className="w-3 h-3" />
+                  <span>Deadline: {job.deadline}</span>
+                </p>
+              )}
+            </div>
+            {onReport && !compact && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onReport(job);
+                }}
+                aria-label="Report suspicious listing"
+                className="w-8 h-8 rounded-full hover:bg-[#FDF2F4] text-[#8E868C] hover:text-[#A94F68] flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <Flag className="w-3.5 h-3.5" />
+              </button>
             )}
           </div>
-          {onReport && !compact && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onReport(job);
-              }}
-              aria-label="Report suspicious listing"
-              className="w-8 h-8 rounded-full hover:bg-[#FDF2F4] text-[#8E868C] hover:text-[#A94F68] flex items-center justify-center shrink-0 cursor-pointer"
-            >
-              <Flag className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
+        )}
 
         <button
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            if (onApplyClick) {
-              onApplyClick(job);
-            } else {
-              onOpen(job);
-            }
+            onOpen(job);
           }}
           className="w-full h-10 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white font-semibold text-xs inline-flex items-center justify-center transition-colors cursor-pointer"
         >
-          APPLY NOW
+          More Details
         </button>
       </div>
     </article>

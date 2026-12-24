@@ -190,8 +190,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     let unsubscribe: (() => void) | undefined;
 
-    void testConnection();
-    void loadPlatformSettings();
+    void testConnection().then((online) => {
+      if (active && online) {
+        void loadPlatformSettings();
+      }
+    });
 
     void ensurePersistence().then(() => {
       if (!active) return;
@@ -217,10 +220,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 uid: fbUser.uid,
                 fullName: safeName,
                 email: (fbUser.email || '').trim().toLowerCase().slice(0, 160),
-                country: 'Kenya',
-                callingCode: '+254',
+                country: '',
+                callingCode: '',
                 phone: '',
-                phoneCode: '+254',
+                phoneCode: '',
                 phoneNumber: '',
                 role: 'job_seeker',
                 accountStatus: 'active',
@@ -412,10 +415,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           uid: fbUser.uid,
           fullName: safeName,
           email: (fbUser.email || email).trim().toLowerCase().slice(0, 160),
-          country: 'Kenya',
-          callingCode: '+254',
+          country: '',
+          callingCode: '',
           phone: '',
-          phoneCode: '+254',
+          phoneCode: '',
           phoneNumber: '',
           role: 'job_seeker',
           accountStatus: 'active',

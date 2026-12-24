@@ -783,10 +783,6 @@ export function OpportunityHub({
                     key={job.id}
                     job={job}
                     onOpen={trackRecentlyViewed}
-                    onApplyClick={(j) => {
-                      trackRecentlyViewed(j);
-                      if (onApplyJob) onApplyJob(j);
-                    }}
                     isSaved={savedIds.has(job.id)}
                     onToggleSave={
                       onToggleSave

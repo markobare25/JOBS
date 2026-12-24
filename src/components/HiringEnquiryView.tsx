@@ -8,9 +8,9 @@ export function HiringEnquiryView() {
   const [contactName, setContactName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [destinationCountry, setDestinationCountry] = useState('United Kingdom');
+  const [destinationCountry, setDestinationCountry] = useState('');
   const [roleTitle, setRoleTitle] = useState('');
-  const [vacancies, setVacancies] = useState('1');
+  const [vacancies, setVacancies] = useState('');
   const [notes, setNotes] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
@@ -38,8 +38,9 @@ export function HiringEnquiryView() {
       setContactName('');
       setEmail('');
       setPhone('');
+      setDestinationCountry('');
       setRoleTitle('');
-      setVacancies('1');
+      setVacancies('');
       setNotes('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to send vacancy enquiry.');
@@ -177,6 +178,7 @@ export function HiringEnquiryView() {
                 onChange={(e) => setDestinationCountry(e.target.value)}
                 className={inputCls}
               >
+                <option value="">Select destination</option>
                 {DESTINATION_COUNTRIES.map((c) => (
                   <option key={c} value={c}>{c}</option>
                 ))}

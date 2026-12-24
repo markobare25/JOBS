@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { JobRecord } from '../types';
+import { cleanJobTitle, getBriefJobDetails, getDisplaySalary } from '../lib/jobFormatting';
 import { SafeImage } from './ImageCard';
 
 interface JobDetailModalProps {
@@ -54,6 +55,10 @@ export function JobDetailModal({
   const [error, setError] = useState('');
 
   if (!job) return null;
+
+  const displayTitle = cleanJobTitle(job.title);
+  const displaySalary = getDisplaySalary(job.salaryLabel);
+  const briefDetails = getBriefJobDetails(job);
 
   // Strict agency sequence: 1) Login -> 2) Premium Agency Fee Payment -> 3) Profile Completion -> 4) On-Site Submit
   const handleAction = async () => {
@@ -133,7 +138,7 @@ export function JobDetailModal({
               <span aria-hidden="true"> · </span>
               {job.verifiedEmployer ? 'Verified Employer' : 'Terralink Agency Managed'}
             </p>
-            <h2 className="font-display text-2xl font-bold text-[#242124]">{job.title}</h2>
+            <h2 className="font-display text-2xl font-bold text-[#242124]">{displayTitle}</h2>
             <p className="text-sm font-medium text-[#554F56] inline-flex items-center gap-1.5">
               {job.companyName}
               {job.verifiedEmployer && <BadgeCheck className="w-4 h-4 text-[#A94F68]" />}
@@ -147,7 +152,7 @@ export function JobDetailModal({
             )}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs bg-[#F7F5F5] rounded-2xl p-4">
+          <div className={`grid grid-cols-2 ${displaySalary ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-3 text-xs bg-[#F7F5F5] rounded-2xl p-4`}>
             <div>
               <p className="text-[#777078]">Location</p>
               <p className="font-semibold text-[#242124] mt-0.5 inline-flex items-center gap-1">
@@ -155,10 +160,12 @@ export function JobDetailModal({
                 <span className="truncate">{job.location}</span>
               </p>
             </div>
-            <div>
-              <p className="text-[#777078]">Salary</p>
-              <p className="font-semibold text-[#242124] mt-0.5 tabular-nums">{job.salaryLabel}</p>
-            </div>
+            {displaySalary && (
+              <div>
+                <p className="text-[#777078]">Salary</p>
+                <p className="font-semibold text-[#242124] mt-0.5 tabular-nums">{displaySalary}</p>
+              </div>
+            )}
             <div>
               <p className="text-[#777078]">Type</p>
               <p className="font-semibold text-[#242124] mt-0.5">{job.employmentType}</p>
@@ -208,33 +215,52 @@ export function JobDetailModal({
             </div>
           </div>
 
-          <div className="space-y-3 text-sm text-[#4A454B] leading-relaxed">
+          <div className="space-y-4 text-sm text-[#4A454B] leading-relaxed">
             <div>
-              <h3 className="font-display font-semibold text-[#242124] mb-1">About the role</h3>
-              <p className="whitespace-pre-line">{job.description}</p>
+              <h3 className="font-display font-semibold text-[#242124] mb-1">Job Description</h3>
+              <p>{briefDetails.description}</p>
             </div>
-            {job.responsibilities && (
-              <div>
-                <h3 className="font-display font-semibold text-[#242124] mb-1">Responsibilities</h3>
-                <p className="whitespace-pre-line">{job.responsibilities}</p>
+            <div>
+              <h3 className="font-display font-semibold text-[#242124] mb-1.5">Qualifications</h3>
+              <ul className="space-y-1.5 list-disc list-inside text-[#4A454B]">
+                {briefDetails.qualifications.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <h3 className="font-display font-semibold text-[#242124] mb-1.5">Key Skills</h3>
+              <div className="flex flex-wrap gap-1.5">
+                {briefDetails.keySkills.map((skill) => (
+                  <span
+                    key={skill}
+                    className="px-3 py-1 rounded-full bg-[#F7F5F5] text-xs font-semibold text-[#3F3A40]"
+                  >
+                    {skill}
+                  </span>
+                ))}
               </div>
-            )}
-            {job.qualifications && (
+            </div>
+            {briefDetails.responsibilities.length > 0 && (
               <div>
-                <h3 className="font-display font-semibold text-[#242124] mb-1">Qualifications</h3>
-                <p className="whitespace-pre-line">{job.qualifications}</p>
+                <h3 className="font-display font-semibold text-[#242124] mb-1.5">Key Responsibilities</h3>
+                <ul className="space-y-1.5 list-disc list-inside text-[#4A454B]">
+                  {briefDetails.responsibilities.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
               </div>
             )}
             {job.requiredDocuments && (
               <div>
                 <h3 className="font-display font-semibold text-[#242124] mb-1">Required Documents</h3>
-                <p className="whitespace-pre-line">{job.requiredDocuments}</p>
+                <p>{job.requiredDocuments}</p>
               </div>
             )}
             {job.benefits && (
               <div>
                 <h3 className="font-display font-semibold text-[#242124] mb-1">Benefits</h3>
-                <p className="whitespace-pre-line">{job.benefits}</p>
+                <p>{job.benefits}</p>
               </div>
             )}
           </div>

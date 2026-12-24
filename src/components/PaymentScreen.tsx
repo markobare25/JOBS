@@ -43,19 +43,13 @@ export function PaymentScreen({
   onContinueToApplication,
 }: PaymentScreenProps) {
   const { firebaseUser, isDemoMode, userRecord, platformSettings } = useAuth();
-  const initialCountry = getPaymentCountryConfig(userRecord?.country || 'Kenya').name;
-
-  const [country, setCountry] = useState(initialCountry);
+  const [country, setCountry] = useState('');
   const [method, setMethod] = useState('');
-  const [phone, setPhone] = useState(
-    `${userRecord?.phoneCode || userRecord?.callingCode || '+254'}${userRecord?.phoneNumber || userRecord?.phone || ''}`.replace(/\s+/g, '')
-  );
+  const [phone, setPhone] = useState('');
 
   const [providerConfig, setProviderConfig] = useState<PaymentProviderConfig | null>(null);
   const [fxData, setFxData] = useState<ExchangeRateResponse>(() => {
-    const cfg = getPaymentCountryConfig(initialCountry);
     const fee = platformSettings.feeAmountUsd ?? AGENCY_FEE_USD;
-    const rate = DEFAULT_FALLBACK_RATES[cfg.currency] ?? 1;
     return {
       base: 'USD',
       usdAmount: fee,
@@ -63,12 +57,7 @@ export function PaymentScreen({
       source: 'fallback',
       updatedAt: new Date().toISOString(),
       rates: DEFAULT_FALLBACK_RATES,
-      selected: {
-        country: cfg.name,
-        currency: cfg.currency,
-        rate,
-        localAmount: convertUsdAmount(fee, cfg.currency, rate),
-      },
+      selected: null,
     };
   });
   const [fxLoading, setFxLoading] = useState(false);
@@ -88,23 +77,29 @@ export function PaymentScreen({
     userRecord?.paymentStatus === 'exempt' ||
     !platformSettings.feeEnabled;
 
-  const countryConfig = useMemo(() => getPaymentCountryConfig(country), [country]);
+  const hasCountry = country.trim().length > 0;
+  const countryConfig = useMemo(() => getPaymentCountryConfig(country || 'Kenya'), [country]);
 
   // Only show payment methods that are actually configured or supported for the selected country
   const availableMethods = useMemo(() => {
+    if (!hasCountry) return [];
     if (!providerConfig) return countryConfig.defaultMethods;
     const configured = countryConfig.defaultMethods.filter((m) =>
       m.provider === 'mpesa' ? providerConfig.mpesaConfigured : providerConfig.flutterwaveConfigured
     );
     // Keep the country's real supported gateway options selectable even if env keys are pending setup
     return configured.length > 0 ? configured : countryConfig.defaultMethods;
-  }, [countryConfig, providerConfig]);
+  }, [hasCountry, countryConfig, providerConfig]);
 
   useEffect(() => {
-    if (!availableMethods.some((m) => m.id === method)) {
-      setMethod(availableMethods[0]?.id || '');
+    if (!hasCountry) {
+      setMethod('');
+      return;
     }
-  }, [availableMethods, method]);
+    if (method && !availableMethods.some((m) => m.id === method)) {
+      setMethod('');
+    }
+  }, [hasCountry, availableMethods, method]);
 
   useEffect(() => {
     void fetchPaymentConfig().then(setProviderConfig);
@@ -112,6 +107,7 @@ export function PaymentScreen({
 
   const loadRates = useCallback(
     async (targetCountry: string, forceRefresh = false) => {
+      if (!targetCountry.trim()) return;
       setFxLoading(true);
       try {
         const data = await fetchExchangeRates(targetCountry, feeUsd, forceRefresh);
@@ -124,14 +120,15 @@ export function PaymentScreen({
   );
 
   useEffect(() => {
-    void loadRates(country, false);
-  }, [country, loadRates]);
+    if (hasCountry) {
+      void loadRates(country, false);
+    }
+  }, [hasCountry, country, loadRates]);
 
-  const selectedMethodObj =
-    availableMethods.find((m) => m.id === method) || availableMethods[0];
+  const selectedMethodObj = availableMethods.find((m) => m.id === method);
   const requiresPhone = Boolean(selectedMethodObj?.requiresPhone);
   const isKenyaMpesa =
-    countryConfig.name === 'Kenya' && selectedMethodObj?.provider === 'mpesa';
+    hasCountry && countryConfig.name === 'Kenya' && selectedMethodObj?.provider === 'mpesa';
 
   const gatewayReady = providerConfig
     ? isKenyaMpesa
@@ -152,7 +149,15 @@ export function PaymentScreen({
       : 'Configured fallback rate';
 
   const handleInitiatePayment = async () => {
-    if (!userRecord || !selectedMethodObj) return;
+    if (!userRecord) return;
+    if (!hasCountry) {
+      setError('Please select your country.');
+      return;
+    }
+    if (!selectedMethodObj) {
+      setError('Please select a payment method.');
+      return;
+    }
     setError('');
     setStatusMessage('');
 
@@ -398,10 +403,12 @@ export function PaymentScreen({
           value={country}
           onChange={(e) => {
             setCountry(e.target.value);
+            setMethod('');
             setError('');
           }}
           className="w-full h-12 rounded-2xl bg-[#F7F5F5] px-4 text-sm text-[#242124] outline-none focus:border-[#A94F68] border border-transparent"
         >
+          <option value="">Select country</option>
           {PAYMENT_COUNTRIES.map((c) => (
             <option key={c.name} value={c.name}>
               {c.flag} {c.name} ({c.currency})
@@ -418,12 +425,14 @@ export function PaymentScreen({
         <select
           id="payment-method"
           value={method}
+          disabled={!hasCountry}
           onChange={(e) => {
             setMethod(e.target.value);
             setError('');
           }}
-          className="w-full h-12 rounded-2xl bg-[#F7F5F5] px-4 text-sm text-[#242124] outline-none focus:border-[#A94F68] border border-transparent"
+          className="w-full h-12 rounded-2xl bg-[#F7F5F5] px-4 text-sm text-[#242124] outline-none focus:border-[#A94F68] border border-transparent disabled:opacity-60"
         >
+          <option value="">{hasCountry ? 'Select payment method' : 'Select country first'}</option>
           {availableMethods.map((m) => (
             <option key={m.id} value={m.id}>
               {m.label}
@@ -444,10 +453,11 @@ export function PaymentScreen({
         <input
           id="payment-phone"
           type="tel"
+          autoComplete="off"
           maxLength={25}
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
-          placeholder={isKenyaMpesa ? '254712345678' : `${countryConfig.callingCode}700000000`}
+          placeholder="Enter phone number"
           className="w-full h-12 rounded-2xl bg-[#F7F5F5] px-4 text-sm text-[#242124] tabular-nums outline-none focus:border-[#A94F68] border border-transparent"
         />
       </div>
@@ -458,31 +468,39 @@ export function PaymentScreen({
           <span className="text-[#5E575D]">Agency Fee</span>
           <span className="font-semibold text-[#242124] tabular-nums">USD {feeUsd.toFixed(2)}</span>
         </div>
-        <div className="flex items-center justify-between">
-          <span className="text-sm font-semibold text-[#242124]">Your Payment Amount</span>
-          <span className="font-display text-xl font-bold text-[#A94F68] tabular-nums">
-            {formattedLocalAmount}
-          </span>
-        </div>
-        <div className="pt-2 border-t border-[#EBE2E2] flex items-center justify-between gap-2 text-[11px] text-[#777078]">
-          <div className="space-y-0.5 tabular-nums">
-            <p>
-              1 USD = {exchangeRate.toLocaleString('en-US', { maximumFractionDigits: 4 })}{' '}
-              {countryConfig.currency} ({rateSourceLabel})
-            </p>
-            <p>Exchange rate last updated: {formatRateDate(fxData.updatedAt)}</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => void loadRates(country, true)}
-            disabled={fxLoading}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-[#A94F68] hover:text-[#8D3E54] cursor-pointer shrink-0 disabled:opacity-60"
-            aria-label="Refresh exchange rate"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${fxLoading ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
-          </button>
-        </div>
+        {hasCountry ? (
+          <>
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-semibold text-[#242124]">Your Payment Amount</span>
+              <span className="font-display text-xl font-bold text-[#A94F68] tabular-nums">
+                {formattedLocalAmount}
+              </span>
+            </div>
+            <div className="pt-2 border-t border-[#EBE2E2] flex items-center justify-between gap-2 text-[11px] text-[#777078]">
+              <div className="space-y-0.5 tabular-nums">
+                <p>
+                  1 USD = {exchangeRate.toLocaleString('en-US', { maximumFractionDigits: 4 })}{' '}
+                  {countryConfig.currency} ({rateSourceLabel})
+                </p>
+                <p>Exchange rate last updated: {formatRateDate(fxData.updatedAt)}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadRates(country, true)}
+                disabled={fxLoading}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#A94F68] hover:text-[#8D3E54] cursor-pointer shrink-0 disabled:opacity-60"
+                aria-label="Refresh exchange rate"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${fxLoading ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
+              </button>
+            </div>
+          </>
+        ) : (
+          <p className="text-xs text-[#777078] pt-1 border-t border-[#EBE2E2]">
+            Select your country above to view the local currency amount and payment methods.
+          </p>
+        )}
       </div>
 
       {!gatewayReady && (
@@ -505,7 +523,7 @@ export function PaymentScreen({
         onClick={handleInitiatePayment}
         className="w-full h-12 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer tabular-nums"
       >
-        <span>Proceed to Pay {formattedLocalAmount}</span>
+        <span>{hasCountry ? `Proceed to Pay ${formattedLocalAmount}` : `Proceed to Pay USD ${feeUsd.toFixed(2)}`}</span>
       </button>
 
       <p className="flex items-center justify-center gap-1.5 text-[11px] text-[#777078] text-center">
