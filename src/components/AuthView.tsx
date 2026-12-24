@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Eye, EyeOff, Loader2, Lock, ShieldAlert } from 'lucide-react';
 import { CountryInfo } from '../types';
 import { useAuth } from '../context/AuthContext';
@@ -16,6 +16,14 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
   const { registerWithEmail, loginWithEmail, sendResetEmail } = useAuth();
   const [mode, setMode] = useState<'login' | 'register' | 'forgot'>(initialMode);
 
+  useEffect(() => {
+    setMode(initialMode);
+    setError('');
+    setInfo('');
+    setPassword('');
+    setConfirmPassword('');
+  }, [initialMode]);
+
   const [fullName, setFullName] = useState('');
   const [country, setCountry] = useState('Kenya');
   const [callingCode, setCallingCode] = useState('+254');
@@ -29,6 +37,19 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
+
+  const switchMode = (nextMode: 'login' | 'register' | 'forgot') => {
+    setMode(nextMode);
+    setError('');
+    setInfo('');
+    setPassword('');
+    setConfirmPassword('');
+    if (nextMode === 'login') {
+      window.history.replaceState({}, '', '/login');
+    } else if (nextMode === 'register') {
+      window.history.replaceState({}, '', '/register');
+    }
+  };
 
   const handleCountryChange = (info: CountryInfo) => {
     setCountry(info.name);
@@ -66,6 +87,7 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
       setSubmitting(true);
       try {
         await loginWithEmail(email, password);
+        setPassword('');
         onSuccess();
       } catch (err) {
         setError(extractSafeErrorMessage(err));
@@ -110,6 +132,8 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
         role: 'job_seeker',
         privacyConsent,
       });
+      setPassword('');
+      setConfirmPassword('');
       onSuccess();
     } catch (err) {
       setError(extractSafeErrorMessage(err));
@@ -167,13 +191,15 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form key={mode} onSubmit={handleSubmit} className="space-y-4">
             {mode === 'register' && (
               <>
                 <div className="space-y-1.5">
                   <label className="block text-sm font-semibold text-[#242124]">Full name</label>
                   <input
                     type="text"
+                    name="name"
+                    autoComplete="name"
                     required
                     maxLength={120}
                     value={fullName}
@@ -194,6 +220,8 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
                     <label className="block text-sm font-semibold text-[#242124]">Code</label>
                     <input
                       type="text"
+                      name="tel-country-code"
+                      autoComplete="tel-country-code"
                       maxLength={10}
                       value={callingCode}
                       onChange={(e) => setCallingCode(e.target.value)}
@@ -204,6 +232,8 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
                     <label className="block text-sm font-semibold text-[#242124]">Phone number</label>
                     <input
                       type="tel"
+                      name="tel-national"
+                      autoComplete="tel-national"
                       required
                       maxLength={30}
                       value={phone}
@@ -220,6 +250,8 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
               <label className="block text-sm font-semibold text-[#242124]">Email address</label>
               <input
                 type="email"
+                name="email"
+                autoComplete="email"
                 required
                 maxLength={160}
                 value={email}
@@ -235,6 +267,8 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
                 <div className="relative">
                   <input
                     type={showPassword ? 'text' : 'password'}
+                    name="password"
+                    autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -259,6 +293,8 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
                   <label className="block text-sm font-semibold text-[#242124]">Confirm password</label>
                   <input
                     type={showPassword ? 'text' : 'password'}
+                    name="confirm-password"
+                    autoComplete="new-password"
                     required
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
@@ -305,22 +341,14 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
               <>
                 <button
                   type="button"
-                  onClick={() => {
-                    setMode('forgot');
-                    setError('');
-                    setInfo('');
-                  }}
+                  onClick={() => switchMode('forgot')}
                   className="hover:text-[#A94F68] font-medium cursor-pointer"
                 >
                   Forgot password?
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setMode('register');
-                    setError('');
-                    setInfo('');
-                  }}
+                  onClick={() => switchMode('register')}
                   className="text-[#A94F68] font-semibold cursor-pointer"
                 >
                   Create an account
@@ -330,11 +358,7 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
             {mode === 'register' && (
               <button
                 type="button"
-                onClick={() => {
-                  setMode('login');
-                  setError('');
-                  setInfo('');
-                }}
+                onClick={() => switchMode('login')}
                 className="mx-auto text-[#A94F68] font-semibold cursor-pointer"
               >
                 Already have an account? Sign in
@@ -343,11 +367,7 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
             {mode === 'forgot' && (
               <button
                 type="button"
-                onClick={() => {
-                  setMode('login');
-                  setError('');
-                  setInfo('');
-                }}
+                onClick={() => switchMode('login')}
                 className="mx-auto text-[#A94F68] font-semibold cursor-pointer"
               >
                 Back to sign in

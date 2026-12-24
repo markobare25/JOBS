@@ -22,6 +22,8 @@ export interface UserRecord {
   country?: string;
   callingCode?: string;
   phone?: string;
+  phoneCode?: string;
+  phoneNumber?: string;
   role: UserRole;
   accountStatus: AccountStatus;
   profileCompleted: boolean;

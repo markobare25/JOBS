@@ -62,13 +62,15 @@ service cloud.firestore {
     // Validation Blueprints
     function isValidUser(data, userId) {
       return data.keys().hasAll(['uid', 'fullName', 'email', 'role', 'accountStatus', 'profileCompleted', 'paymentStatus', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'fullName', 'email', 'country', 'callingCode', 'phone', 'role', 'accountStatus', 'profileCompleted', 'paymentStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'fullName', 'email', 'country', 'callingCode', 'phone', 'phoneCode', 'phoneNumber', 'role', 'accountStatus', 'profileCompleted', 'paymentStatus', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
         && data.email is string && data.email.size() <= 160
         && isOptionalString(data, 'country', 80)
         && isOptionalString(data, 'callingCode', 10)
         && isOptionalString(data, 'phone', 30)
+        && isOptionalString(data, 'phoneCode', 10)
+        && isOptionalString(data, 'phoneNumber', 30)
         && data.role in ['job_seeker', 'employer', 'admin']
         && data.accountStatus in ['active', 'suspended', 'pending_review']
         && data.profileCompleted is bool
@@ -371,7 +373,7 @@ service cloud.firestore {
             && incoming().role == existing().role
             && incoming().accountStatus == existing().accountStatus
             && incoming().paymentStatus == existing().paymentStatus
-            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'country', 'callingCode', 'phone', 'profileCompleted', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'country', 'callingCode', 'phone', 'phoneCode', 'phoneNumber', 'profileCompleted', 'updatedAt'])
           )
         );
       allow delete: if isValidId(userId) && isAdmin();

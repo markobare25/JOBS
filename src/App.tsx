@@ -16,14 +16,58 @@ import { JobRecord, SAMPLE_DEMO_JOBS } from './types';
 
 type PublicView = 'welcome' | 'auth' | 'jobs' | 'visa' | 'hiring';
 
+function readRouteFromLocation(): { view: PublicView; mode: 'login' | 'register' } {
+  const path = window.location.pathname.toLowerCase();
+  if (path === '/login') return { view: 'auth', mode: 'login' };
+  if (path === '/register') return { view: 'auth', mode: 'register' };
+  if (path === '/jobs') return { view: 'jobs', mode: 'login' };
+  if (path === '/visa') return { view: 'visa', mode: 'login' };
+  if (path === '/hiring') return { view: 'hiring', mode: 'login' };
+  return { view: 'welcome', mode: 'register' };
+}
+
+function pathForRoute(view: PublicView, mode: 'login' | 'register'): string {
+  if (view === 'auth') return mode === 'login' ? '/login' : '/register';
+  if (view === 'jobs') return '/jobs';
+  if (view === 'visa') return '/visa';
+  if (view === 'hiring') return '/hiring';
+  return '/';
+}
+
 function AppContent() {
-  const { firebaseUser, userRecord, platformSettings, authReady } = useAuth();
-  const [publicView, setPublicView] = useState<PublicView>('welcome');
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('register');
+  const { firebaseUser, userRecord, platformSettings, authReady, profileError, refreshUserState, logout } = useAuth();
+  const initialRoute = readRouteFromLocation();
+  const [publicView, setPublicView] = useState<PublicView>(initialRoute.view);
+  const [authMode, setAuthMode] = useState<'login' | 'register'>(initialRoute.mode);
   const [selectedPublicJob, setSelectedPublicJob] = useState<JobRecord | null>(null);
   const [initialCategory, setInitialCategory] = useState<string>('All');
   const [initialCountry, setInitialCountry] = useState<string>('All');
   const [jobs, setJobs] = useState<JobRecord[]>(SAMPLE_DEMO_JOBS);
+
+  const navigate = useCallback((view: PublicView, mode: 'login' | 'register' = authMode) => {
+    setAuthMode(mode);
+    setPublicView(view);
+    const nextPath = pathForRoute(view, mode);
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath);
+    }
+  }, [authMode]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const next = readRouteFromLocation();
+      setPublicView(next.view);
+      setAuthMode(next.mode);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    if (firebaseUser && userRecord && (window.location.pathname === '/login' || window.location.pathname === '/register')) {
+      window.history.replaceState({}, '', '/');
+    }
+  }, [firebaseUser, userRecord]);
 
   const loadApprovedJobs = useCallback(async () => {
     try {
@@ -40,11 +84,38 @@ function AppContent() {
     void loadApprovedJobs();
   }, [loadApprovedJobs]);
 
-  if (!authReady) {
+  if (!authReady || (firebaseUser && !userRecord && !profileError && publicView !== 'auth')) {
     return (
       <div className="min-h-screen bg-[#F7F5F5] flex flex-col items-center justify-center gap-3 text-[#777078]">
         <Loader2 className="w-7 h-7 animate-spin text-[#A94F68]" />
         <p className="font-display text-sm font-medium text-[#242124]">Loading Terralink Careers...</p>
+      </div>
+    );
+  }
+
+  if (firebaseUser && !userRecord && profileError) {
+    return (
+      <div className="min-h-screen bg-[#F7F5F5] flex items-center justify-center p-4">
+        <div className="max-w-md w-full bg-white rounded-[28px] border border-[#EBE2E2] p-6 text-center space-y-4">
+          <p className="font-display text-lg font-bold text-[#242124]">Unable to load your profile</p>
+          <p className="text-sm text-[#777078]">{profileError}</p>
+          <div className="flex items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => void refreshUserState()}
+              className="rounded-full bg-[#A94F68] text-white font-semibold text-sm px-6 py-2.5 cursor-pointer"
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              onClick={() => void logout()}
+              className="rounded-full border border-[#EBE2E2] text-[#242124] font-semibold text-sm px-6 py-2.5 cursor-pointer"
+            >
+              Sign out
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -64,8 +135,8 @@ function AppContent() {
       <>
         <AuthView
           initialMode={authMode}
-          onBack={() => setPublicView('welcome')}
-          onSuccess={() => setPublicView('welcome')}
+          onBack={() => navigate('welcome')}
+          onSuccess={() => navigate('welcome')}
         />
         <FloatingWhatsApp />
       </>
@@ -79,7 +150,7 @@ function AppContent() {
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
             <button
               type="button"
-              onClick={() => setPublicView('welcome')}
+              onClick={() => navigate('welcome')}
               className="inline-flex items-center gap-2 text-sm font-semibold text-[#242124] hover:text-[#A94F68] cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -87,10 +158,7 @@ function AppContent() {
             </button>
             <button
               type="button"
-              onClick={() => {
-                setAuthMode('login');
-                setPublicView('auth');
-              }}
+              onClick={() => navigate('auth', 'login')}
               className="rounded-full bg-[#A94F68] text-white font-semibold text-xs px-5 py-2.5 cursor-pointer whitespace-nowrap"
             >
               Login
@@ -116,8 +184,7 @@ function AppContent() {
           onRedirectToPayment={() => {}}
           onRedirectToAuth={() => {
             setSelectedPublicJob(null);
-            setAuthMode('register');
-            setPublicView('auth');
+            navigate('auth', 'register');
           }}
         />
         <FloatingWhatsApp />
@@ -132,7 +199,7 @@ function AppContent() {
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
             <button
               type="button"
-              onClick={() => setPublicView('welcome')}
+              onClick={() => navigate('welcome')}
               className="inline-flex items-center gap-2 text-sm font-semibold text-[#242124] hover:text-[#A94F68] cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -140,10 +207,7 @@ function AppContent() {
             </button>
             <button
               type="button"
-              onClick={() => {
-                setAuthMode('register');
-                setPublicView('auth');
-              }}
+              onClick={() => navigate('auth', 'register')}
               className="rounded-full bg-[#A94F68] text-white font-semibold text-xs px-5 py-2.5 cursor-pointer whitespace-nowrap"
             >
               Get Started
@@ -152,7 +216,7 @@ function AppContent() {
         </header>
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
           <VisaServicesView
-            onOpenSupport={() => setPublicView('hiring')}
+            onOpenSupport={() => navigate('hiring')}
           />
         </main>
         <FloatingWhatsApp />
@@ -167,7 +231,7 @@ function AppContent() {
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
             <button
               type="button"
-              onClick={() => setPublicView('welcome')}
+              onClick={() => navigate('welcome')}
               className="inline-flex items-center gap-2 text-sm font-semibold text-[#242124] hover:text-[#A94F68] cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -175,10 +239,7 @@ function AppContent() {
             </button>
             <button
               type="button"
-              onClick={() => {
-                setAuthMode('login');
-                setPublicView('auth');
-              }}
+              onClick={() => navigate('auth', 'login')}
               className="rounded-full bg-[#A94F68] text-white font-semibold text-xs px-5 py-2.5 cursor-pointer whitespace-nowrap"
             >
               Login
@@ -198,17 +259,14 @@ function AppContent() {
       <WelcomeView
         settings={platformSettings}
         sampleJobs={jobs}
-        onStartJobSeeker={(mode = 'register') => {
-          setAuthMode(mode);
-          setPublicView('auth');
-        }}
-        onContactHiring={() => setPublicView('hiring')}
+        onStartJobSeeker={(mode = 'register') => navigate('auth', mode)}
+        onContactHiring={() => navigate('hiring')}
         onBrowseJobs={(cat, ctry) => {
           setInitialCategory(cat || 'All');
           setInitialCountry(ctry || 'All');
-          setPublicView('jobs');
+          navigate('jobs');
         }}
-        onOpenVisa={() => setPublicView('visa')}
+        onOpenVisa={() => navigate('visa')}
         onSelectJob={setSelectedPublicJob}
       />
       <JobDetailModal
@@ -222,8 +280,7 @@ function AppContent() {
         onRedirectToPayment={() => {}}
         onRedirectToAuth={() => {
           setSelectedPublicJob(null);
-          setAuthMode('register');
-          setPublicView('auth');
+          navigate('auth', 'register');
         }}
       />
       <FloatingWhatsApp />

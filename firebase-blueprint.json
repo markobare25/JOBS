@@ -11,6 +11,8 @@
         "country": { "type": "string", "maxLength": 80 },
         "callingCode": { "type": "string", "maxLength": 10 },
         "phone": { "type": "string", "maxLength": 30 },
+        "phoneCode": { "type": "string", "maxLength": 10 },
+        "phoneNumber": { "type": "string", "maxLength": 30 },
         "role": { "type": "string", "enum": ["job_seeker", "employer", "admin"] },
         "accountStatus": { "type": "string", "enum": ["active", "suspended", "pending_review"] },
         "profileCompleted": { "type": "boolean" },

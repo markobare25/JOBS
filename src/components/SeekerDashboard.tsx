@@ -169,7 +169,10 @@ export function SeekerDashboard({ jobs }: SeekerDashboardProps) {
         senderId: firebaseUser.uid,
         senderName: clampString(userRecord.fullName, 120),
         senderEmail: clampString(userRecord.email, 160),
-        senderPhone: clampString(`${userRecord.callingCode || ''} ${userRecord.phone || ''}`.trim(), 30),
+        senderPhone: clampString(
+          `${userRecord.phoneCode || userRecord.callingCode || ''} ${userRecord.phoneNumber || userRecord.phone || ''}`.trim(),
+          30
+        ),
         senderRole: 'job_seeker',
         recipientId: 'admin',
         subject: clampString(subject, 180),

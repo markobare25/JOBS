@@ -38,7 +38,7 @@ export function SeekerProfileForm({ onSubmitted }: SeekerProfileFormProps) {
   );
   const [phone, setPhone] = useState(
     seekerProfile?.phone ||
-      `${userRecord?.callingCode || ''} ${userRecord?.phone || ''}`.trim()
+      `${userRecord?.phoneCode || userRecord?.callingCode || ''} ${userRecord?.phoneNumber || userRecord?.phone || ''}`.trim()
   );
   const [email, setEmail] = useState(seekerProfile?.email || userRecord?.email || firebaseUser?.email || '');
   const [currentLocation, setCurrentLocation] = useState(seekerProfile?.currentLocation || '');

@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   browserLocalPersistence,
   createUserWithEmailAndPassword,
@@ -45,6 +45,7 @@ interface AuthContextValue {
   employerProfile: EmployerProfile | null;
   platformSettings: PlatformSettings;
   authReady: boolean;
+  profileError: string | null;
   isAdmin: boolean;
   emailVerified: boolean;
   registerWithEmail: (payload: RegisterPayload) => Promise<void>;
@@ -67,6 +68,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [employerProfile, setEmployerProfile] = useState<EmployerProfile | null>(null);
   const [platformSettings, setPlatformSettings] = useState<PlatformSettings>(DEFAULT_PLATFORM_SETTINGS);
   const [authReady, setAuthReady] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const persistencePromiseRef = useRef<Promise<void> | null>(null);
+  const registeringUidRef = useRef<string | null>(null);
+
+  const ensurePersistence = useCallback(() => {
+    if (!persistencePromiseRef.current) {
+      persistencePromiseRef.current = setPersistence(auth, browserLocalPersistence).catch(() => {});
+    }
+    return persistencePromiseRef.current;
+  }, []);
 
   const loadPlatformSettings = useCallback(async () => {
     try {
@@ -119,118 +130,174 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    void setPersistence(auth, browserLocalPersistence).catch(() => {});
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+
     void testConnection();
     void loadPlatformSettings();
 
-    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
-      setFirebaseUser(fbUser);
-      if (fbUser) {
-        try {
-          await loadUserDocuments(fbUser);
-        } catch (err) {
-          console.error('Failed to load profile documents:', err);
+    void ensurePersistence().then(() => {
+      if (!active) return;
+      unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+        if (!active) return;
+        setProfileError(null);
+        setFirebaseUser(fbUser);
+
+        if (fbUser) {
+          // While a brand-new registration is writing users/{uid}, let registerWithEmail
+          // finish its Firestore write before reading so there is no race condition.
+          if (registeringUidRef.current === fbUser.uid) {
+            setAuthReady(true);
+            return;
+          }
+          try {
+            const record = await loadUserDocuments(fbUser);
+            if (!active) return;
+            if (!record) {
+              // Recover gracefully if an Auth user exists without a Firestore users/{uid} doc
+              // (for instance if an earlier registration was interrupted). Never overwrites existing docs.
+              const fallbackName = (fbUser.displayName || fbUser.email?.split('@')[0] || 'Job Seeker')
+                .trim()
+                .slice(0, 120);
+              const safeName = fallbackName.length >= 2 ? fallbackName : 'Job Seeker';
+              await setDoc(doc(db, 'users', fbUser.uid), {
+                uid: fbUser.uid,
+                fullName: safeName,
+                email: (fbUser.email || '').trim().toLowerCase().slice(0, 160),
+                country: 'Kenya',
+                callingCode: '+254',
+                phone: '',
+                phoneCode: '+254',
+                phoneNumber: '',
+                role: 'job_seeker',
+                accountStatus: 'active',
+                profileCompleted: false,
+                paymentStatus: 'unpaid',
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+              if (active) {
+                await loadUserDocuments(fbUser);
+              }
+            }
+          } catch (err) {
+            console.error('Failed to load profile documents:', err);
+            if (active) {
+              setProfileError(
+                'We could not load your profile from the database. Please check your connection and try again.'
+              );
+            }
+          }
+        } else {
+          setUserRecord(null);
+          setSeekerProfile(null);
+          setEmployerProfile(null);
         }
-      } else {
-        setUserRecord(null);
-        setSeekerProfile(null);
-        setEmployerProfile(null);
-      }
-      setAuthReady(true);
+        if (active) setAuthReady(true);
+      });
     });
-    return unsubscribe;
-  }, [loadPlatformSettings, loadUserDocuments]);
+
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [ensurePersistence, loadPlatformSettings, loadUserDocuments]);
 
   const registerWithEmail = useCallback(async (payload: RegisterPayload) => {
-    await setPersistence(auth, browserLocalPersistence).catch(() => {});
+    await ensurePersistence();
+    setProfileError(null);
     const cred = await createUserWithEmailAndPassword(auth, payload.email.trim(), payload.password);
     const fbUser = cred.user;
-    try {
-      await updateProfile(fbUser, { displayName: payload.fullName.trim() });
-    } catch {
-      // Non-fatal: full name is also stored in the Firestore profile
-    }
-
-    const initialRole: UserRole =
-      fbUser.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase() && fbUser.emailVerified
-        ? 'admin'
-        : payload.role;
-
-    const newUser: Omit<UserRecord, 'createdAt' | 'updatedAt'> & { createdAt: unknown; updatedAt: unknown } = {
-      uid: fbUser.uid,
-      fullName: payload.fullName.trim().slice(0, 120),
-      email: (fbUser.email || payload.email).trim().toLowerCase().slice(0, 160),
-      country: payload.country.trim().slice(0, 80),
-      callingCode: payload.callingCode.trim().slice(0, 10),
-      phone: payload.phone.trim().slice(0, 30),
-      role: initialRole,
-      accountStatus: 'active',
-      profileCompleted: false,
-      paymentStatus: 'unpaid',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
+    registeringUidRef.current = fbUser.uid;
 
     try {
-      await setDoc(doc(db, 'users', fbUser.uid), newUser);
-      if (payload.role === 'employer' && payload.companyName?.trim()) {
-        await setDoc(doc(db, 'employers', fbUser.uid), {
-          uid: fbUser.uid,
-          companyName: payload.companyName.trim().slice(0, 140),
-          country: payload.country.trim().slice(0, 80),
-          industry: 'General',
-          contactName: payload.fullName.trim().slice(0, 120),
-          contactEmail: (fbUser.email || payload.email).trim().toLowerCase().slice(0, 160),
-          contactPhone: `${payload.callingCode} ${payload.phone}`.trim().slice(0, 30),
-          verified: false,
-          approvalStatus: 'pending',
+      const cleanName = payload.fullName.trim().slice(0, 120);
+      const cleanCountry = payload.country.trim().slice(0, 80);
+      const cleanPhoneCode = payload.callingCode.trim().slice(0, 10);
+      const cleanPhoneNumber = payload.phone.trim().slice(0, 30);
+      const cleanEmail = (fbUser.email || payload.email).trim().toLowerCase().slice(0, 160);
+
+      try {
+        await updateProfile(fbUser, { displayName: cleanName });
+      } catch {
+        // Non-fatal: full name is also persisted in Firestore users/{uid}
+      }
+
+      const initialRole: UserRole =
+        fbUser.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase() && fbUser.emailVerified
+          ? 'admin'
+          : 'job_seeker';
+
+      const newUser: Omit<UserRecord, 'createdAt' | 'updatedAt'> & { createdAt: unknown; updatedAt: unknown } = {
+        uid: fbUser.uid,
+        fullName: cleanName,
+        email: cleanEmail,
+        country: cleanCountry,
+        callingCode: cleanPhoneCode,
+        phone: cleanPhoneNumber,
+        phoneCode: cleanPhoneCode,
+        phoneNumber: cleanPhoneNumber,
+        role: initialRole,
+        accountStatus: 'active',
+        profileCompleted: false,
+        paymentStatus: 'unpaid',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+
+      try {
+        await setDoc(doc(db, 'users', fbUser.uid), newUser);
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, `users/${fbUser.uid}`);
+      }
+
+      // Non-fatal welcome notification
+      try {
+        const notifId = makeUniqueId('notif');
+        await setDoc(doc(db, 'notifications', notifId), {
+          id: notifId,
+          userId: fbUser.uid,
+          title: 'Welcome to Terralink Careers',
+          body: 'Your account is ready. Please verify your email and complete your employment profile to unlock applications.',
+          type: 'account',
+          read: false,
           createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // Non-fatal
+      }
+
+      try {
+        await sendEmailVerification(fbUser);
+      } catch {
+        // Non-fatal if verification email is rate-limited
+      }
+
+      // Send Telegram notification to recruitment owner (non-blocking, duplicate-protected on server)
+      if (payload.privacyConsent) {
+        void notifyTelegramApplicant({
+          eventType: 'registration',
+          applicantId: fbUser.uid,
+          fullName: cleanName,
+          country: cleanCountry,
+          phone: `${cleanPhoneCode} ${cleanPhoneNumber}`.trim(),
+          email: cleanEmail,
+          profileStatus: 'Pending',
+          privacyConsent: true,
+          dedupeKey: `registration:${fbUser.uid}`,
         });
       }
-      const notifId = makeUniqueId('notif');
-      await setDoc(doc(db, 'notifications', notifId), {
-        id: notifId,
-        userId: fbUser.uid,
-        title: 'Welcome to Terralink Careers',
-        body:
-          payload.role === 'employer'
-            ? 'Your employer account has been created. Verify your email and complete your company profile to submit jobs.'
-            : 'Your account is ready. Please verify your email and complete your employment profile to unlock applications.',
-        type: 'account',
-        read: false,
-        createdAt: serverTimestamp(),
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `users/${fbUser.uid}`);
-    }
 
-    try {
-      await sendEmailVerification(fbUser);
-    } catch {
-      // Non-fatal if verification email is rate-limited
+      setFirebaseUser(fbUser);
+      await loadUserDocuments(fbUser);
+    } finally {
+      registeringUidRef.current = null;
     }
-
-    // Send Telegram notification to recruitment owner (non-blocking, duplicate-protected on server)
-    if (payload.role === 'job_seeker' && payload.privacyConsent) {
-      void notifyTelegramApplicant({
-        eventType: 'registration',
-        applicantId: fbUser.uid,
-        fullName: payload.fullName.trim(),
-        country: payload.country.trim(),
-        phone: `${payload.callingCode} ${payload.phone}`.trim(),
-        email: (fbUser.email || payload.email).trim().toLowerCase(),
-        profileStatus: 'Pending',
-        privacyConsent: true,
-        dedupeKey: `registration:${fbUser.uid}`,
-      });
-    }
-
-    await loadUserDocuments(fbUser);
-  }, [loadUserDocuments]);
+  }, [ensurePersistence, loadUserDocuments]);
 
   const loginWithEmail = useCallback(async (email: string, password: string) => {
-    await setPersistence(auth, browserLocalPersistence).catch(() => {});
+    await ensurePersistence();
+    setProfileError(null);
     const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
     const existing = await loadUserDocuments(cred.user);
 
@@ -250,6 +317,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           country: 'Kenya',
           callingCode: '+254',
           phone: '',
+          phoneCode: '+254',
+          phoneNumber: '',
           role: 'job_seeker',
           accountStatus: 'active',
           profileCompleted: false,
@@ -262,13 +331,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       await loadUserDocuments(fbUser);
     }
-  }, [loadUserDocuments]);
+    setFirebaseUser(cred.user);
+  }, [ensurePersistence, loadUserDocuments]);
 
   const logout = useCallback(async () => {
     await signOut(auth);
+    // Remove any stale app-level user/profile cache entries without touching Firebase internals
+    const staleKeys = ['terralink_user', 'user', 'currentUser', 'userProfile', 'authUser'];
+    try {
+      for (const key of staleKeys) {
+        window.localStorage.removeItem(key);
+        window.sessionStorage.removeItem(key);
+      }
+    } catch {
+      // Ignore storage access errors in restricted iframes
+    }
+    setFirebaseUser(null);
     setUserRecord(null);
     setSeekerProfile(null);
     setEmployerProfile(null);
+    setProfileError(null);
+    if (window.location.pathname !== '/login') {
+      window.history.pushState({}, '', '/login');
+    }
+    window.dispatchEvent(new PopStateEvent('popstate'));
   }, []);
 
   const sendResetEmail = useCallback(async (email: string) => {
@@ -303,6 +389,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         employerProfile,
         platformSettings,
         authReady,
+        profileError,
         isAdmin,
         emailVerified: Boolean(firebaseUser?.emailVerified),
         registerWithEmail,
