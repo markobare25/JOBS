@@ -158,6 +158,18 @@ export function SeekerProfileForm({ onSubmitted }: SeekerProfileFormProps) {
       if (docType === 'cv') {
         setCvFileName(file.name);
         setCvUrl(downloadUrl);
+        void notifyTelegramApplicant({
+          eventType: 'cv_uploaded',
+          applicantId: firebaseUser.uid,
+          fullName: clampString(fullName || userRecord?.fullName || 'Candidate', 120),
+          country: clampString(countryOfResidence || userRecord?.country || 'Kenya', 80),
+          phone: clampString(phone, 30),
+          email: clampString(email || userRecord?.email || '', 160),
+          preferredJob: clampString(preferredJobTitle, 120),
+          cvUpdated: true,
+          privacyConsent: true,
+          dedupeKey: `cv_uploaded:${firebaseUser.uid}:${Date.now().toString(36)}`,
+        });
       }
 
       setUploadedStatus((prev) => ({
@@ -496,7 +508,7 @@ export function SeekerProfileForm({ onSubmitted }: SeekerProfileFormProps) {
       <div className="bg-white rounded-[24px] border border-[#EBE2E2] p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div className="flex items-center gap-2 text-xs text-[#777078]">
           <ShieldCheck className="w-4 h-4 text-[#A94F68] shrink-0" />
-          <span>Next step: Review your $5 agency registration fee in local currency.</span>
+          <span>Next step: Review your USD 10 agency registration fee in local currency.</span>
         </div>
         <button
           type="submit"

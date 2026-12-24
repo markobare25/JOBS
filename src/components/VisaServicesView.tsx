@@ -52,7 +52,7 @@ export function VisaServicesView({ services, onOpenSupport }: VisaServicesViewPr
         <div className="space-y-1 text-sm text-[#4A454B] leading-relaxed">
           <h2 className="font-display font-semibold text-[#242124]">Important Transparency Notice</h2>
           <p>
-            Paying the $5 USD agency registration fee covers platform profile verification and application access only. It does <strong>not</strong> guarantee an employment offer, visa approval, or immigration outcome. Visa applications and immigration advice are handled through appropriately authorized professionals or representatives in the destination country, and final decisions rest solely with government authorities.
+            Paying the one-time USD 10 agency registration fee (where applicable by country) covers platform profile verification and application access only. It does <strong>not</strong> guarantee an employment offer, visa approval, or immigration outcome. Visa applications and immigration advice are handled through appropriately authorized professionals or representatives in the destination country, and final decisions rest solely with government authorities.
           </p>
         </div>
       </section>

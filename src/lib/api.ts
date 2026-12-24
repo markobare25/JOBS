@@ -1,3 +1,5 @@
+import type { CompanyDirectoryRecord, JobRecord } from '../types';
+
 export interface ExchangeRateResponse {
   base: string;
   usdAmount: number;
@@ -9,6 +11,7 @@ export interface ExchangeRateResponse {
     currency: string;
     rate: number;
     localAmount: number;
+    feeExempt?: boolean;
   } | null;
 }
 
@@ -17,6 +20,7 @@ export interface PaymentProviderConfig {
   mpesaConfigured: boolean;
   webhookConfigured: boolean;
   mpesaEnvironment: 'sandbox' | 'production';
+  defaultFeeUsd?: number;
 }
 
 export interface InitiatedPaymentPayload {
@@ -41,7 +45,64 @@ export interface InitiatedPaymentPayload {
   };
 }
 
-export async function fetchExchangeRates(country: string, usdAmount = 5): Promise<ExchangeRateResponse> {
+export interface ExternalSourceStatus {
+  name: string;
+  ok: boolean;
+  count: number;
+  note?: string;
+}
+
+export interface ExternalOpportunitiesResponse {
+  jobs: JobRecord[];
+  companies: CompanyDirectoryRecord[];
+  sources: ExternalSourceStatus[];
+  lastVerifiedAt: string;
+}
+
+export async function fetchExternalOpportunities(params?: {
+  q?: string;
+  country?: string;
+  category?: string;
+  employmentType?: string;
+  workMode?: string;
+  internships?: boolean;
+}): Promise<ExternalOpportunitiesResponse> {
+  const sp = new URLSearchParams();
+  if (params?.q) sp.set('q', params.q);
+  if (params?.country && params.country !== 'All') sp.set('country', params.country);
+  if (params?.category && params.category !== 'All') sp.set('category', params.category);
+  if (params?.employmentType && params.employmentType !== 'All') sp.set('employmentType', params.employmentType);
+  if (params?.workMode && params.workMode !== 'All') sp.set('workMode', params.workMode);
+  if (params?.internships) sp.set('internships', 'true');
+  const query = sp.toString();
+  const res = await fetch(`/api/opportunities/search${query ? `?${query}` : ''}`);
+  if (!res.ok) {
+    throw new Error('Could not load live international opportunities.');
+  }
+  return (await res.json()) as ExternalOpportunitiesResponse;
+}
+
+export async function reportSuspiciousListing(payload: {
+  opportunityId: string;
+  opportunityTitle: string;
+  sourceName?: string;
+  reason: string;
+  details?: string;
+  reporterEmail?: string;
+}): Promise<{ ok: boolean; reportRef: string; telegramSent: boolean }> {
+  const res = await fetch('/api/opportunities/report', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || 'Could not submit report.');
+  }
+  return data;
+}
+
+export async function fetchExchangeRates(country: string, usdAmount = 10): Promise<ExchangeRateResponse> {
   const params = new URLSearchParams({
     country,
     usd: String(usdAmount),
@@ -62,6 +123,7 @@ export async function fetchPaymentConfig(): Promise<PaymentProviderConfig> {
       mpesaConfigured: false,
       webhookConfigured: false,
       mpesaEnvironment: 'sandbox',
+      defaultFeeUsd: 10,
     };
   }
   return (await res.json()) as PaymentProviderConfig;
@@ -75,6 +137,7 @@ export async function initiateServerPayment(payload: {
   method: string;
   phone?: string;
   usdAmount: number;
+  role?: string;
   idempotencyKey?: string;
 }): Promise<InitiatedPaymentPayload> {
   const res = await fetch('/api/payments/initiate', {
@@ -108,18 +171,35 @@ export async function verifyServerPayment(reference: string, transactionId?: str
   return data;
 }
 
+export type TelegramEventType =
+  | 'registration'
+  | 'profile_completed'
+  | 'profile_updated'
+  | 'cv_uploaded'
+  | 'employer_registered'
+  | 'company_verification_submitted'
+  | 'job_submitted'
+  | 'application_received'
+  | 'payment_confirmed';
+
 export async function notifyTelegramApplicant(payload: {
-  eventType: 'registration' | 'profile_completed' | 'profile_updated';
+  eventType: TelegramEventType;
   applicantId: string;
   fullName: string;
+  companyName?: string;
   country: string;
-  phone: string;
+  phone?: string;
   email: string;
+  website?: string;
+  registrationNumber?: string;
+  businessLicenseNumber?: string;
+  jobId?: string;
+  jobTitle?: string;
   preferredJob?: string;
   education?: string;
   experience?: string;
   qualifications?: string;
-  profileStatus: 'Completed' | 'Pending';
+  profileStatus?: 'Completed' | 'Pending';
   cvUpdated?: boolean;
   privacyConsent: boolean;
   dedupeKey?: string;
@@ -161,3 +241,54 @@ export async function submitVacancyEnquiry(payload: {
   return data;
 }
 
+export async function fetchOwnerVerifyPreview(type: string, id: string, token: string): Promise<{
+  valid: boolean;
+  type: 'employer' | 'job';
+  id: string;
+  item: {
+    type: 'employer' | 'job';
+    id: string;
+    title: string;
+    companyName: string;
+    country: string;
+    registrationNumber?: string;
+    businessLicenseNumber?: string;
+    contactName?: string;
+    email?: string;
+    phone?: string;
+    website?: string;
+    status: 'pending' | 'approved' | 'rejected';
+    reviewerNotes?: string;
+    submittedAt: string;
+    decidedAt?: string;
+  } | null;
+  ownerKeyConfigured: boolean;
+}> {
+  const sp = new URLSearchParams({ type, id, token });
+  const res = await fetch(`/api/owner/verify-preview?${sp.toString()}`);
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || 'Invalid verification link.');
+  }
+  return data;
+}
+
+export async function submitOwnerVerifyDecision(payload: {
+  type: 'employer' | 'job';
+  id: string;
+  token?: string;
+  passcode?: string;
+  decision: 'approved' | 'rejected';
+  reviewerNotes?: string;
+}): Promise<{ ok: boolean; status: 'approved' | 'rejected' }> {
+  const res = await fetch('/api/owner/verify-decision', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || 'Could not save verification decision.');
+  }
+  return data;
+}

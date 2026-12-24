@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   collection,
+  deleteDoc,
   doc,
   getDocs,
   limit,
@@ -13,9 +14,11 @@ import {
 import {
   AlertCircle,
   Bell,
+  Bookmark,
   Briefcase,
   CheckCircle2,
   CreditCard,
+  ExternalLink,
   FileText,
   Home,
   LogOut,
@@ -23,34 +26,45 @@ import {
   Plane,
   Search,
   Send,
+  Trash2,
   UserRound,
 } from 'lucide-react';
 import {
+  AGENCY_FEE_USD,
   ApplicationRecord,
+  CompanyDirectoryRecord,
+  CourseRecord,
   formatApplicationStatus,
   getFirstName,
   JobRecord,
   MessageRecord,
   NotificationRecord,
+  SavedOpportunityRecord,
+  ScholarshipRecord,
 } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { db, extractSafeErrorMessage, handleFirestoreError, OperationType } from '../lib/firebase';
-import { clampString, makeUniqueId } from '../lib/validation';
-import { JobsMarketplace } from './JobsMarketplace';
+import { notifyTelegramApplicant } from '../lib/api';
+import { clampString, isSafeHttpUrl, makeUniqueId } from '../lib/validation';
+import { OpportunityHub } from './OpportunityHub';
 import { JobCard } from './JobCard';
 import { JobDetailModal } from './JobDetailModal';
+import { ReportListingModal } from './ReportListingModal';
 import { SeekerProfileForm } from './SeekerProfileForm';
 import { PaymentScreen } from './PaymentScreen';
 import { VisaServicesView } from './VisaServicesView';
 
-type SeekerTab = 'home' | 'jobs' | 'applications' | 'messages' | 'profile' | 'payment' | 'visa' | 'notifications';
+type SeekerTab = 'home' | 'jobs' | 'saved' | 'applications' | 'messages' | 'profile' | 'payment' | 'visa' | 'notifications';
 
 interface SeekerDashboardProps {
   jobs: JobRecord[];
+  courses?: CourseRecord[];
+  scholarships?: ScholarshipRecord[];
+  companies?: CompanyDirectoryRecord[];
   onRefreshJobs: () => Promise<void>;
 }
 
-export function SeekerDashboard({ jobs }: SeekerDashboardProps) {
+export function SeekerDashboard({ jobs, courses = [], scholarships = [], companies = [] }: SeekerDashboardProps) {
   const {
     firebaseUser,
     isDemoMode,
@@ -66,8 +80,10 @@ export function SeekerDashboard({ jobs }: SeekerDashboardProps) {
   const [tab, setTab] = useState<SeekerTab>('home');
   const [selectedJob, setSelectedJob] = useState<JobRecord | null>(null);
   const [paymentContextJob, setPaymentContextJob] = useState<string | undefined>(undefined);
+  const [reportTarget, setReportTarget] = useState<{ id: string; title: string; sourceName?: string } | null>(null);
 
   const [applications, setApplications] = useState<ApplicationRecord[]>([]);
+  const [savedItems, setSavedItems] = useState<SavedOpportunityRecord[]>([]);
   const [messages, setMessages] = useState<MessageRecord[]>([]);
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [verificationMsg, setVerificationMsg] = useState('');
@@ -78,10 +94,17 @@ export function SeekerDashboard({ jobs }: SeekerDashboardProps) {
   const [sendingMsg, setSendingMsg] = useState(false);
   const [feedback, setFeedback] = useState('');
 
+  const feeUsd = platformSettings.feeAmountUsd ?? AGENCY_FEE_USD;
+  const exemptList = (platformSettings.feeExemptCountries || '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  const isCountryExempt = Boolean(userRecord?.country && exemptList.includes(userRecord.country.toLowerCase()));
   const canApply =
     userRecord?.paymentStatus === 'paid' ||
     userRecord?.paymentStatus === 'exempt' ||
-    !platformSettings.feeEnabled;
+    !platformSettings.feeEnabled ||
+    isCountryExempt;
 
   const firstName = getFirstName(userRecord?.fullName, 'Candidate');
 
@@ -105,14 +128,21 @@ export function SeekerDashboard({ jobs }: SeekerDashboardProps) {
     }
     if (!firebaseUser) return;
     try {
-      const [appSnap, sentSnap, notifSnap] = await Promise.all([
+      const [appSnap, sentSnap, recvSnap, notifSnap, savedSnap] = await Promise.all([
         getDocs(query(collection(db, 'applications'), where('seekerId', '==', firebaseUser.uid), limit(50))),
         getDocs(query(collection(db, 'messages'), where('senderId', '==', firebaseUser.uid), limit(50))),
+        getDocs(query(collection(db, 'messages'), where('recipientId', '==', firebaseUser.uid), limit(50))),
         getDocs(query(collection(db, 'notifications'), where('userId', '==', firebaseUser.uid), limit(30))),
+        getDocs(query(collection(db, 'saved_opportunities'), where('ownerId', '==', firebaseUser.uid), limit(60))),
       ]);
       setApplications(appSnap.docs.map((d) => d.data() as ApplicationRecord));
-      setMessages(sentSnap.docs.map((d) => d.data() as MessageRecord));
+      const allMsgs = [
+        ...sentSnap.docs.map((d) => d.data() as MessageRecord),
+        ...recvSnap.docs.map((d) => d.data() as MessageRecord),
+      ];
+      setMessages(Array.from(new Map(allMsgs.map((m) => [m.id, m])).values()));
       setNotifications(notifSnap.docs.map((d) => d.data() as NotificationRecord));
+      setSavedItems(savedSnap.docs.map((d) => d.data() as SavedOpportunityRecord));
     } catch (err) {
       console.error('Error loading seeker workspace data:', err);
     }
@@ -133,7 +163,74 @@ export function SeekerDashboard({ jobs }: SeekerDashboardProps) {
   }, [jobs, seekerProfile]);
 
   const appliedJobIds = useMemo(() => new Set(applications.map((a) => a.jobId)), [applications]);
+  const savedIds = useMemo(() => new Set(savedItems.map((s) => s.opportunityId)), [savedItems]);
   const unreadNotifs = notifications.filter((n) => !n.read).length;
+
+  const handleToggleSave = async (item: {
+    opportunityId: string;
+    opportunityType: 'job' | 'course' | 'scholarship' | 'internship' | 'company';
+    title: string;
+    organization: string;
+    country: string;
+    url?: string;
+    sourceName?: string;
+  }) => {
+    const existing = savedItems.find((s) => s.opportunityId === item.opportunityId);
+    if (existing) {
+      if (isDemoMode || !firebaseUser) {
+        setSavedItems((prev) => prev.filter((s) => s.opportunityId !== item.opportunityId));
+        setFeedback(`Removed "${item.title}" from saved opportunities.`);
+        return;
+      }
+      try {
+        await deleteDoc(doc(db, 'saved_opportunities', existing.id));
+        setSavedItems((prev) => prev.filter((s) => s.id !== existing.id));
+        setFeedback(`Removed "${item.title}" from saved opportunities.`);
+      } catch (err) {
+        setFeedback(extractSafeErrorMessage(err));
+      }
+      return;
+    }
+
+    const savedId = makeUniqueId('saved');
+    const newRecord: SavedOpportunityRecord = {
+      id: savedId,
+      ownerId: firebaseUser?.uid || userRecord?.uid || 'demo-seeker-001',
+      opportunityId: clampString(item.opportunityId, 160),
+      opportunityType: item.opportunityType,
+      title: clampString(item.title, 180),
+      organization: clampString(item.organization, 140),
+      country: clampString(item.country, 80),
+      url: clampString(item.url || '', 600),
+      sourceName: clampString(item.sourceName || '', 80),
+    };
+
+    if (isDemoMode || !firebaseUser) {
+      setSavedItems((prev) => [newRecord, ...prev]);
+      setFeedback(`Saved "${item.title}" to your favourites.`);
+      return;
+    }
+
+    try {
+      await setDoc(doc(db, 'saved_opportunities', savedId), {
+        ...newRecord,
+        createdAt: serverTimestamp(),
+      });
+      setSavedItems((prev) => [newRecord, ...prev]);
+      setFeedback(`Saved "${item.title}" to your favourites.`);
+    } catch (err) {
+      setFeedback(extractSafeErrorMessage(err));
+    }
+  };
+
+  const handleApplyClick = (job: JobRecord) => {
+    if (!canApply && !isDemoMode && !job.isSample) {
+      setPaymentContextJob(job.title);
+      setTab('payment');
+      return;
+    }
+    setSelectedJob(job);
+  };
 
   const handleApply = async (job: JobRecord, coverNote: string) => {
     if (!userRecord) return;
@@ -185,6 +282,19 @@ export function SeekerDashboard({ jobs }: SeekerDashboardProps) {
         status: 'submitted',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
+      });
+      void notifyTelegramApplicant({
+        eventType: 'application_received',
+        applicantId: firebaseUser.uid,
+        fullName: clampString(seekerProfile?.fullName || userRecord.fullName, 120),
+        companyName: clampString(job.companyName, 140),
+        country: clampString(job.destinationCountry, 80),
+        phone: clampString(seekerProfile?.phone || '', 30),
+        email: clampString(userRecord.email, 160),
+        jobId: job.id,
+        jobTitle: clampString(job.title, 140),
+        privacyConsent: true,
+        dedupeKey: `application_received:${appId}`,
       });
       await loadMyData();
       setSelectedJob(null);
@@ -290,7 +400,8 @@ export function SeekerDashboard({ jobs }: SeekerDashboardProps) {
             {(
               [
                 ['home', 'Home'],
-                ['jobs', 'Jobs'],
+                ['jobs', 'Explore'],
+                ['saved', `Saved (${savedItems.length})`],
                 ['applications', 'Applications'],
                 ['visa', 'Visa Guide'],
                 ['messages', 'Messages'],
@@ -433,7 +544,7 @@ export function SeekerDashboard({ jobs }: SeekerDashboardProps) {
               />
               <QuickTile
                 title="Payment Status"
-                subtitle={canApply ? 'Access active' : `$${platformSettings.feeAmountUsd} fee pending`}
+                subtitle={canApply ? 'Access active' : `USD ${feeUsd} fee pending`}
                 tint="bg-[#E9EED8]"
                 icon={<CreditCard className="w-5 h-5 text-[#354624]" />}
                 onClick={() => setTab('payment')}
@@ -446,36 +557,167 @@ export function SeekerDashboard({ jobs }: SeekerDashboardProps) {
                 onClick={() => setTab('applications')}
               />
               <QuickTile
-                title="Visa & Guidance"
-                subtitle="8-step roadmap"
+                title="Saved Favourites"
+                subtitle={`${savedItems.length} saved`}
                 tint="bg-[#ECE3DF]"
-                icon={<Plane className="w-5 h-5 text-[#7B4B55]" />}
-                onClick={() => setTab('visa')}
+                icon={<Bookmark className="w-5 h-5 text-[#7B4B55]" />}
+                onClick={() => setTab('saved')}
               />
             </section>
 
             {/* Recommended jobs */}
             <section className="space-y-4">
               <div className="flex items-center justify-between">
-                <h2 className="font-display text-2xl font-bold text-[#242124]">Recommended Jobs</h2>
+                <h2 className="font-display text-2xl font-bold text-[#242124]">Recommended Opportunities</h2>
                 <button
                   type="button"
                   onClick={() => setTab('jobs')}
                   className="text-sm font-semibold text-[#A94F68] cursor-pointer"
                 >
-                  Show All &gt;
+                  Explore All &gt;
                 </button>
               </div>
               <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 {recommendedJobs.map((job) => (
-                  <JobCard key={job.id} job={job} onOpen={setSelectedJob} compact />
+                  <JobCard
+                    key={job.id}
+                    job={job}
+                    onOpen={setSelectedJob}
+                    onApplyClick={handleApplyClick}
+                    isSaved={savedIds.has(job.id)}
+                    onToggleSave={(j) =>
+                      void handleToggleSave({
+                        opportunityId: j.id,
+                        opportunityType: 'job',
+                        title: j.title,
+                        organization: j.companyName,
+                        country: j.destinationCountry,
+                        url: j.sourceUrl,
+                        sourceName: j.sourceName,
+                      })
+                    }
+                    compact
+                  />
                 ))}
               </div>
             </section>
+
+            <div className="bg-[#ECE3DF] rounded-[24px] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-white text-[#A94F68] flex items-center justify-center shrink-0">
+                  <Plane className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="font-display font-semibold text-sm text-[#242124]">Visa &amp; Relocation Guidance</p>
+                  <p className="text-xs text-[#554F56]">Review our 8-step international employment roadmap and fee transparency disclosures.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTab('visa')}
+                className="rounded-full bg-[#242124] text-white text-xs font-semibold px-5 py-2.5 whitespace-nowrap cursor-pointer"
+              >
+                Open Visa Guide
+              </button>
+            </div>
           </div>
         )}
 
-        {tab === 'jobs' && <JobsMarketplace jobs={jobs} onSelectJob={setSelectedJob} />}
+        {tab === 'jobs' && (
+          <OpportunityHub
+            firestoreJobs={jobs}
+            firestoreCourses={courses}
+            firestoreScholarships={scholarships}
+            firestoreCompanies={companies}
+            savedIds={savedIds}
+            reporterId={firebaseUser?.uid || userRecord?.uid}
+            reporterEmail={userRecord?.email}
+            onSelectJob={setSelectedJob}
+            onApplyJob={handleApplyClick}
+            onToggleSave={(item) => void handleToggleSave(item)}
+          />
+        )}
+
+        {tab === 'saved' && (
+          <section className="space-y-5">
+            <h2 className="font-display text-2xl font-bold text-[#242124]">Saved Favourites</h2>
+            {savedItems.length === 0 ? (
+              <div className="bg-white rounded-[24px] border border-[#EBE2E2] p-10 text-center space-y-3">
+                <p className="font-display text-lg font-semibold text-[#242124]">No saved opportunities yet</p>
+                <p className="text-sm text-[#777078]">
+                  Tap the bookmark icon on any job, course, scholarship, internship, or company to keep it here.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setTab('jobs')}
+                  className="rounded-full bg-[#A94F68] text-white font-semibold text-sm px-6 py-3 cursor-pointer"
+                >
+                  Explore Opportunities
+                </button>
+              </div>
+            ) : (
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {savedItems.map((item) => (
+                  <article
+                    key={item.id}
+                    className="bg-white rounded-[24px] border border-[#EBE2E2] p-5 flex flex-col justify-between gap-4"
+                  >
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-[#A94F68]">
+                        {item.opportunityType} · {item.country}
+                      </p>
+                      <h3 className="font-display text-base font-bold text-[#242124] leading-snug">{item.title}</h3>
+                      <p className="text-sm text-[#554F56]">{item.organization}</p>
+                      {item.sourceName && <p className="text-xs text-[#8E868C]">Source: {item.sourceName}</p>}
+                    </div>
+                    <div className="pt-3 border-t border-[#F0EAE9] flex items-center justify-between gap-2">
+                      {item.url && isSafeHttpUrl(item.url) ? (
+                        <a
+                          href={item.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex-1 h-9 rounded-full bg-[#A94F68] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                        >
+                          Open Link <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const match = jobs.find((j) => j.id === item.opportunityId);
+                            if (match) setSelectedJob(match);
+                            else setTab('jobs');
+                          }}
+                          className="flex-1 h-9 rounded-full bg-[#F7F5F5] text-[#242124] text-xs font-semibold cursor-pointer"
+                        >
+                          View Details
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleToggleSave({
+                            opportunityId: item.opportunityId,
+                            opportunityType: item.opportunityType,
+                            title: item.title,
+                            organization: item.organization,
+                            country: item.country,
+                            url: item.url,
+                            sourceName: item.sourceName,
+                          })
+                        }
+                        aria-label="Remove saved item"
+                        className="w-9 h-9 rounded-full hover:bg-[#FDF2F4] text-[#8E868C] hover:text-[#A94F68] flex items-center justify-center cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
 
         {tab === 'applications' && (
           <section className="space-y-5">
@@ -512,6 +754,9 @@ export function SeekerDashboard({ jobs }: SeekerDashboardProps) {
                         <p className="text-xs font-medium text-[#A94F68]">
                           Interview scheduled: {app.interviewDate}
                         </p>
+                      )}
+                      {app.interviewNotes && (
+                        <p className="text-xs text-[#554F56]">Details: {app.interviewNotes}</p>
                       )}
                       {app.employerNotes && (
                         <p className="text-xs text-[#554F56]">Note: {app.employerNotes}</p>
@@ -613,21 +858,26 @@ export function SeekerDashboard({ jobs }: SeekerDashboardProps) {
                 <p className="text-sm text-[#777078]">No messages sent yet.</p>
               ) : (
                 <div className="space-y-3">
-                  {messages.map((m) => (
-                    <div key={m.id} className="rounded-2xl bg-[#F7F5F5] p-4 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="font-semibold text-sm text-[#242124]">{m.subject}</p>
-                        <span className="text-xs font-medium text-[#A94F68] capitalize">{m.status}</span>
-                      </div>
-                      <p className="text-sm text-[#554F56]">{m.body}</p>
-                      {m.adminReply && (
-                        <div className="rounded-xl bg-white p-3 text-xs text-[#242124] border border-[#EBE2E2]">
-                          <p className="font-semibold text-[#A94F68] mb-0.5">Administrator Reply</p>
-                          <p>{m.adminReply}</p>
+                  {messages.map((m) => {
+                    const isIncoming = m.recipientId === (firebaseUser?.uid || userRecord?.uid);
+                    return (
+                      <div key={m.id} className={`rounded-2xl p-4 space-y-2 ${isIncoming ? 'bg-[#FCF4F6] border border-[#E8C8D2]' : 'bg-[#F7F5F5]'}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="font-semibold text-sm text-[#242124]">{m.subject}</p>
+                          <span className="text-xs font-medium text-[#A94F68] capitalize">
+                            {isIncoming ? `From ${m.senderName}` : m.status}
+                          </span>
                         </div>
-                      )}
-                    </div>
-                  ))}
+                        <p className="text-sm text-[#554F56]">{m.body}</p>
+                        {m.adminReply && (
+                          <div className="rounded-xl bg-white p-3 text-xs text-[#242124] border border-[#EBE2E2]">
+                            <p className="font-semibold text-[#A94F68] mb-0.5">Reply</p>
+                            <p>{m.adminReply}</p>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -669,6 +919,21 @@ export function SeekerDashboard({ jobs }: SeekerDashboardProps) {
         isSignedIn={Boolean(firebaseUser || isDemoMode)}
         alreadyApplied={Boolean(selectedJob && appliedJobIds.has(selectedJob.id))}
         isEmployerOrAdmin={false}
+        isSaved={Boolean(selectedJob && savedIds.has(selectedJob.id))}
+        onToggleSave={(job) =>
+          void handleToggleSave({
+            opportunityId: job.id,
+            opportunityType: 'job',
+            title: job.title,
+            organization: job.companyName,
+            country: job.destinationCountry,
+            url: job.sourceUrl,
+            sourceName: job.sourceName,
+          })
+        }
+        onReport={(job) => {
+          setReportTarget({ id: job.id, title: job.title, sourceName: job.sourceName || 'Employer Posted' });
+        }}
         onClose={() => setSelectedJob(null)}
         onApply={handleApply}
         onRedirectToPayment={(job) => {
@@ -677,6 +942,15 @@ export function SeekerDashboard({ jobs }: SeekerDashboardProps) {
           setTab('payment');
         }}
         onRedirectToAuth={() => {}}
+      />
+      <ReportListingModal
+        open={Boolean(reportTarget)}
+        opportunityId={reportTarget?.id || ''}
+        opportunityTitle={reportTarget?.title || ''}
+        sourceName={reportTarget?.sourceName}
+        reporterId={firebaseUser?.uid || userRecord?.uid}
+        reporterEmail={userRecord?.email}
+        onClose={() => setReportTarget(null)}
       />
     </div>
   );

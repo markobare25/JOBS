@@ -19,6 +19,7 @@ import {
   APP_IMAGES,
   CONTACT_CONFIG,
   DESTINATION_INFO,
+  DiscoveryTab,
   JobRecord,
   PlatformSettings,
   SITE_STATS,
@@ -30,8 +31,9 @@ interface WelcomeViewProps {
   settings: PlatformSettings;
   sampleJobs: JobRecord[];
   onStartJobSeeker: (mode?: 'login' | 'register') => void;
+  onOpenEmployerAuth: (mode?: 'login' | 'register') => void;
   onContactHiring: () => void;
-  onBrowseJobs: (category?: string, country?: string) => void;
+  onBrowseJobs: (category?: string, country?: string, tab?: DiscoveryTab) => void;
   onOpenVisa: () => void;
   onSelectJob: (job: JobRecord) => void;
 }
@@ -46,9 +48,9 @@ const POPULAR_CATEGORIES = [
 ];
 
 const HOW_IT_WORKS = [
-  { step: '01', title: 'Create Account', text: 'Register with your African country code and email.' },
+  { step: '01', title: 'Create Account', text: 'Register with your country code and email.' },
   { step: '02', title: 'Complete Profile', text: 'Add skills, qualifications, and upload your CV.' },
-  { step: '03', title: 'Activate Access', text: 'Pay the $5 USD local-currency fee where applicable.' },
+  { step: '03', title: 'Activate Access', text: 'Pay the one-time USD 10 local-currency fee where applicable.' },
   { step: '04', title: 'Apply & Connect', text: 'Submit applications and prepare for employer interviews.' },
 ];
 
@@ -56,6 +58,7 @@ export function WelcomeView({
   settings,
   sampleJobs,
   onStartJobSeeker,
+  onOpenEmployerAuth,
   onContactHiring,
   onBrowseJobs,
   onOpenVisa,
@@ -75,23 +78,42 @@ export function WelcomeView({
             Terralink Careers
           </a>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#777078]">
-            <a href="#home" className="hover:text-[#A94F68] transition-colors whitespace-nowrap shrink-0">
-              Home
-            </a>
+          <nav className="hidden md:flex items-center gap-5 text-sm font-medium text-[#777078]">
             <button
               type="button"
-              onClick={() => onBrowseJobs()}
+              onClick={() => onBrowseJobs(undefined, undefined, 'jobs')}
               className="hover:text-[#A94F68] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Find Jobs
+              Jobs
             </button>
-            <a href="#about" className="hover:text-[#A94F68] transition-colors whitespace-nowrap shrink-0">
-              About Us
-            </a>
-            <a href="#contact" className="hover:text-[#A94F68] transition-colors whitespace-nowrap shrink-0">
-              Contact
-            </a>
+            <button
+              type="button"
+              onClick={() => onBrowseJobs(undefined, undefined, 'courses')}
+              className="hover:text-[#A94F68] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Courses
+            </button>
+            <button
+              type="button"
+              onClick={() => onBrowseJobs(undefined, undefined, 'scholarships')}
+              className="hover:text-[#A94F68] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Scholarships
+            </button>
+            <button
+              type="button"
+              onClick={() => onBrowseJobs(undefined, undefined, 'companies')}
+              className="hover:text-[#A94F68] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Companies
+            </button>
+            <button
+              type="button"
+              onClick={() => onBrowseJobs(undefined, undefined, 'internships')}
+              className="hover:text-[#A94F68] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Internships
+            </button>
           </nav>
 
           <button
@@ -145,7 +167,7 @@ export function WelcomeView({
 
               <button
                 type="button"
-                onClick={onContactHiring}
+                onClick={() => onOpenEmployerAuth('register')}
                 className="group text-left bg-white rounded-[24px] p-5 sm:p-6 shadow-sm hover:shadow-md transition-all border border-white hover:border-[#D9BFC2] flex flex-col justify-between gap-5 cursor-pointer"
               >
                 <div className="space-y-3">
@@ -154,15 +176,15 @@ export function WelcomeView({
                   </div>
                   <div>
                     <h2 className="font-display text-lg font-semibold text-[#242124]">
-                      I'm hiring
+                      Hiring Team
                     </h2>
                     <p className="text-sm text-[#777078] mt-1">
-                      Reach our recruitment team directly to share your open roles.
+                      Create a free employer account, verify your company, and post vacancies.
                     </p>
                   </div>
                 </div>
                 <span className="inline-flex items-center justify-between gap-2 w-full rounded-full bg-[#242124] group-hover:bg-[#3A353A] text-white font-semibold text-sm px-5 py-3 transition-colors whitespace-nowrap">
-                  <span>Contact Recruitment Team</span>
+                  <span>Employer Portal (Free)</span>
                   <ArrowRight className="w-4 h-4 shrink-0" />
                 </span>
               </button>
@@ -426,10 +448,17 @@ export function WelcomeView({
             </a>
             <button
               type="button"
-              onClick={onContactHiring}
+              onClick={() => onOpenEmployerAuth('register')}
               className="inline-flex items-center gap-2 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white font-semibold text-sm px-6 py-3 transition-colors whitespace-nowrap cursor-pointer"
             >
-              Submit Vacancy Enquiry
+              Create Employer Account
+            </button>
+            <button
+              type="button"
+              onClick={onContactHiring}
+              className="inline-flex items-center gap-2 rounded-full border border-[#D9BFC2] hover:border-[#A94F68] text-[#A94F68] font-semibold text-sm px-5 py-3 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              Quick Enquiry
             </button>
           </div>
         </section>

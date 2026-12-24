@@ -5,7 +5,10 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { WelcomeView } from './components/WelcomeView';
 import { AuthView } from './components/AuthView';
-import { JobsMarketplace } from './components/JobsMarketplace';
+import { EmployerAuthView } from './components/EmployerAuthView';
+import { EmployerDashboard } from './components/EmployerDashboard';
+import { OwnerVerifyView } from './components/OwnerVerifyView';
+import { OpportunityHub } from './components/OpportunityHub';
 import { JobDetailModal } from './components/JobDetailModal';
 import { VisaServicesView } from './components/VisaServicesView';
 import { HiringEnquiryView } from './components/HiringEnquiryView';
@@ -13,23 +16,45 @@ import { SeekerDashboard } from './components/SeekerDashboard';
 import { HirerDemoDashboard } from './components/HirerDemoDashboard';
 import { FloatingWhatsApp } from './components/FloatingWhatsApp';
 import { db } from './lib/firebase';
-import { JobRecord, SAMPLE_DEMO_JOBS } from './types';
+import {
+  CompanyDirectoryRecord,
+  CourseRecord,
+  DiscoveryTab,
+  JobRecord,
+  SAMPLE_DEMO_JOBS,
+  ScholarshipRecord,
+} from './types';
 
-type PublicView = 'welcome' | 'auth' | 'jobs' | 'visa' | 'hiring';
+type PublicView = 'welcome' | 'auth' | 'employer_auth' | 'jobs' | 'visa' | 'hiring' | 'verify';
 
-function readRouteFromLocation(): { view: PublicView; mode: 'login' | 'register' } {
+function readRouteFromLocation(): {
+  view: PublicView;
+  mode: 'login' | 'register';
+  tab: DiscoveryTab;
+} {
   const path = window.location.pathname.toLowerCase();
-  if (path === '/login') return { view: 'auth', mode: 'login' };
-  if (path === '/register') return { view: 'auth', mode: 'register' };
-  if (path === '/jobs') return { view: 'jobs', mode: 'login' };
-  if (path === '/visa') return { view: 'visa', mode: 'login' };
-  if (path === '/hiring') return { view: 'hiring', mode: 'login' };
-  return { view: 'welcome', mode: 'register' };
+  if (path === '/login') return { view: 'auth', mode: 'login', tab: 'jobs' };
+  if (path === '/register') return { view: 'auth', mode: 'register', tab: 'jobs' };
+  if (path === '/employer/login') return { view: 'employer_auth', mode: 'login', tab: 'jobs' };
+  if (path === '/employer/register' || path === '/employer/auth' || path === '/employer') {
+    return { view: 'employer_auth', mode: 'register', tab: 'jobs' };
+  }
+  if (path === '/verify') return { view: 'verify', mode: 'login', tab: 'jobs' };
+  if (path === '/courses') return { view: 'jobs', mode: 'login', tab: 'courses' };
+  if (path === '/scholarships') return { view: 'jobs', mode: 'login', tab: 'scholarships' };
+  if (path === '/companies') return { view: 'jobs', mode: 'login', tab: 'companies' };
+  if (path === '/internships') return { view: 'jobs', mode: 'login', tab: 'internships' };
+  if (path === '/jobs') return { view: 'jobs', mode: 'login', tab: 'jobs' };
+  if (path === '/visa') return { view: 'visa', mode: 'login', tab: 'jobs' };
+  if (path === '/hiring') return { view: 'hiring', mode: 'login', tab: 'jobs' };
+  return { view: 'welcome', mode: 'register', tab: 'jobs' };
 }
 
-function pathForRoute(view: PublicView, mode: 'login' | 'register'): string {
+function pathForRoute(view: PublicView, mode: 'login' | 'register', tab: DiscoveryTab = 'jobs'): string {
   if (view === 'auth') return mode === 'login' ? '/login' : '/register';
-  if (view === 'jobs') return '/jobs';
+  if (view === 'employer_auth') return mode === 'login' ? '/employer/login' : '/employer/register';
+  if (view === 'verify') return '/verify';
+  if (view === 'jobs') return tab === 'jobs' ? '/jobs' : `/${tab}`;
   if (view === 'visa') return '/visa';
   if (view === 'hiring') return '/hiring';
   return '/';
@@ -40,25 +65,35 @@ function AppContent() {
   const initialRoute = readRouteFromLocation();
   const [publicView, setPublicView] = useState<PublicView>(initialRoute.view);
   const [authMode, setAuthMode] = useState<'login' | 'register'>(initialRoute.mode);
+  const [opportunityTab, setOpportunityTab] = useState<DiscoveryTab>(initialRoute.tab);
   const [selectedPublicJob, setSelectedPublicJob] = useState<JobRecord | null>(null);
   const [initialCategory, setInitialCategory] = useState<string>('All');
   const [initialCountry, setInitialCountry] = useState<string>('All');
-  const [jobs, setJobs] = useState<JobRecord[]>(SAMPLE_DEMO_JOBS);
 
-  const navigate = useCallback((view: PublicView, mode: 'login' | 'register' = authMode) => {
-    setAuthMode(mode);
-    setPublicView(view);
-    const nextPath = pathForRoute(view, mode);
-    if (window.location.pathname !== nextPath) {
-      window.history.pushState({}, '', nextPath);
-    }
-  }, [authMode]);
+  const [jobs, setJobs] = useState<JobRecord[]>(SAMPLE_DEMO_JOBS);
+  const [courses, setCourses] = useState<CourseRecord[]>([]);
+  const [scholarships, setScholarships] = useState<ScholarshipRecord[]>([]);
+  const [companies, setCompanies] = useState<CompanyDirectoryRecord[]>([]);
+
+  const navigate = useCallback(
+    (view: PublicView, mode: 'login' | 'register' = authMode, tab: DiscoveryTab = opportunityTab) => {
+      setAuthMode(mode);
+      setOpportunityTab(tab);
+      setPublicView(view);
+      const nextPath = pathForRoute(view, mode, tab);
+      if (view !== 'verify' && window.location.pathname !== nextPath) {
+        window.history.pushState({}, '', nextPath);
+      }
+    },
+    [authMode, opportunityTab]
+  );
 
   useEffect(() => {
     const onPopState = () => {
       const next = readRouteFromLocation();
       setPublicView(next.view);
       setAuthMode(next.mode);
+      setOpportunityTab(next.tab);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -67,7 +102,9 @@ function AppContent() {
   useEffect(() => {
     if (
       (demoUser || (firebaseUser && userRecord)) &&
-      (window.location.pathname === '/login' || window.location.pathname === '/register')
+      ['/login', '/register', '/employer/login', '/employer/register', '/employer/auth'].includes(
+        window.location.pathname.toLowerCase()
+      )
     ) {
       window.history.replaceState({}, '', '/');
     }
@@ -75,7 +112,7 @@ function AppContent() {
 
   const loadApprovedJobs = useCallback(async () => {
     try {
-      const q = query(collection(db, 'jobs'), where('approvalStatus', '==', 'approved'), limit(60));
+      const q = query(collection(db, 'jobs'), where('approvalStatus', '==', 'approved'), limit(80));
       const snap = await getDocs(q);
       const liveJobs = snap.docs.map((d) => d.data() as JobRecord);
       setJobs(liveJobs.length > 0 ? liveJobs : SAMPLE_DEMO_JOBS);
@@ -84,11 +121,44 @@ function AppContent() {
     }
   }, []);
 
+  const loadPublicCollections = useCallback(async () => {
+    try {
+      const [cSnap, sSnap, coSnap] = await Promise.all([
+        getDocs(query(collection(db, 'courses'), where('active', '==', true), limit(50))).catch(() => null),
+        getDocs(query(collection(db, 'scholarships'), where('active', '==', true), limit(50))).catch(() => null),
+        getDocs(query(collection(db, 'companies'), where('verified', '==', true), limit(50))).catch(() => null),
+      ]);
+      if (cSnap) setCourses(cSnap.docs.map((d) => d.data() as CourseRecord));
+      if (sSnap) setScholarships(sSnap.docs.map((d) => d.data() as ScholarshipRecord));
+      if (coSnap) setCompanies(coSnap.docs.map((d) => d.data() as CompanyDirectoryRecord));
+    } catch {
+      // Optional collections fall back to official portals & live feeds
+    }
+  }, []);
+
   useEffect(() => {
     void loadApprovedJobs();
-  }, [loadApprovedJobs]);
+    void loadPublicCollections();
+  }, [loadApprovedJobs, loadPublicCollections]);
 
-  if (!authReady || (firebaseUser && !userRecord && !profileError && publicView !== 'auth')) {
+  // Private owner verification link (never blocked by normal user dashboard redirect)
+  if (publicView === 'verify') {
+    return (
+      <>
+        <OwnerVerifyView onBack={() => navigate('welcome')} />
+        <FloatingWhatsApp />
+      </>
+    );
+  }
+
+  if (
+    !authReady ||
+    (firebaseUser &&
+      !userRecord &&
+      !profileError &&
+      publicView !== 'auth' &&
+      publicView !== 'employer_auth')
+  ) {
     return (
       <div className="min-h-screen bg-[#F7F5F5] flex flex-col items-center justify-center gap-3 text-[#777078]">
         <Loader2 className="w-7 h-7 animate-spin text-[#A94F68]" />
@@ -124,6 +194,16 @@ function AppContent() {
     );
   }
 
+  // Real authenticated Employer Dashboard (strictly isolated & free)
+  if (firebaseUser && userRecord?.role === 'employer') {
+    return (
+      <>
+        <EmployerDashboard onJobsChanged={loadApprovedJobs} />
+        <FloatingWhatsApp />
+      </>
+    );
+  }
+
   // Demo Hirer Dashboard
   if (demoUser?.role === 'hirer') {
     return (
@@ -138,7 +218,27 @@ function AppContent() {
   if ((firebaseUser || demoUser?.role === 'job_seeker') && userRecord) {
     return (
       <>
-        <SeekerDashboard jobs={jobs} onRefreshJobs={loadApprovedJobs} />
+        <SeekerDashboard
+          jobs={jobs}
+          courses={courses}
+          scholarships={scholarships}
+          companies={companies}
+          onRefreshJobs={loadApprovedJobs}
+        />
+        <FloatingWhatsApp />
+      </>
+    );
+  }
+
+  if (publicView === 'employer_auth') {
+    return (
+      <>
+        <EmployerAuthView
+          initialMode={authMode}
+          onBack={() => navigate('welcome')}
+          onSuccess={() => navigate('welcome')}
+          onQuickEnquiry={() => navigate('hiring')}
+        />
         <FloatingWhatsApp />
       </>
     );
@@ -170,21 +270,35 @@ function AppContent() {
               <ArrowLeft className="w-4 h-4" />
               <span>Terralink Careers</span>
             </button>
-            <button
-              type="button"
-              onClick={() => navigate('auth', 'login')}
-              className="rounded-full bg-[#A94F68] text-white font-semibold text-xs px-5 py-2.5 cursor-pointer whitespace-nowrap"
-            >
-              Login
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => navigate('employer_auth', 'register')}
+                className="hidden sm:inline-flex rounded-full border border-[#EBE2E2] hover:border-[#A94F68] text-[#242124] font-semibold text-xs px-4 py-2 cursor-pointer whitespace-nowrap"
+              >
+                Employers (Free)
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('auth', 'login')}
+                className="rounded-full bg-[#A94F68] text-white font-semibold text-xs px-5 py-2.5 cursor-pointer whitespace-nowrap"
+              >
+                Login
+              </button>
+            </div>
           </div>
         </header>
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-          <JobsMarketplace
-            jobs={jobs}
-            onSelectJob={setSelectedPublicJob}
+          <OpportunityHub
+            firestoreJobs={jobs}
+            firestoreCourses={courses}
+            firestoreScholarships={scholarships}
+            firestoreCompanies={companies}
+            initialTab={opportunityTab}
             initialCategory={initialCategory}
             initialCountry={initialCountry}
+            onSelectJob={setSelectedPublicJob}
+            onApplyJob={(job) => setSelectedPublicJob(job)}
           />
         </main>
         <JobDetailModal
@@ -229,9 +343,7 @@ function AppContent() {
           </div>
         </header>
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-          <VisaServicesView
-            onOpenSupport={() => navigate('hiring')}
-          />
+          <VisaServicesView onOpenSupport={() => navigate('hiring')} />
         </main>
         <FloatingWhatsApp />
       </div>
@@ -253,10 +365,10 @@ function AppContent() {
             </button>
             <button
               type="button"
-              onClick={() => navigate('auth', 'login')}
-              className="rounded-full bg-[#A94F68] text-white font-semibold text-xs px-5 py-2.5 cursor-pointer whitespace-nowrap"
+              onClick={() => navigate('employer_auth', 'register')}
+              className="rounded-full bg-[#242124] text-white font-semibold text-xs px-5 py-2.5 cursor-pointer whitespace-nowrap"
             >
-              Login
+              Employer Portal (Free)
             </button>
           </div>
         </header>
@@ -274,11 +386,12 @@ function AppContent() {
         settings={platformSettings}
         sampleJobs={jobs}
         onStartJobSeeker={(mode = 'register') => navigate('auth', mode)}
+        onOpenEmployerAuth={(mode = 'register') => navigate('employer_auth', mode)}
         onContactHiring={() => navigate('hiring')}
-        onBrowseJobs={(cat, ctry) => {
+        onBrowseJobs={(cat, ctry, tab = 'jobs') => {
           setInitialCategory(cat || 'All');
           setInitialCountry(ctry || 'All');
-          navigate('jobs');
+          navigate('jobs', authMode, tab);
         }}
         onOpenVisa={() => navigate('visa')}
         onSelectJob={setSelectedPublicJob}

@@ -4,7 +4,7 @@ export type UserRole = 'job_seeker' | 'employer' | 'admin';
 export type AccountStatus = 'active' | 'suspended' | 'pending_review';
 export type PaymentStatus = 'unpaid' | 'pending' | 'paid' | 'exempt';
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'closed';
-export type EmployerApprovalStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
+export type EmployerApprovalStatus = 'not_submitted' | 'pending' | 'approved' | 'rejected' | 'suspended';
 export type ApplicationStatus =
   | 'submitted'
   | 'under_review'
@@ -14,6 +14,7 @@ export type ApplicationStatus =
   | 'rejected';
 
 export type TintKey = 'lavender' | 'periwinkle' | 'stone' | 'sage';
+export type DiscoveryTab = 'jobs' | 'courses' | 'scholarships' | 'companies' | 'internships';
 
 export interface UserRecord {
   uid: string;
@@ -103,17 +104,47 @@ export interface EmployerProfile {
   companyName: string;
   country: string;
   city?: string;
+  physicalAddress?: string;
   industry: string;
   website?: string;
   description?: string;
   contactName: string;
+  contactPosition?: string;
   contactEmail: string;
   contactPhone?: string;
   registrationNumber?: string;
+  businessLicenseNumber?: string;
+  logoUrl?: string;
   verified: boolean;
   approvalStatus: EmployerApprovalStatus;
+  verificationNotes?: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
+}
+
+export interface CompanyVerificationRecord {
+  id: string;
+  employerId: string;
+  registeredCompanyName: string;
+  countryOfRegistration: string;
+  registrationNumber: string;
+  businessLicenseNumber: string;
+  physicalAddress: string;
+  website?: string;
+  officialBusinessEmail: string;
+  contactPerson: string;
+  contactPosition: string;
+  businessPhone: string;
+  registrationCertFileName?: string;
+  registrationCertUrl?: string;
+  businessLicenseFileName?: string;
+  businessLicenseUrl?: string;
+  otherDocFileName?: string;
+  otherDocUrl?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  reviewerNotes?: string;
+  createdAt?: Timestamp | string;
+  updatedAt?: Timestamp | string;
 }
 
 export interface JobRecord {
@@ -122,9 +153,13 @@ export interface JobRecord {
   title: string;
   companyName: string;
   companyDescription?: string;
+  companyLogo?: string;
   destinationCountry: string;
   location: string;
+  city?: string;
   category: string;
+  industry?: string;
+  workMode?: 'on-site' | 'remote' | 'hybrid';
   salaryMin?: number;
   salaryMax?: number;
   salaryLabel: string;
@@ -133,6 +168,7 @@ export interface JobRecord {
   vacancies: number;
   experienceLevel: string;
   qualifications?: string;
+  requiredDocuments?: string;
   shortDescription: string;
   description: string;
   responsibilities?: string;
@@ -142,12 +178,95 @@ export interface JobRecord {
   relocationAssistance: boolean;
   verifiedEmployer: boolean;
   isSample: boolean;
+  isExternal?: boolean;
+  sourceName?: string;
+  sourceUrl?: string;
+  publishedAt?: string;
+  lastVerifiedAt?: string;
   featured: boolean;
   approvalStatus: ApprovalStatus;
   tintKey?: TintKey;
   imageKey?: string;
   createdAt?: Timestamp | string;
   updatedAt?: Timestamp | string;
+}
+
+export interface CourseRecord {
+  id: string;
+  institutionName: string;
+  country: string;
+  programme: string;
+  qualificationLevel: string;
+  duration: string;
+  tuitionFees?: string;
+  entryRequirements?: string;
+  deadline?: string;
+  deliveryMode?: 'on-campus' | 'online' | 'hybrid';
+  officialUrl: string;
+  sourceName: string;
+  lastVerifiedAt?: string;
+  isPortal?: boolean;
+  active: boolean;
+  createdAt?: Timestamp | string;
+}
+
+export interface ScholarshipRecord {
+  id: string;
+  title: string;
+  provider: string;
+  country: string;
+  qualificationLevel: string;
+  coverage: string;
+  eligibility?: string;
+  deadline?: string;
+  officialUrl: string;
+  sourceName: string;
+  lastVerifiedAt?: string;
+  isPortal?: boolean;
+  active: boolean;
+  createdAt?: Timestamp | string;
+}
+
+export interface CompanyDirectoryRecord {
+  id: string;
+  name: string;
+  logoUrl?: string;
+  country: string;
+  industry: string;
+  description?: string;
+  website?: string;
+  careersUrl?: string;
+  contactEmail?: string;
+  vacancyCount?: number;
+  verified: boolean;
+  isExternal?: boolean;
+  sourceName?: string;
+  updatedAt?: Timestamp | string;
+}
+
+export interface SavedOpportunityRecord {
+  id: string;
+  ownerId: string;
+  opportunityId: string;
+  opportunityType: 'job' | 'course' | 'scholarship' | 'internship' | 'company';
+  title: string;
+  organization: string;
+  country: string;
+  url?: string;
+  sourceName?: string;
+  createdAt?: Timestamp | string;
+}
+
+export interface ListingReportRecord {
+  id: string;
+  reporterId: string;
+  opportunityId: string;
+  opportunityTitle: string;
+  sourceName?: string;
+  reason: string;
+  details?: string;
+  status: 'open' | 'reviewed' | 'resolved';
+  createdAt?: Timestamp | string;
 }
 
 export interface ApplicationRecord {
@@ -217,7 +336,7 @@ export interface NotificationRecord {
   userId: string;
   title: string;
   body: string;
-  type: 'account' | 'profile' | 'payment' | 'job' | 'application' | 'interview' | 'message';
+  type: 'account' | 'profile' | 'payment' | 'job' | 'application' | 'interview' | 'message' | 'verification';
   read: boolean;
   createdAt?: Timestamp;
 }
@@ -226,7 +345,7 @@ export interface DocumentRecord {
   id: string;
   ownerId: string;
   ownerName: string;
-  docType: 'cv' | 'certificate' | 'license' | 'passport';
+  docType: 'cv' | 'certificate' | 'license' | 'passport' | 'company_registration' | 'business_license' | 'business_other';
   fileName: string;
   mimeType: string;
   sizeBytes: number;
@@ -298,6 +417,30 @@ export const AFRICAN_COUNTRIES: CountryInfo[] = [
   { name: "Côte d'Ivoire", flag: '🇨🇮', callingCode: '+225', currency: 'XOF', currencySymbol: 'CFA', paymentMethods: ['Orange / MTN Money', 'Visa / Mastercard'] },
 ];
 
+export const INTERNATIONAL_COUNTRIES = [
+  'Kenya',
+  'Nigeria',
+  'Ghana',
+  'Uganda',
+  'Tanzania',
+  'South Africa',
+  'Rwanda',
+  'Ethiopia',
+  'United Kingdom',
+  'United States',
+  'Canada',
+  'Germany',
+  'Australia',
+  'New Zealand',
+  'Ireland',
+  'Netherlands',
+  'France',
+  'UAE',
+  'Qatar',
+  'Saudi Arabia',
+  'Remote / Worldwide',
+];
+
 export const DESTINATION_INFO = [
   { name: 'United Kingdom', flag: '🇬🇧', note: 'Healthcare, care & hospitality' },
   { name: 'Canada', flag: '🇨🇦', note: 'Hospitality, trades & logistics' },
@@ -308,12 +451,28 @@ export const DESTINATION_INFO = [
   { name: 'Ireland', flag: '🇮🇪', note: 'Caregiving & hospitality' },
   { name: 'Netherlands', flag: '🇳🇱', note: 'Technology & logistics' },
   { name: 'France', flag: '🇫🇷', note: 'Hospitality & services' },
+  { name: 'UAE', flag: '🇦🇪', note: 'Hospitality, aviation & tech' },
+  { name: 'Qatar', flag: '🇶🇦', note: 'Engineering, healthcare & retail' },
+  { name: 'Saudi Arabia', flag: '🇸🇦', note: 'Healthcare, construction & IT' },
 ] as const;
 
 export const DESTINATION_COUNTRIES = [
   ...DESTINATION_INFO.map((d) => d.name),
+  'Kenya',
+  'Nigeria',
+  'Ghana',
+  'Uganda',
+  'Tanzania',
+  'South Africa',
+  'Rwanda',
+  'Ethiopia',
+  'Remote / Worldwide',
   'Other International',
 ];
+
+// Configurable countries where charging job seekers recruitment/placement fees may be prohibited or restricted.
+// Confirm with qualified legal counsel before activating paid seeker registration in any jurisdiction.
+export const DEFAULT_FEE_EXEMPT_COUNTRIES = 'United Kingdom,Canada,Australia,New Zealand,Germany,Ireland,Netherlands,France';
 
 // Configurable target statistics (replace with verified operational totals before publishing)
 export const SITE_STATS = [
@@ -346,10 +505,66 @@ export const JOB_CATEGORIES = [
   'Security',
   'Customer Service',
   'Warehouse and General Labour',
+  'Finance and Accounting',
+  'Marketing and Sales',
+  'Education and Training',
 ];
 
-export const EXPERIENCE_LEVELS = ['Entry Level (0–1 yr)', '1–3 years', '3–5 years', '5+ years', 'Senior / Lead'];
-export const EMPLOYMENT_TYPES = ['Full-time', 'Contract', 'Seasonal', 'Permanent'];
+export const INDUSTRIES = [
+  'Healthcare',
+  'Technology',
+  'Hospitality & Tourism',
+  'Construction & Trades',
+  'Transport & Logistics',
+  'Agriculture & Agribusiness',
+  'Manufacturing',
+  'Energy & Engineering',
+  'Financial Services',
+  'Retail & Customer Service',
+  'Education & Research',
+  'Security & Facilities',
+];
+
+export const EXPERIENCE_LEVELS = [
+  'No Experience / Entry',
+  'Entry Level (0–1 yr)',
+  '1–3 years',
+  '3–5 years',
+  '5+ years',
+  'Senior / Lead',
+];
+
+export const EMPLOYMENT_TYPES = [
+  'Full-time',
+  'Part-time',
+  'Casual',
+  'Temporary',
+  'Contract',
+  'Permanent',
+  'Remote',
+  'Seasonal',
+  'Internship',
+  'Apprenticeship',
+  'Graduate Trainee',
+  'Skilled',
+  'Unskilled',
+];
+
+export const QUALIFICATION_LEVELS = [
+  'Certificate',
+  'Diploma',
+  'Higher Diploma',
+  'Undergraduate Degree',
+  "Bachelor's Degree",
+  'Postgraduate Diploma',
+  "Master's Degree",
+  'PhD / Doctorate',
+  'Professional Certification',
+  'Short Course',
+  'Online Course',
+  'Technical & Vocational Training (TVET)',
+  'Research Opportunity',
+];
 
 export const APP_IMAGES = {
   hero: '/src/assets/images/hero_global_careers_1798105006240.jpg',
@@ -368,22 +583,23 @@ export const TINT_BG: Record<TintKey, string> = {
 };
 
 export const ADMIN_EMAIL = 'willymorison28@gmail.com';
+export const AGENCY_FEE_USD = 10;
 
 export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   id: 'global',
   heroHeading: 'Your Career. Your Future.',
-  heroSubheading: 'Discover international opportunities and connect with employers around the world.',
+  heroSubheading: 'Discover international jobs, education programmes, scholarships, and verified employers around the world.',
   feeEnabled: true,
-  feeAmountUsd: 5,
-  feeExemptCountries: '',
+  feeAmountUsd: AGENCY_FEE_USD,
+  feeExemptCountries: DEFAULT_FEE_EXEMPT_COUNTRIES,
   contactEmail: 'support@terralinkcareers.com',
   contactPhone: '+254 700 000 000',
   faqsText:
-    'Does paying the $5 fee guarantee a job or visa? No. The $5 USD fee is an agency registration and platform service fee covering profile verification and direct job application access. Employment offers are decided solely by employers, and visas are decided solely by destination-country governments.\n\nDo I pay the $5 fee for each application? No. Once confirmed, your registration activates application access across eligible listings without repeated registration fees.\n\nHow are sample listings labelled? Demonstration listings shown before administrator-verified employer postings are clearly marked as Sample Listing.',
+    'Does paying the USD 10 fee guarantee a job or visa? No. The USD 10 fee is a recruitment agency/service fee covering profile verification and application access where permitted by law. Employment offers are decided solely by employers, and visas are decided solely by destination-country governments.\n\nDo I pay USD 10 for each application? No. Once confirmed, your registration activates application access across eligible listings without repeated registration fees.\n\nDo employers pay to register or post jobs? No. Employer registration, company verification, and job posting are completely free.\n\nAre external listings distinguished from employer-posted listings? Yes. External opportunities pulled from authorized public feeds display their original source, publication date, verification timestamp, and official application link.',
   termsText:
-    'Terralink Careers operates as a digital recruitment platform connecting job seekers and employers. All job offers are subject to employer interviews and verification. Immigration and visa decisions remain strictly with the relevant national government authorities.',
+    'Terralink Careers operates as a digital recruitment and opportunity discovery platform connecting job seekers, learners, and verified employers. All job offers are subject to employer interviews and verification. Immigration and visa decisions remain strictly with the relevant national government authorities.',
   privacyText:
-    'Candidate personal data, phone numbers, CVs, and identity records are protected under role-based access rules. Passport documents are requested only when legally required for an active recruitment or immigration stage.',
+    'Candidate personal data, phone numbers, CVs, academic certificates, and company verification documents are protected under role-based access rules. Employers can only access their own data and applicants.',
 };
 
 export const DEFAULT_VISA_SERVICES: Omit<VisaServiceRecord, 'updatedAt'>[] = [
@@ -443,7 +659,371 @@ export const DEFAULT_VISA_SERVICES: Omit<VisaServiceRecord, 'updatedAt'>[] = [
   },
 ];
 
-// Clearly marked demonstration listings (isSample: true) until replaced/approved by administrator
+// Official, publicly verified scholarship & government funding portals (linking directly to official pages).
+// Never invent scholarship deadlines or unverified funding amounts.
+export const OFFICIAL_SCHOLARSHIP_PORTALS: ScholarshipRecord[] = [
+  {
+    id: 'portal-chevening',
+    title: 'Chevening Scholarships (UK Government)',
+    provider: 'Foreign, Commonwealth & Development Office (UK)',
+    country: 'United Kingdom',
+    qualificationLevel: "Master's Degree",
+    coverage: 'Check official portal for current tuition, stipend, and travel coverage.',
+    eligibility: 'Citizens of Chevening-eligible countries with an undergraduate degree and work experience.',
+    deadline: 'Check official annual cycle',
+    officialUrl: 'https://www.chevening.org/scholarships/',
+    sourceName: 'Official Government Portal',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+  {
+    id: 'portal-commonwealth',
+    title: 'Commonwealth Scholarships',
+    provider: 'Commonwealth Scholarship Commission (UK)',
+    country: 'United Kingdom',
+    qualificationLevel: "Master's Degree / PhD",
+    coverage: 'Fully funded postgraduate options for eligible Commonwealth citizens; verify current cycle online.',
+    eligibility: 'Citizens of Commonwealth countries including Kenya, Nigeria, Ghana, Uganda, Tanzania, Rwanda, and South Africa.',
+    deadline: 'Check official annual cycle',
+    officialUrl: 'https://cscuk.fcdo.gov.uk/scholarships/',
+    sourceName: 'Official Government Portal',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+  {
+    id: 'portal-daad',
+    title: 'DAAD International Scholarships',
+    provider: 'German Academic Exchange Service (DAAD)',
+    country: 'Germany',
+    qualificationLevel: "Bachelor's / Master's / PhD / Research",
+    coverage: 'Program-dependent stipends and tuition support for international students and researchers.',
+    eligibility: 'Search the official DAAD database by country of origin and academic level.',
+    deadline: 'Varies by programme',
+    officialUrl: 'https://www2.daad.de/deutschland/stipendium/datenbank/en/21148-scholarship-database/',
+    sourceName: 'Official Academic Database',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+  {
+    id: 'portal-erasmus',
+    title: 'Erasmus Mundus Joint Masters Catalogue',
+    provider: 'European Union (EACEA)',
+    country: 'Europe (Multi-country)',
+    qualificationLevel: "Master's Degree",
+    coverage: 'EU-funded scholarships available across selected joint master programmes.',
+    eligibility: 'Open worldwide; check each joint programme consortium website for requirements.',
+    deadline: 'Varies by programme',
+    officialUrl: 'https://www.eacea.ec.europa.eu/scholarships/erasmus-mundus-catalogue_en',
+    sourceName: 'Official EU Portal',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+  {
+    id: 'portal-fulbright',
+    title: 'Fulbright Foreign Student Program',
+    provider: 'U.S. Department of State',
+    country: 'United States',
+    qualificationLevel: "Master's Degree / PhD / Research",
+    coverage: 'Varies by participating country commission or U.S. Embassy.',
+    eligibility: 'International graduate students, young professionals, and artists.',
+    deadline: 'Country-specific deadlines',
+    officialUrl: 'https://foreign.fulbrightonline.org/',
+    sourceName: 'Official Government Portal',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+  {
+    id: 'portal-australia-awards',
+    title: 'Australia Awards Scholarships',
+    provider: 'Australian Government (DFAT)',
+    country: 'Australia',
+    qualificationLevel: "Undergraduate / Master's / Research",
+    coverage: 'Long-term development awards for eligible partner countries; verify details directly.',
+    eligibility: 'Applicants from eligible African and Indo-Pacific partner countries.',
+    deadline: 'Check official country profile',
+    officialUrl: 'https://www.dfat.gov.au/people-to-people/australia-awards/australia-awards-scholarships',
+    sourceName: 'Official Government Portal',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+  {
+    id: 'portal-mastercard-foundation',
+    title: 'Mastercard Foundation Scholars Program',
+    provider: 'Mastercard Foundation Partner Universities',
+    country: 'Global / Africa / Canada / UK / US',
+    qualificationLevel: "Undergraduate / Master's Degree",
+    coverage: 'Comprehensive scholarships delivered directly through partner universities.',
+    eligibility: 'Academically talented young people, particularly from Africa.',
+    deadline: 'Varies by partner university',
+    officialUrl: 'https://mastercardfdn.org/all/scholars/',
+    sourceName: 'Official Foundation Portal',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+  {
+    id: 'portal-ireland-goi',
+    title: 'Government of Ireland International Education Scholarships',
+    provider: 'Higher Education Authority (Ireland)',
+    country: 'Ireland',
+    qualificationLevel: "Bachelor's / Master's / PhD",
+    coverage: 'Check official HEA call for current stipend and tuition waiver rules.',
+    eligibility: 'Non-EU/EEA applicants holding an offer from an eligible Irish institution.',
+    deadline: 'Check official annual call',
+    officialUrl: 'https://hea.ie/policy/internationalisation/goi-ies/',
+    sourceName: 'Official Government Portal',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+  {
+    id: 'portal-nl-scholarship',
+    title: 'NL Scholarship (Study in NL)',
+    provider: 'Dutch Ministry of Education & Research Universities',
+    country: 'Netherlands',
+    qualificationLevel: "Bachelor's / Master's Degree",
+    coverage: 'Verify current grant amount and participating Dutch universities on Study in NL.',
+    eligibility: 'Non-EEA international students applying for full-time study in the Netherlands.',
+    deadline: 'Varies by Dutch institution',
+    officialUrl: 'https://www.studyinnl.org/finances/nl-scholarship',
+    sourceName: 'Official Government Portal',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+  {
+    id: 'portal-vanier-canada',
+    title: 'Vanier Canada Graduate Scholarships',
+    provider: 'Government of Canada',
+    country: 'Canada',
+    qualificationLevel: 'PhD / Doctorate',
+    coverage: 'Check official portal for active doctoral funding details and nomination cycles.',
+    eligibility: 'Doctoral students nominated by an eligible Canadian institution.',
+    deadline: 'Institution nomination deadlines',
+    officialUrl: 'https://vanier.gc.ca/',
+    sourceName: 'Official Government Portal',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+];
+
+// Official, publicly verified education & course portals (no invented tuition fees or fake deadlines).
+export const OFFICIAL_COURSE_PORTALS: CourseRecord[] = [
+  {
+    id: 'edu-openlearn',
+    institutionName: 'The Open University (OpenLearn)',
+    country: 'United Kingdom',
+    programme: 'Free Short & Certificate Courses (Health, Business, IT, Languages)',
+    qualificationLevel: 'Short Course',
+    duration: 'Self-paced',
+    tuitionFees: 'Free (official OpenLearn catalogue)',
+    entryRequirements: 'Open access; no formal prior qualifications required for most courses.',
+    deadline: 'Rolling / Always open',
+    deliveryMode: 'online',
+    officialUrl: 'https://www.open.edu/openlearn/free-courses/full-catalogue',
+    sourceName: 'Official University Portal',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+  {
+    id: 'edu-mit-ocw',
+    institutionName: 'Massachusetts Institute of Technology (MIT OCW)',
+    country: 'United States',
+    programme: 'OpenCourseWare — Undergraduate & Graduate Study Materials',
+    qualificationLevel: 'Online Course',
+    duration: 'Self-paced',
+    tuitionFees: 'Free study materials',
+    entryRequirements: 'Open access worldwide.',
+    deadline: 'Rolling / Always open',
+    deliveryMode: 'online',
+    officialUrl: 'https://ocw.mit.edu/',
+    sourceName: 'Official University Portal',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+  {
+    id: 'edu-study-in-uk',
+    institutionName: 'British Council — Study UK Course Finder',
+    country: 'United Kingdom',
+    programme: 'Undergraduate, Postgraduate, Diploma & Foundation Programmes',
+    qualificationLevel: "Bachelor's / Master's / PhD",
+    duration: 'Varies by programme',
+    tuitionFees: 'See individual university pages',
+    entryRequirements: 'Academic transcripts and English proficiency as required by each university.',
+    deadline: 'Varies by university / UCAS',
+    deliveryMode: 'on-campus',
+    officialUrl: 'https://study-uk.britishcouncil.org/plan-studies/choosing-course',
+    sourceName: 'Official Government Portal',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+  {
+    id: 'edu-educanada',
+    institutionName: 'EduCanada — Official Programme Search',
+    country: 'Canada',
+    programme: 'Diplomas, Higher Diplomas, Degrees, Trades & Postgraduate Studies',
+    qualificationLevel: 'Diploma / Degree / Postgraduate',
+    duration: 'Varies by programme',
+    tuitionFees: 'See official college/university admissions pages',
+    entryRequirements: 'Institution-specific academic and language criteria.',
+    deadline: 'Varies by intake',
+    deliveryMode: 'on-campus',
+    officialUrl: 'https://www.educanada.ca/index.aspx?lang=eng',
+    sourceName: 'Official Government Portal',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+  {
+    id: 'edu-daad-courses',
+    institutionName: 'DAAD — International Programmes in Germany',
+    country: 'Germany',
+    programme: 'English-Taught Bachelor, Master, PhD & Short Research Courses',
+    qualificationLevel: "Bachelor's / Master's / PhD",
+    duration: 'Varies by programme',
+    tuitionFees: 'Many public universities have low or no tuition; verify per programme',
+    entryRequirements: 'Recognised school/degree certificates and language proof.',
+    deadline: 'Varies by institution',
+    deliveryMode: 'on-campus',
+    officialUrl: 'https://www2.daad.de/deutschland/studienangebote/international-programmes/en/',
+    sourceName: 'Official Academic Database',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+  {
+    id: 'edu-study-australia',
+    institutionName: 'Study Australia — Course & VET Search',
+    country: 'Australia',
+    programme: 'TVET Certificates, Diplomas, Degrees & Research Programmes',
+    qualificationLevel: 'Technical & Vocational Training (TVET)',
+    duration: 'Varies by programme',
+    tuitionFees: 'See CRICOS registered provider pages',
+    entryRequirements: 'Provider-specific academic and English requirements.',
+    deadline: 'Varies by semester',
+    deliveryMode: 'on-campus',
+    officialUrl: 'https://www.studyaustralia.gov.au/en/plan-your-studies/list-of-courses',
+    sourceName: 'Official Government Portal',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+  {
+    id: 'edu-study-nz',
+    institutionName: 'Study with New Zealand — Official Course Finder',
+    country: 'New Zealand',
+    programme: 'Certificates, Diplomas, Degrees & Postgraduate Qualifications',
+    qualificationLevel: 'Certificate / Diploma / Degree',
+    duration: 'Varies by programme',
+    tuitionFees: 'See official institution pages',
+    entryRequirements: 'Verified directly with each New Zealand provider.',
+    deadline: 'Varies by intake',
+    deliveryMode: 'on-campus',
+    officialUrl: 'https://www.studywithnewzealand.govt.nz/',
+    sourceName: 'Official Government Portal',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+  {
+    id: 'edu-study-nl',
+    institutionName: 'Study in NL — Programme Finder',
+    country: 'Netherlands',
+    programme: 'English-Taught Bachelor, Master & Short Courses',
+    qualificationLevel: "Undergraduate / Master's Degree",
+    duration: '1–4 years',
+    tuitionFees: 'See participating Dutch institution pages',
+    entryRequirements: 'Direct admission requirements listed per programme.',
+    deadline: 'Varies by institution',
+    deliveryMode: 'on-campus',
+    officialUrl: 'https://www.studyinnl.org/dutch-education/studies',
+    sourceName: 'Official Government Portal',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+  {
+    id: 'edu-campus-france',
+    institutionName: 'Campus France — Catalogue of Programmes',
+    country: 'France',
+    programme: 'Bachelor, Master, Engineering & Research Opportunities',
+    qualificationLevel: 'Research Opportunity / Degree',
+    duration: 'Varies by programme',
+    tuitionFees: 'Verify on official Campus France portal',
+    entryRequirements: 'Academic qualifications and French/English level per programme.',
+    deadline: 'Varies by Études en France calendar',
+    deliveryMode: 'on-campus',
+    officialUrl: 'https://www.campusfrance.org/en',
+    sourceName: 'Official Government Portal',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+  {
+    id: 'edu-coursera-cert',
+    institutionName: 'Coursera — Professional Certificates & Degrees',
+    country: 'Remote / Worldwide',
+    programme: 'Professional Certifications, Short Courses & Online Degrees',
+    qualificationLevel: 'Professional Certification',
+    duration: '1–12 months',
+    tuitionFees: 'Free audit options & paid certificates; verify on provider page',
+    entryRequirements: 'Varies by certificate or degree programme.',
+    deadline: 'Flexible / Rolling',
+    deliveryMode: 'online',
+    officialUrl: 'https://www.coursera.org/professional-certificates',
+    sourceName: 'Official Education Platform',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+  {
+    id: 'edu-alison-tvet',
+    institutionName: 'Kenya TVETA — Accredited Institutions Directory',
+    country: 'Kenya',
+    programme: 'Accredited Certificates, Diplomas & Higher Diplomas (TVET)',
+    qualificationLevel: 'Higher Diploma / TVET',
+    duration: 'Varies by institution',
+    tuitionFees: 'Check accredited college admissions',
+    entryRequirements: 'KCSE / equivalent per programme level.',
+    deadline: 'Check institutional intake dates',
+    deliveryMode: 'on-campus',
+    officialUrl: 'https://www.tveta.go.ke/',
+    sourceName: 'Official Government Portal',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+  {
+    id: 'edu-education-ireland',
+    institutionName: 'Education in Ireland — Course Finder',
+    country: 'Ireland',
+    programme: 'Undergraduate, Postgraduate Diploma, Master & PhD Programmes',
+    qualificationLevel: 'Postgraduate Diploma / Degree',
+    duration: '1–4 years',
+    tuitionFees: 'Verify on official institution admissions pages',
+    entryRequirements: 'Institution-specific academic and English criteria.',
+    deadline: 'Varies by institution',
+    deliveryMode: 'on-campus',
+    officialUrl: 'https://www.educationinireland.com/en/where-can-i-study-/',
+    sourceName: 'Official Government Portal',
+    lastVerifiedAt: '2026-12-24',
+    isPortal: true,
+    active: true,
+  },
+];
+
+// Clearly marked demonstration listings (isSample: true) only used as fallback if Firestore has no employer-posted jobs yet.
+// Real live external opportunities are fetched from authorized public APIs via /api/opportunities/search.
 export const SAMPLE_DEMO_JOBS: JobRecord[] = [
   {
     id: 'sample-uk-nurse-01',
@@ -453,7 +1033,10 @@ export const SAMPLE_DEMO_JOBS: JobRecord[] = [
     companyDescription: 'NHS partner acute and rehabilitation care group across Greater London and Kent.',
     destinationCountry: 'United Kingdom',
     location: 'London, UK',
+    city: 'London',
     category: 'Healthcare and Nursing',
+    industry: 'Healthcare',
+    workMode: 'on-site',
     salaryMin: 29970,
     salaryMax: 36483,
     salaryLabel: '£29,970 – £36,483 / yr',
@@ -471,6 +1054,8 @@ export const SAMPLE_DEMO_JOBS: JobRecord[] = [
     relocationAssistance: true,
     verifiedEmployer: false,
     isSample: true,
+    isExternal: false,
+    sourceName: 'Sample Listing',
     featured: true,
     approvalStatus: 'approved',
     tintKey: 'lavender',
@@ -484,7 +1069,10 @@ export const SAMPLE_DEMO_JOBS: JobRecord[] = [
     companyDescription: 'Boutique city and mountain hotel collection operating in Alberta and British Columbia.',
     destinationCountry: 'Canada',
     location: 'Calgary, Canada',
+    city: 'Calgary',
     category: 'Hospitality and Hotels',
+    industry: 'Hospitality & Tourism',
+    workMode: 'on-site',
     salaryMin: 48000,
     salaryMax: 56000,
     salaryLabel: 'CAD $48,000 – $56,000 / yr',
@@ -502,134 +1090,12 @@ export const SAMPLE_DEMO_JOBS: JobRecord[] = [
     relocationAssistance: true,
     verifiedEmployer: false,
     isSample: true,
+    isExternal: false,
+    sourceName: 'Sample Listing',
     featured: true,
     approvalStatus: 'approved',
     tintKey: 'stone',
     imageKey: 'hospitality',
-  },
-  {
-    id: 'sample-de-driver-03',
-    employerId: 'sample-employer',
-    title: 'Commercial Delivery Driver',
-    companyName: 'RheinLink Logistics GmbH',
-    companyDescription: 'Regional cold-chain and retail parcel distribution specialist in western Germany.',
-    destinationCountry: 'Germany',
-    location: 'Düsseldorf, Germany',
-    category: 'Driving and Logistics',
-    salaryMin: 34000,
-    salaryMax: 41000,
-    salaryLabel: '€34,000 – €41,000 / yr',
-    currency: 'EUR',
-    employmentType: 'Full-time',
-    vacancies: 8,
-    experienceLevel: '1–3 years',
-    qualifications: 'Valid commercial driving license (convertible), clean driving record, basic A2 German or willingness to learn.',
-    shortDescription: 'Daytime regional delivery routes with modern electric and Euro-6 fleet.',
-    description: 'Operate modern vans on planned daytime distribution routes throughout North Rhine-Westphalia with electronic manifest scanning.',
-    responsibilities: 'Complete pre-trip vehicle checks, deliver consignments safely on schedule, obtain digital proof of delivery, and follow road safety standards.',
-    benefits: '28 days paid holiday, overtime allowance, German language class stipend.',
-    deadline: '2027-05-01',
-    visaSponsorship: true,
-    relocationAssistance: false,
-    verifiedEmployer: false,
-    isSample: true,
-    featured: true,
-    approvalStatus: 'approved',
-    tintKey: 'periwinkle',
-    imageKey: 'logistics',
-  },
-  {
-    id: 'sample-nl-tech-04',
-    employerId: 'sample-employer',
-    title: 'Full-Stack Web Engineer',
-    companyName: 'Noord Digital Systems',
-    companyDescription: 'Fintech and enterprise cloud software studio based in Amsterdam.',
-    destinationCountry: 'Netherlands',
-    location: 'Amsterdam, Netherlands',
-    category: 'IT and Technology',
-    salaryMin: 58000,
-    salaryMax: 74000,
-    salaryLabel: '€58,000 – €74,000 / yr',
-    currency: 'EUR',
-    employmentType: 'Permanent',
-    vacancies: 3,
-    experienceLevel: '3–5 years',
-    qualifications: 'Experience with TypeScript, React, Node.js, PostgreSQL, and automated testing.',
-    shortDescription: 'Build resilient payments and analytics products in an English-speaking team.',
-    description: 'Collaborate with product designers and backend engineers to ship accessible web platforms serving European enterprise clients.',
-    responsibilities: 'Design clean APIs, write well-tested React interfaces, participate in code reviews, and monitor production performance.',
-    benefits: 'Hybrid remote flexibility, learning budget, relocation support, transit pass.',
-    deadline: '2027-04-30',
-    visaSponsorship: true,
-    relocationAssistance: true,
-    verifiedEmployer: false,
-    isSample: true,
-    featured: true,
-    approvalStatus: 'approved',
-    tintKey: 'sage',
-    imageKey: 'technology',
-  },
-  {
-    id: 'sample-ie-care-05',
-    employerId: 'sample-employer',
-    title: 'Senior Care Assistant',
-    companyName: 'Emerald Haven Care Homes',
-    companyDescription: 'Community-focused assisted living residences across Dublin and Cork.',
-    destinationCountry: 'Ireland',
-    location: 'Cork, Ireland',
-    category: 'Caregiving',
-    salaryMin: 30000,
-    salaryMax: 34500,
-    salaryLabel: '€30,000 – €34,500 / yr',
-    currency: 'EUR',
-    employmentType: 'Full-time',
-    vacancies: 10,
-    experienceLevel: '1–3 years',
-    qualifications: 'Healthcare assistant certificate or QQI Level 5 equivalent; compassionate communication.',
-    shortDescription: 'Support older adults with dignity in welcoming residential care suites.',
-    description: 'Work alongside registered nurses and families to maintain resident wellbeing, mobility, and daily comfort.',
-    responsibilities: 'Assist with daily living routines, document care observations, encourage social activities, and uphold dignity and safety protocols.',
-    benefits: 'Paid training modules, shift differentials, work permit guidance.',
-    deadline: '2027-05-15',
-    visaSponsorship: true,
-    relocationAssistance: true,
-    verifiedEmployer: false,
-    isSample: true,
-    featured: false,
-    approvalStatus: 'approved',
-    tintKey: 'lavender',
-    imageKey: 'healthcare',
-  },
-  {
-    id: 'sample-au-warehouse-06',
-    employerId: 'sample-employer',
-    title: 'Warehouse Operations Lead',
-    companyName: 'Southern Cross Freight Co.',
-    companyDescription: 'Automated cold-storage and logistics network serving Brisbane and Sydney.',
-    destinationCountry: 'Australia',
-    location: 'Brisbane, Australia',
-    category: 'Warehouse and General Labour',
-    salaryMin: 62000,
-    salaryMax: 72000,
-    salaryLabel: 'AUD $62,000 – $72,000 / yr',
-    currency: 'AUD',
-    employmentType: 'Full-time',
-    vacancies: 6,
-    experienceLevel: '3–5 years',
-    qualifications: 'Prior dispatch or inventory supervision; forklift certification advantageous.',
-    shortDescription: 'Coordinate pick-pack teams, inventory counts, and safe dispatch docks.',
-    description: 'Lead a morning warehouse team ensuring timely order fulfillment, safety compliance, and accurate barcode inventory tracking.',
-    responsibilities: 'Plan shift allocations, conduct daily safety huddles, audit stock levels, and liaise with fleet dispatchers.',
-    benefits: 'Superannuation contributions, safety gear provided, career progression path.',
-    deadline: '2027-05-20',
-    visaSponsorship: false,
-    relocationAssistance: true,
-    verifiedEmployer: false,
-    isSample: true,
-    featured: false,
-    approvalStatus: 'approved',
-    tintKey: 'stone',
-    imageKey: 'logistics',
   },
 ];
 

@@ -46,6 +46,11 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.paymentStatus;
     }
 
+    function isEmployerApproved(uid) {
+      return exists(/databases/$(database)/documents/employers/$(uid)) &&
+        get(/databases/$(database)/documents/employers/$(uid)).data.approvalStatus == 'approved';
+    }
+
     function isFeeEnabled() {
       return !exists(/databases/$(database)/documents/platform_settings/global) ||
         get(/databases/$(database)/documents/platform_settings/global).data.feeEnabled == true;
@@ -57,6 +62,10 @@ service cloud.firestore {
 
     function isOptionalString(data, key, maxLen) {
       return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalBool(data, key) {
+      return !(key in data) || data[key] is bool;
     }
 
     // Validation Blueprints
@@ -113,27 +122,74 @@ service cloud.firestore {
         && data.availability is string && data.availability.size() <= 60
         && isOptionalString(data, 'cvFileName', 200)
         && isOptionalString(data, 'cvUrl', 600)
-        && (!('passportNoticeAccepted' in data) || data.passportNoticeAccepted is bool)
+        && isOptionalBool(data, 'passportNoticeAccepted')
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     function isValidEmployer(data, userId) {
       return data.keys().hasAll(['uid', 'companyName', 'country', 'industry', 'contactName', 'contactEmail', 'verified', 'approvalStatus', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'companyName', 'country', 'city', 'industry', 'website', 'description', 'contactName', 'contactEmail', 'contactPhone', 'registrationNumber', 'verified', 'approvalStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'companyName', 'country', 'city', 'physicalAddress', 'industry', 'website', 'description',
+          'contactName', 'contactPosition', 'contactEmail', 'contactPhone', 'registrationNumber',
+          'businessLicenseNumber', 'logoUrl', 'verified', 'approvalStatus', 'verificationNotes',
+          'createdAt', 'updatedAt'
+        ])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && data.companyName is string && data.companyName.size() >= 2 && data.companyName.size() <= 140
         && data.country is string && data.country.size() <= 80
         && isOptionalString(data, 'city', 80)
+        && isOptionalString(data, 'physicalAddress', 280)
         && data.industry is string && data.industry.size() <= 80
         && isOptionalString(data, 'website', 240)
         && isOptionalString(data, 'description', 1500)
         && data.contactName is string && data.contactName.size() <= 120
+        && isOptionalString(data, 'contactPosition', 100)
         && data.contactEmail is string && data.contactEmail.size() <= 160
         && isOptionalString(data, 'contactPhone', 30)
         && isOptionalString(data, 'registrationNumber', 80)
+        && isOptionalString(data, 'businessLicenseNumber', 80)
+        && isOptionalString(data, 'logoUrl', 600)
         && data.verified is bool
-        && data.approvalStatus in ['pending', 'approved', 'rejected', 'suspended']
+        && data.approvalStatus in ['not_submitted', 'pending', 'approved', 'rejected', 'suspended']
+        && isOptionalString(data, 'verificationNotes', 600)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCompanyVerification(data, verId) {
+      return data.keys().hasAll([
+          'id', 'employerId', 'registeredCompanyName', 'countryOfRegistration', 'registrationNumber',
+          'businessLicenseNumber', 'physicalAddress', 'officialBusinessEmail', 'contactPerson',
+          'contactPosition', 'businessPhone', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'employerId', 'registeredCompanyName', 'countryOfRegistration', 'registrationNumber',
+          'businessLicenseNumber', 'physicalAddress', 'website', 'officialBusinessEmail', 'contactPerson',
+          'contactPosition', 'businessPhone', 'registrationCertFileName', 'registrationCertUrl',
+          'businessLicenseFileName', 'businessLicenseUrl', 'otherDocFileName', 'otherDocUrl',
+          'status', 'reviewerNotes', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == verId && isValidId(data.id)
+        && data.employerId is string && isValidId(data.employerId)
+        && data.registeredCompanyName is string && data.registeredCompanyName.size() >= 2 && data.registeredCompanyName.size() <= 140
+        && data.countryOfRegistration is string && data.countryOfRegistration.size() <= 80
+        && data.registrationNumber is string && data.registrationNumber.size() <= 80
+        && data.businessLicenseNumber is string && data.businessLicenseNumber.size() <= 80
+        && data.physicalAddress is string && data.physicalAddress.size() <= 280
+        && isOptionalString(data, 'website', 240)
+        && data.officialBusinessEmail is string && data.officialBusinessEmail.size() <= 160
+        && data.contactPerson is string && data.contactPerson.size() <= 120
+        && data.contactPosition is string && data.contactPosition.size() <= 100
+        && data.businessPhone is string && data.businessPhone.size() <= 30
+        && isOptionalString(data, 'registrationCertFileName', 200)
+        && isOptionalString(data, 'registrationCertUrl', 600)
+        && isOptionalString(data, 'businessLicenseFileName', 200)
+        && isOptionalString(data, 'businessLicenseUrl', 600)
+        && isOptionalString(data, 'otherDocFileName', 200)
+        && isOptionalString(data, 'otherDocUrl', 600)
+        && data.status in ['pending', 'approved', 'rejected']
+        && isOptionalString(data, 'reviewerNotes', 600)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -146,20 +202,26 @@ service cloud.firestore {
           'isSample', 'featured', 'approvalStatus', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id', 'employerId', 'title', 'companyName', 'companyDescription', 'destinationCountry', 'location', 'category',
-          'salaryMin', 'salaryMax', 'salaryLabel', 'currency', 'employmentType', 'vacancies', 'experienceLevel',
-          'qualifications', 'shortDescription', 'description', 'responsibilities', 'benefits', 'deadline',
-          'visaSponsorship', 'relocationAssistance', 'verifiedEmployer', 'isSample', 'featured', 'approvalStatus',
-          'tintKey', 'imageKey', 'createdAt', 'updatedAt'
+          'id', 'employerId', 'title', 'companyName', 'companyDescription', 'companyLogo',
+          'destinationCountry', 'location', 'city', 'category', 'industry', 'workMode',
+          'salaryMin', 'salaryMax', 'salaryLabel', 'currency', 'employmentType', 'vacancies',
+          'experienceLevel', 'qualifications', 'requiredDocuments', 'shortDescription', 'description',
+          'responsibilities', 'benefits', 'deadline', 'visaSponsorship', 'relocationAssistance',
+          'verifiedEmployer', 'isSample', 'isExternal', 'sourceName', 'sourceUrl', 'publishedAt',
+          'lastVerifiedAt', 'featured', 'approvalStatus', 'tintKey', 'imageKey', 'createdAt', 'updatedAt'
         ])
         && data.id is string && data.id == jobId && isValidId(data.id)
         && data.employerId is string && isValidId(data.employerId)
         && data.title is string && data.title.size() >= 3 && data.title.size() <= 140
         && data.companyName is string && data.companyName.size() >= 2 && data.companyName.size() <= 140
         && isOptionalString(data, 'companyDescription', 1200)
+        && isOptionalString(data, 'companyLogo', 600)
         && data.destinationCountry is string && data.destinationCountry.size() <= 80
         && data.location is string && data.location.size() <= 120
+        && isOptionalString(data, 'city', 80)
         && data.category is string && data.category.size() <= 80
+        && isOptionalString(data, 'industry', 80)
+        && (!('workMode' in data) || data.workMode in ['on-site', 'remote', 'hybrid'])
         && (!('salaryMin' in data) || data.salaryMin is number)
         && (!('salaryMax' in data) || data.salaryMax is number)
         && data.salaryLabel is string && data.salaryLabel.size() <= 80
@@ -168,6 +230,7 @@ service cloud.firestore {
         && data.vacancies is number && data.vacancies >= 1 && data.vacancies <= 500
         && data.experienceLevel is string && data.experienceLevel.size() <= 60
         && isOptionalString(data, 'qualifications', 1200)
+        && isOptionalString(data, 'requiredDocuments', 600)
         && data.shortDescription is string && data.shortDescription.size() <= 280
         && data.description is string && data.description.size() <= 3000
         && isOptionalString(data, 'responsibilities', 2000)
@@ -177,12 +240,102 @@ service cloud.firestore {
         && data.relocationAssistance is bool
         && data.verifiedEmployer is bool
         && data.isSample is bool
+        && isOptionalBool(data, 'isExternal')
+        && isOptionalString(data, 'sourceName', 80)
+        && isOptionalString(data, 'sourceUrl', 600)
+        && isOptionalString(data, 'publishedAt', 40)
+        && isOptionalString(data, 'lastVerifiedAt', 40)
         && data.featured is bool
         && data.approvalStatus in ['pending', 'approved', 'rejected', 'closed']
         && (!('tintKey' in data) || data.tintKey in ['lavender', 'periwinkle', 'stone', 'sage'])
         && isOptionalString(data, 'imageKey', 40)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidCourse(data, courseId) {
+      return data.keys().hasAll(['id', 'institutionName', 'country', 'programme', 'qualificationLevel', 'duration', 'officialUrl', 'sourceName', 'active', 'createdAt'])
+        && data.keys().hasOnly(['id', 'institutionName', 'country', 'programme', 'qualificationLevel', 'duration', 'tuitionFees', 'entryRequirements', 'deadline', 'deliveryMode', 'officialUrl', 'sourceName', 'lastVerifiedAt', 'active', 'createdAt'])
+        && data.id is string && data.id == courseId && isValidId(data.id)
+        && data.institutionName is string && data.institutionName.size() <= 160
+        && data.country is string && data.country.size() <= 80
+        && data.programme is string && data.programme.size() <= 160
+        && data.qualificationLevel is string && data.qualificationLevel.size() <= 80
+        && data.duration is string && data.duration.size() <= 60
+        && isOptionalString(data, 'tuitionFees', 100)
+        && isOptionalString(data, 'entryRequirements', 600)
+        && isOptionalString(data, 'deadline', 40)
+        && (!('deliveryMode' in data) || data.deliveryMode in ['on-campus', 'online', 'hybrid'])
+        && data.officialUrl is string && data.officialUrl.size() <= 600
+        && data.sourceName is string && data.sourceName.size() <= 80
+        && isOptionalString(data, 'lastVerifiedAt', 40)
+        && data.active is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidScholarship(data, schId) {
+      return data.keys().hasAll(['id', 'title', 'provider', 'country', 'qualificationLevel', 'coverage', 'officialUrl', 'sourceName', 'active', 'createdAt'])
+        && data.keys().hasOnly(['id', 'title', 'provider', 'country', 'qualificationLevel', 'coverage', 'eligibility', 'deadline', 'officialUrl', 'sourceName', 'lastVerifiedAt', 'active', 'createdAt'])
+        && data.id is string && data.id == schId && isValidId(data.id)
+        && data.title is string && data.title.size() <= 160
+        && data.provider is string && data.provider.size() <= 160
+        && data.country is string && data.country.size() <= 80
+        && data.qualificationLevel is string && data.qualificationLevel.size() <= 80
+        && data.coverage is string && data.coverage.size() <= 300
+        && isOptionalString(data, 'eligibility', 600)
+        && isOptionalString(data, 'deadline', 60)
+        && data.officialUrl is string && data.officialUrl.size() <= 600
+        && data.sourceName is string && data.sourceName.size() <= 80
+        && isOptionalString(data, 'lastVerifiedAt', 40)
+        && data.active is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCompany(data, compId) {
+      return data.keys().hasAll(['id', 'name', 'country', 'industry', 'verified', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'logoUrl', 'country', 'industry', 'description', 'website', 'careersUrl', 'contactEmail', 'vacancyCount', 'verified', 'isExternal', 'updatedAt'])
+        && data.id is string && data.id == compId && isValidId(data.id)
+        && data.name is string && data.name.size() <= 140
+        && isOptionalString(data, 'logoUrl', 600)
+        && data.country is string && data.country.size() <= 80
+        && data.industry is string && data.industry.size() <= 80
+        && isOptionalString(data, 'description', 1200)
+        && isOptionalString(data, 'website', 240)
+        && isOptionalString(data, 'careersUrl', 600)
+        && isOptionalString(data, 'contactEmail', 160)
+        && (!('vacancyCount' in data) || data.vacancyCount is number)
+        && data.verified is bool
+        && isOptionalBool(data, 'isExternal')
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedOpportunity(data, savedId) {
+      return data.keys().hasAll(['id', 'ownerId', 'opportunityId', 'opportunityType', 'title', 'organization', 'country', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'opportunityId', 'opportunityType', 'title', 'organization', 'country', 'url', 'sourceName', 'createdAt'])
+        && data.id is string && data.id == savedId && isValidId(data.id)
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.opportunityId is string && data.opportunityId.size() <= 160
+        && data.opportunityType in ['job', 'course', 'scholarship', 'internship', 'company']
+        && data.title is string && data.title.size() <= 180
+        && data.organization is string && data.organization.size() <= 140
+        && data.country is string && data.country.size() <= 80
+        && isOptionalString(data, 'url', 600)
+        && isOptionalString(data, 'sourceName', 80)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidListingReport(data, reportId) {
+      return data.keys().hasAll(['id', 'reporterId', 'opportunityId', 'opportunityTitle', 'reason', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'reporterId', 'opportunityId', 'opportunityTitle', 'sourceName', 'reason', 'details', 'status', 'createdAt'])
+        && data.id is string && data.id == reportId && isValidId(data.id)
+        && data.reporterId is string && isValidId(data.reporterId)
+        && data.opportunityId is string && data.opportunityId.size() <= 160
+        && data.opportunityTitle is string && data.opportunityTitle.size() <= 180
+        && isOptionalString(data, 'sourceName', 80)
+        && data.reason is string && data.reason.size() <= 120
+        && isOptionalString(data, 'details', 1000)
+        && data.status in ['open', 'reviewed', 'resolved']
+        && data.createdAt is timestamp;
     }
 
     function isValidApplication(data, appId) {
@@ -276,7 +429,7 @@ service cloud.firestore {
         && data.userId is string && isValidId(data.userId)
         && data.title is string && data.title.size() <= 140
         && data.body is string && data.body.size() <= 600
-        && data.type in ['account', 'profile', 'payment', 'job', 'application', 'interview', 'message']
+        && data.type in ['account', 'profile', 'payment', 'job', 'application', 'interview', 'message', 'verification']
         && data.read is bool
         && data.createdAt is timestamp;
     }
@@ -287,7 +440,7 @@ service cloud.firestore {
         && data.id is string && data.id == docId && isValidId(data.id)
         && data.ownerId is string && isValidId(data.ownerId)
         && data.ownerName is string && data.ownerName.size() <= 120
-        && data.docType in ['cv', 'certificate', 'license', 'passport']
+        && data.docType in ['cv', 'certificate', 'license', 'passport', 'company_registration', 'business_license', 'business_other']
         && data.fileName is string && data.fileName.size() <= 200
         && data.mimeType is string && data.mimeType.size() <= 100
         && data.sizeBytes is number && data.sizeBytes >= 0 && data.sizeBytes <= 10485760
@@ -348,7 +501,7 @@ service cloud.firestore {
       allow update, delete: if isValidId(userId) && isAdmin();
     }
 
-    // 2. Users collection (Strict PII & RBAC protection)
+    // 2. Users collection (Strict PII & RBAC protection; employers exempt from job seeker fees)
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
@@ -358,7 +511,8 @@ service cloud.firestore {
         && isValidTimestamp(incoming().createdAt)
         && isValidTimestamp(incoming().updatedAt)
         && (
-          (incoming().role in ['job_seeker', 'employer'] && incoming().paymentStatus == 'unpaid' && incoming().accountStatus == 'active') ||
+          (incoming().role == 'job_seeker' && incoming().paymentStatus == 'unpaid' && incoming().accountStatus == 'active') ||
+          (incoming().role == 'employer' && incoming().paymentStatus == 'exempt' && incoming().accountStatus == 'active') ||
           isAdmin()
         );
       allow update: if isValidId(userId)
@@ -397,16 +551,19 @@ service cloud.firestore {
       allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
     }
 
-    // 4. Employer profiles
+    // 4. Employer profiles (Strictly isolated per employer; no cross-employer reads)
     match /employers/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin() || (isSignedIn() && existing().approvalStatus == 'approved'));
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
       allow create: if isValidId(userId)
         && isOwner(userId)
         && isValidEmployer(incoming(), userId)
         && isValidTimestamp(incoming().createdAt)
         && isValidTimestamp(incoming().updatedAt)
-        && (isAdmin() || (incoming().verified == false && incoming().approvalStatus == 'pending'));
+        && (
+          isAdmin() ||
+          (incoming().verified == false && incoming().approvalStatus in ['not_submitted', 'pending'])
+        );
       allow update: if isValidId(userId)
         && isValidEmployer(incoming(), userId)
         && isValidTimestamp(incoming().updatedAt)
@@ -417,14 +574,62 @@ service cloud.firestore {
           (
             isOwner(userId)
             && incoming().verified == existing().verified
-            && incoming().approvalStatus == existing().approvalStatus
-            && incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'country', 'city', 'industry', 'website', 'description', 'contactName', 'contactEmail', 'contactPhone', 'registrationNumber', 'updatedAt'])
+            && (
+              incoming().approvalStatus == existing().approvalStatus ||
+              (existing().approvalStatus in ['not_submitted', 'rejected'] && incoming().approvalStatus == 'pending')
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'companyName', 'country', 'city', 'physicalAddress', 'industry', 'website', 'description',
+              'contactName', 'contactPosition', 'contactEmail', 'contactPhone', 'registrationNumber',
+              'businessLicenseNumber', 'logoUrl', 'approvalStatus', 'updatedAt'
+            ])
           )
         );
       allow delete: if isValidId(userId) && isAdmin();
     }
 
-    // 5. Jobs (Public browse for approved listings; employers post as pending)
+    // 5. Company Verifications (Strict owner/admin isolation; owner cannot self-approve)
+    match /company_verifications/{verificationId} {
+      allow get: if isValidId(verificationId) && isSignedIn() && (existing().employerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().employerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(verificationId)
+        && isSignedIn()
+        && isValidCompanyVerification(incoming(), verificationId)
+        && isValidTimestamp(incoming().createdAt)
+        && isValidTimestamp(incoming().updatedAt)
+        && (
+          isAdmin() ||
+          (
+            getUserRole() == 'employer'
+            && incoming().employerId == request.auth.uid
+            && incoming().status == 'pending'
+          )
+        );
+      allow update: if isValidId(verificationId)
+        && isSignedIn()
+        && isValidCompanyVerification(incoming(), verificationId)
+        && isValidTimestamp(incoming().updatedAt)
+        && incoming().createdAt == existing().createdAt
+        && incoming().id == existing().id
+        && incoming().employerId == existing().employerId
+        && (
+          isAdmin() ||
+          (
+            existing().employerId == request.auth.uid
+            && existing().status != 'approved'
+            && incoming().status == 'pending'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'registeredCompanyName', 'countryOfRegistration', 'registrationNumber', 'businessLicenseNumber',
+              'physicalAddress', 'website', 'officialBusinessEmail', 'contactPerson', 'contactPosition',
+              'businessPhone', 'registrationCertFileName', 'registrationCertUrl', 'businessLicenseFileName',
+              'businessLicenseUrl', 'otherDocFileName', 'otherDocUrl', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(verificationId) && isAdmin();
+    }
+
+    // 6. Jobs (Public browse for approved listings; only verified employers can create pending vacancies)
     match /jobs/{jobId} {
       allow get: if isValidId(jobId) && (existing().approvalStatus == 'approved' || isAdmin() || (isSignedIn() && existing().employerId == request.auth.uid));
       allow list: if existing().approvalStatus == 'approved' || isAdmin() || (isSignedIn() && existing().employerId == request.auth.uid);
@@ -436,11 +641,10 @@ service cloud.firestore {
         && (
           isAdmin() ||
           (
-            isEmailVerified()
-            && getUserRole() == 'employer'
+            getUserRole() == 'employer'
+            && isEmployerApproved(request.auth.uid)
             && incoming().employerId == request.auth.uid
             && incoming().approvalStatus == 'pending'
-            && incoming().verifiedEmployer == false
             && incoming().featured == false
             && incoming().isSample == false
           )
@@ -455,24 +659,75 @@ service cloud.firestore {
         && (
           isAdmin() ||
           (
-            isEmailVerified()
-            && existing().employerId == request.auth.uid
+            existing().employerId == request.auth.uid
+            && isEmployerApproved(request.auth.uid)
             && incoming().verifiedEmployer == existing().verifiedEmployer
             && incoming().featured == existing().featured
             && incoming().isSample == existing().isSample
             && (incoming().approvalStatus == existing().approvalStatus || incoming().approvalStatus == 'closed')
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'companyName', 'companyDescription', 'destinationCountry', 'location', 'category',
-              'salaryMin', 'salaryMax', 'salaryLabel', 'currency', 'employmentType', 'vacancies',
-              'experienceLevel', 'qualifications', 'shortDescription', 'description', 'responsibilities',
-              'benefits', 'deadline', 'visaSponsorship', 'relocationAssistance', 'approvalStatus', 'updatedAt'
+              'title', 'companyName', 'companyDescription', 'companyLogo', 'destinationCountry', 'location', 'city',
+              'category', 'industry', 'workMode', 'salaryMin', 'salaryMax', 'salaryLabel', 'currency',
+              'employmentType', 'vacancies', 'experienceLevel', 'qualifications', 'requiredDocuments',
+              'shortDescription', 'description', 'responsibilities', 'benefits', 'deadline',
+              'visaSponsorship', 'relocationAssistance', 'approvalStatus', 'updatedAt'
             ])
           )
         );
       allow delete: if isValidId(jobId) && (isAdmin() || (isSignedIn() && existing().employerId == request.auth.uid));
     }
 
-    // 6. Applications (Scoped strictly to applicant, owning employer, or admin)
+    // 7. Courses (Public read for active courses; admin write)
+    match /courses/{courseId} {
+      allow get: if isValidId(courseId) && (existing().active == true || isAdmin());
+      allow list: if existing().active == true || isAdmin();
+      allow create, update: if isValidId(courseId) && isAdmin() && isValidCourse(incoming(), courseId);
+      allow delete: if isValidId(courseId) && isAdmin();
+    }
+
+    // 8. Scholarships (Public read for active scholarships; admin write)
+    match /scholarships/{scholarshipId} {
+      allow get: if isValidId(scholarshipId) && (existing().active == true || isAdmin());
+      allow list: if existing().active == true || isAdmin();
+      allow create, update: if isValidId(scholarshipId) && isAdmin() && isValidScholarship(incoming(), scholarshipId);
+      allow delete: if isValidId(scholarshipId) && isAdmin();
+    }
+
+    // 9. Public Companies directory (verified companies only; no private docs)
+    match /companies/{companyId} {
+      allow get: if isValidId(companyId) && (existing().verified == true || isAdmin());
+      allow list: if existing().verified == true || isAdmin();
+      allow create, update: if isValidId(companyId) && isAdmin() && isValidCompany(incoming(), companyId);
+      allow delete: if isValidId(companyId) && isAdmin();
+    }
+
+    // 10. Saved Opportunities (Strictly owner-scoped)
+    match /saved_opportunities/{savedId} {
+      allow get: if isValidId(savedId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(savedId)
+        && isSignedIn()
+        && isValidSavedOpportunity(incoming(), savedId)
+        && isValidTimestamp(incoming().createdAt)
+        && incoming().ownerId == request.auth.uid;
+      allow update: if false;
+      allow delete: if isValidId(savedId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // 11. Listing Reports (Create by signed-in user; read/update only by admin)
+    match /listing_reports/{reportId} {
+      allow get: if isValidId(reportId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(reportId)
+        && isSignedIn()
+        && isValidListingReport(incoming(), reportId)
+        && isValidTimestamp(incoming().createdAt)
+        && incoming().reporterId == request.auth.uid
+        && incoming().status == 'open';
+      allow update, delete: if isValidId(reportId) && isAdmin();
+    }
+
+    // 12. Applications (Scoped strictly to applicant, owning employer, or admin)
     match /applications/{applicationId} {
       allow get: if isValidId(applicationId) && isSignedIn() && (existing().seekerId == request.auth.uid || existing().employerId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (existing().seekerId == request.auth.uid || existing().employerId == request.auth.uid || isAdmin());
@@ -484,6 +739,7 @@ service cloud.firestore {
         && isValidTimestamp(incoming().updatedAt)
         && incoming().seekerId == request.auth.uid
         && incoming().status == 'submitted'
+        && getUserRole() == 'job_seeker'
         && exists(/databases/$(database)/documents/jobs/$(incoming().jobId))
         && get(/databases/$(database)/documents/jobs/$(incoming().jobId)).data.approvalStatus == 'approved'
         && get(/databases/$(database)/documents/jobs/$(incoming().jobId)).data.employerId == incoming().employerId
@@ -508,7 +764,7 @@ service cloud.firestore {
       allow delete: if isValidId(applicationId) && isAdmin();
     }
 
-    // 7. Payments (Owner cannot mark own payment as confirmed)
+    // 13. Payments (Owner cannot mark own payment as confirmed)
     match /payments/{paymentId} {
       allow get: if isValidId(paymentId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
@@ -519,7 +775,7 @@ service cloud.firestore {
         && isValidTimestamp(incoming().updatedAt)
         && (
           isAdmin() ||
-          (incoming().userId == request.auth.uid && incoming().status == 'pending')
+          (incoming().userId == request.auth.uid && incoming().status == 'pending' && getUserRole() == 'job_seeker')
         );
       allow update: if isValidId(paymentId)
         && isValidPayment(incoming(), paymentId)
@@ -531,7 +787,7 @@ service cloud.firestore {
       allow delete: if isValidId(paymentId) && isAdmin();
     }
 
-    // 8. Messages
+    // 14. Messages
     match /messages/{messageId} {
       allow get: if isValidId(messageId) && isSignedIn() && (existing().senderId == request.auth.uid || existing().recipientId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (existing().senderId == request.auth.uid || existing().recipientId == request.auth.uid || isAdmin());
@@ -556,7 +812,7 @@ service cloud.firestore {
       allow delete: if isValidId(messageId) && isAdmin();
     }
 
-    // 9. Notifications
+    // 15. Notifications
     match /notifications/{notificationId} {
       allow get: if isValidId(notificationId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
@@ -574,7 +830,7 @@ service cloud.firestore {
       allow delete: if isValidId(notificationId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
     }
 
-    // 10. Documents (Private candidate files metadata)
+    // 16. Documents (Private candidate & employer verification files metadata)
     match /documents/{documentId} {
       allow get: if isValidId(documentId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
@@ -592,7 +848,7 @@ service cloud.firestore {
       allow delete: if isValidId(documentId) && (isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid));
     }
 
-    // 11. Visa Services (Public read, admin write)
+    // 17. Visa Services (Public read, admin write)
     match /visa_services/{serviceId} {
       allow get: if isValidId(serviceId);
       allow list: if existing().active == true || isAdmin();
@@ -600,7 +856,7 @@ service cloud.firestore {
       allow delete: if isValidId(serviceId) && isAdmin();
     }
 
-    // 12. Platform Settings (Public read, admin write)
+    // 18. Platform Settings (Public read, admin write)
     match /platform_settings/{settingId} {
       allow get: if isValidId(settingId);
       allow list: if isAdmin();
@@ -608,7 +864,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 13. Audit Logs (Immutable, admin only)
+    // 19. Audit Logs (Immutable, admin only)
     match /audit_logs/{logId} {
       allow get: if isValidId(logId) && isAdmin();
       allow list: if isAdmin();

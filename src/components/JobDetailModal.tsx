@@ -1,6 +1,19 @@
 import { useState } from 'react';
-import { BadgeCheck, CalendarDays, CheckCircle2, Globe2, Loader2, MapPin, Plane, X } from 'lucide-react';
+import {
+  BadgeCheck,
+  Bookmark,
+  CalendarDays,
+  CheckCircle2,
+  ExternalLink,
+  Flag,
+  Globe2,
+  Loader2,
+  MapPin,
+  Plane,
+  X,
+} from 'lucide-react';
 import { JobRecord } from '../types';
+import { isSafeHttpUrl } from '../lib/validation';
 import { SafeImage } from './ImageCard';
 
 interface JobDetailModalProps {
@@ -9,6 +22,9 @@ interface JobDetailModalProps {
   isSignedIn: boolean;
   alreadyApplied: boolean;
   isEmployerOrAdmin: boolean;
+  isSaved?: boolean;
+  onToggleSave?: (job: JobRecord) => void;
+  onReport?: (job: JobRecord) => void;
   onClose: () => void;
   onApply: (job: JobRecord, coverNote: string) => Promise<void>;
   onRedirectToPayment: (job: JobRecord) => void;
@@ -21,6 +37,9 @@ export function JobDetailModal({
   isSignedIn,
   alreadyApplied,
   isEmployerOrAdmin,
+  isSaved = false,
+  onToggleSave,
+  onReport,
   onClose,
   onApply,
   onRedirectToPayment,
@@ -32,14 +51,30 @@ export function JobDetailModal({
 
   if (!job) return null;
 
+  const hasSafeExternalUrl = Boolean(job.isExternal && job.sourceUrl && isSafeHttpUrl(job.sourceUrl));
+
   const handleAction = async () => {
     setError('');
     if (!isSignedIn) {
       onRedirectToAuth();
       return;
     }
+    if (job.isExternal) {
+      if (!canApply) {
+        onRedirectToPayment(job);
+        return;
+      }
+      if (hasSafeExternalUrl && job.sourceUrl) {
+        const anchor = document.createElement('a');
+        anchor.href = job.sourceUrl;
+        anchor.target = '_blank';
+        anchor.rel = 'noopener noreferrer';
+        anchor.click();
+      }
+      return;
+    }
     if (job.isSample) {
-      setError('This is a demonstration sample listing. Administrators can replace sample jobs with verified employer postings.');
+      setError('This is a demonstration sample listing. Browse live external jobs or verified employer postings to apply.');
       return;
     }
     if (!canApply) {
@@ -66,21 +101,40 @@ export function JobDetailModal({
         className="bg-white w-full sm:max-w-2xl max-h-[92vh] rounded-t-[28px] sm:rounded-[28px] overflow-hidden flex flex-col shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Mobile drag handle */}
         <div className="sm:hidden pt-3 pb-1 flex justify-center">
           <div className="w-10 h-1.5 rounded-full bg-[#DDD4D4]" />
         </div>
 
-        <div className="relative h-48 sm:h-56 w-full shrink-0 bg-[#ECE3DF]">
-          <SafeImage imageKey={job.imageKey} alt={job.title} className="w-full h-full" />
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close job details"
-            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/95 text-[#242124] flex items-center justify-center shadow-sm hover:bg-white cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+        <div className="relative h-44 sm:h-52 w-full shrink-0 bg-[#ECE3DF]">
+          <SafeImage
+            imageKey={job.imageKey}
+            src={job.companyLogo}
+            alt={job.title}
+            className="w-full h-full"
+            imgClassName={job.companyLogo ? 'w-full h-full object-contain bg-white p-8' : 'w-full h-full object-cover'}
+          />
+          <div className="absolute top-4 right-4 flex items-center gap-2">
+            {onToggleSave && (
+              <button
+                type="button"
+                onClick={() => onToggleSave(job)}
+                aria-label={isSaved ? 'Remove bookmark' : 'Save opportunity'}
+                className={`w-10 h-10 rounded-full flex items-center justify-center shadow-sm cursor-pointer ${
+                  isSaved ? 'bg-[#A94F68] text-white' : 'bg-white/95 text-[#242124]'
+                }`}
+              >
+                <Bookmark className="w-4 h-4" fill={isSaved ? 'currentColor' : 'none'} />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close job details"
+              className="w-10 h-10 rounded-full bg-white/95 text-[#242124] flex items-center justify-center shadow-sm hover:bg-white cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         <div className="overflow-y-auto p-6 space-y-5 flex-1">
@@ -88,21 +142,34 @@ export function JobDetailModal({
             <p className="text-xs font-semibold text-[#A94F68]">
               {job.category}
               <span aria-hidden="true"> · </span>
-              {job.isSample ? 'Sample Listing (Demo)' : job.verifiedEmployer ? 'Verified Employer' : 'Approved Listing'}
+              {job.isSample
+                ? 'Sample Listing (Demo)'
+                : job.isExternal
+                ? `Externally Sourced · ${job.sourceName || 'Public Feed'}`
+                : job.verifiedEmployer
+                ? 'Verified Employer'
+                : 'Employer Posted'}
             </p>
             <h2 className="font-display text-2xl font-bold text-[#242124]">{job.title}</h2>
             <p className="text-sm font-medium text-[#554F56] inline-flex items-center gap-1.5">
               {job.companyName}
               {job.verifiedEmployer && <BadgeCheck className="w-4 h-4 text-[#A94F68]" />}
             </p>
+            {(job.publishedAt || job.lastVerifiedAt) && (
+              <p className="text-xs text-[#777078] tabular-nums">
+                {job.publishedAt ? `Published: ${job.publishedAt}` : ''}
+                {job.publishedAt && job.lastVerifiedAt ? ' · ' : ''}
+                {job.lastVerifiedAt ? `Last verified: ${job.lastVerifiedAt}` : ''}
+              </p>
+            )}
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs bg-[#F7F5F5] rounded-2xl p-4">
             <div>
               <p className="text-[#777078]">Location</p>
               <p className="font-semibold text-[#242124] mt-0.5 inline-flex items-center gap-1">
-                <MapPin className="w-3.5 h-3.5 text-[#A94F68]" />
-                {job.location}
+                <MapPin className="w-3.5 h-3.5 text-[#A94F68] shrink-0" />
+                <span className="truncate">{job.location}</span>
               </p>
             </div>
             <div>
@@ -110,14 +177,14 @@ export function JobDetailModal({
               <p className="font-semibold text-[#242124] mt-0.5 tabular-nums">{job.salaryLabel}</p>
             </div>
             <div>
-              <p className="text-[#777078]">Experience</p>
-              <p className="font-semibold text-[#242124] mt-0.5">{job.experienceLevel}</p>
+              <p className="text-[#777078]">Type</p>
+              <p className="font-semibold text-[#242124] mt-0.5">{job.employmentType}</p>
             </div>
             <div>
               <p className="text-[#777078]">Deadline</p>
               <p className="font-semibold text-[#242124] mt-0.5 tabular-nums inline-flex items-center gap-1">
-                <CalendarDays className="w-3.5 h-3.5 text-[#A94F68]" />
-                {job.deadline}
+                <CalendarDays className="w-3.5 h-3.5 text-[#A94F68] shrink-0" />
+                <span>{job.deadline}</span>
               </p>
             </div>
           </div>
@@ -125,47 +192,62 @@ export function JobDetailModal({
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-[#554F56]">
             <span className="inline-flex items-center gap-1.5">
               <Globe2 className="w-4 h-4 text-[#A94F68]" />
-              {job.visaSponsorship ? 'Visa sponsorship available' : 'No visa sponsorship listed'}
+              {job.visaSponsorship ? 'Visa sponsorship mentioned' : 'Check listing for visa terms'}
             </span>
             <span className="inline-flex items-center gap-1.5">
               <Plane className="w-4 h-4 text-[#A94F68]" />
-              {job.relocationAssistance ? 'Relocation assistance available' : 'Self-arranged relocation'}
+              {job.relocationAssistance ? 'Relocation support mentioned' : 'Self-arranged relocation'}
             </span>
-            <span className="tabular-nums">{job.vacancies} vacancies</span>
+            {job.workMode && <span className="capitalize">Mode: {job.workMode}</span>}
           </div>
+
+          {job.isExternal && (
+            <div className="rounded-2xl bg-[#DDE0F2]/55 p-4 text-xs text-[#2B304D] leading-relaxed space-y-1">
+              <p className="font-semibold">External Application Notice</p>
+              <p>
+                This opportunity was retrieved from <strong>{job.sourceName}</strong>. Your final application is completed directly on the official employer or job board website. Terralink Careers never invents vacancies or charges per application.
+              </p>
+            </div>
+          )}
 
           {job.isSample && (
             <div className="rounded-2xl bg-[#ECE3DF] p-4 text-xs text-[#4A4144] leading-relaxed">
-              This is a sample demonstration listing to showcase how international opportunities appear on Terralink Careers. Real employer openings require administrator verification.
+              This is a sample demonstration listing. Live external jobs and verified employer postings are marked clearly above.
             </div>
           )}
 
           <div className="space-y-3 text-sm text-[#4A454B] leading-relaxed">
             <div>
               <h3 className="font-display font-semibold text-[#242124] mb-1">About the role</h3>
-              <p>{job.description}</p>
+              <p className="whitespace-pre-line">{job.description}</p>
             </div>
             {job.responsibilities && (
               <div>
                 <h3 className="font-display font-semibold text-[#242124] mb-1">Responsibilities</h3>
-                <p>{job.responsibilities}</p>
+                <p className="whitespace-pre-line">{job.responsibilities}</p>
               </div>
             )}
             {job.qualifications && (
               <div>
                 <h3 className="font-display font-semibold text-[#242124] mb-1">Qualifications</h3>
-                <p>{job.qualifications}</p>
+                <p className="whitespace-pre-line">{job.qualifications}</p>
+              </div>
+            )}
+            {job.requiredDocuments && (
+              <div>
+                <h3 className="font-display font-semibold text-[#242124] mb-1">Required Documents</h3>
+                <p className="whitespace-pre-line">{job.requiredDocuments}</p>
               </div>
             )}
             {job.benefits && (
               <div>
                 <h3 className="font-display font-semibold text-[#242124] mb-1">Benefits</h3>
-                <p>{job.benefits}</p>
+                <p className="whitespace-pre-line">{job.benefits}</p>
               </div>
             )}
           </div>
 
-          {!isEmployerOrAdmin && isSignedIn && canApply && !alreadyApplied && !job.isSample && (
+          {!isEmployerOrAdmin && isSignedIn && canApply && !alreadyApplied && !job.isSample && !job.isExternal && (
             <div className="space-y-1.5 pt-2 border-t border-[#EBE2E2]">
               <label className="block text-sm font-semibold text-[#242124]">
                 Short cover note (optional)
@@ -188,19 +270,31 @@ export function JobDetailModal({
           )}
         </div>
 
-        <div className="p-4 sm:p-5 border-t border-[#EBE2E2] bg-white flex items-center justify-between gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-full border border-[#DDD4D4] text-[#242124] font-semibold text-sm px-5 py-3 hover:bg-[#F7F5F5] cursor-pointer"
-          >
-            Close
-          </button>
+        <div className="p-4 sm:p-5 border-t border-[#EBE2E2] bg-white flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-full border border-[#DDD4D4] text-[#242124] font-semibold text-sm px-5 py-2.5 hover:bg-[#F7F5F5] cursor-pointer"
+            >
+              Close
+            </button>
+            {onReport && (
+              <button
+                type="button"
+                onClick={() => onReport(job)}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#777078] hover:text-[#A94F68] px-3 py-2 cursor-pointer"
+              >
+                <Flag className="w-3.5 h-3.5" />
+                Report
+              </button>
+            )}
+          </div>
 
           {isEmployerOrAdmin ? (
-            <span className="text-xs text-[#777078]">Viewing in preview mode</span>
-          ) : alreadyApplied ? (
-            <span className="inline-flex items-center gap-2 rounded-full bg-[#E9EED8] text-[#354624] font-semibold text-sm px-6 py-3">
+            <span className="text-xs text-[#777078]">Viewing in employer preview</span>
+          ) : alreadyApplied && !job.isExternal ? (
+            <span className="inline-flex items-center gap-2 rounded-full bg-[#E9EED8] text-[#354624] font-semibold text-sm px-6 py-2.5">
               <CheckCircle2 className="w-4 h-4" />
               Applied
             </span>
@@ -209,18 +303,21 @@ export function JobDetailModal({
               type="button"
               disabled={submitting}
               onClick={handleAction}
-              className="inline-flex items-center justify-center gap-2 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white font-semibold text-sm px-7 py-3 transition-colors cursor-pointer disabled:opacity-60"
+              className="inline-flex items-center justify-center gap-2 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white font-semibold text-sm px-7 py-2.5 transition-colors cursor-pointer disabled:opacity-60"
             >
               {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
               <span>
                 {!isSignedIn
-                  ? 'Sign In to Apply'
+                  ? 'APPLY NOW (Login)'
                   : job.isSample
                   ? 'Sample Listing'
                   : !canApply
-                  ? 'Activate Access to Apply'
-                  : 'Apply Now'}
+                  ? 'Activate Access (USD 10)'
+                  : job.isExternal
+                  ? 'APPLY ON OFFICIAL SITE'
+                  : 'APPLY NOW'}
               </span>
+              {job.isExternal && isSignedIn && canApply && <ExternalLink className="w-4 h-4" />}
             </button>
           )}
         </div>

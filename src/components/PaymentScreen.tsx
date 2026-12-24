@@ -10,13 +10,14 @@ import {
   ShieldCheck,
   Smartphone,
 } from 'lucide-react';
-import { AFRICAN_COUNTRIES, PaymentRecord } from '../types';
+import { AFRICAN_COUNTRIES, AGENCY_FEE_USD, PaymentRecord } from '../types';
 import { useAuth } from '../context/AuthContext';
 import {
   ExchangeRateResponse,
   fetchExchangeRates,
   fetchPaymentConfig,
   initiateServerPayment,
+  notifyTelegramApplicant,
   PaymentProviderConfig,
   verifyServerPayment,
 } from '../lib/api';
@@ -47,13 +48,19 @@ export function PaymentScreen({ onContactSupport, contextJobTitle }: PaymentScre
   const [statusMessage, setStatusMessage] = useState('');
   const [error, setError] = useState('');
 
-  const feeUsd = platformSettings.feeAmountUsd ?? 5;
+  const feeUsd = platformSettings.feeAmountUsd ?? AGENCY_FEE_USD;
   const exemptList = (platformSettings.feeExemptCountries || '')
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
+  const isEmployer = userRecord?.role === 'employer';
   const isCountryExempt = exemptList.includes(country.toLowerCase());
-  const isPaid = userRecord?.paymentStatus === 'paid' || userRecord?.paymentStatus === 'exempt' || !platformSettings.feeEnabled || isCountryExempt;
+  const isPaid =
+    isEmployer ||
+    userRecord?.paymentStatus === 'paid' ||
+    userRecord?.paymentStatus === 'exempt' ||
+    !platformSettings.feeEnabled ||
+    isCountryExempt;
 
   const countryInfo = AFRICAN_COUNTRIES.find((c) => c.name === country) || AFRICAN_COUNTRIES[0];
 
@@ -145,6 +152,7 @@ export function PaymentScreen({ onContactSupport, contextJobTitle }: PaymentScre
         method,
         phone,
         usdAmount: feeUsd,
+        role: userRecord.role,
         idempotencyKey,
       });
 
@@ -208,9 +216,20 @@ export function PaymentScreen({ onContactSupport, contextJobTitle }: PaymentScre
     setVerifyingRef(payment.reference);
     try {
       const result = await verifyServerPayment(payment.reference, payment.providerTxId);
+      if (result.verified && userRecord) {
+        void notifyTelegramApplicant({
+          eventType: 'payment_confirmed',
+          applicantId: userRecord.uid,
+          fullName: userRecord.fullName,
+          country: payment.country,
+          email: userRecord.email,
+          privacyConsent: true,
+          dedupeKey: `payment_confirmed:${payment.reference}`,
+        });
+      }
       setStatusMessage(
         result.verified
-          ? `Server verified payment ${payment.reference}. Administrator confirmation sync will activate your access shortly.`
+          ? `Server verified payment ${payment.reference}. Your account activation will sync shortly.`
           : result.message || `Payment ${payment.reference} is still pending provider confirmation.`
       );
     } catch (err) {
@@ -257,12 +276,12 @@ export function PaymentScreen({ onContactSupport, contextJobTitle }: PaymentScre
         <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#242124]">
           {isPaid
             ? 'Application access is active'
-            : `Your agency registration fee is $${feeUsd}.`}
+            : `Your agency registration fee is USD ${feeUsd}.`}
         </h2>
         <p className="text-sm text-[#5E575D] max-w-2xl leading-relaxed">
           {contextJobTitle
-            ? `Complete your $${feeUsd} agency registration fee to proceed with job applications including "${contextJobTitle}".`
-            : 'Pay your local currency equivalent to activate your job application access. Once confirmed, you do not pay this fee repeatedly.'}
+            ? `Complete your one-time USD ${feeUsd} agency registration/service fee to proceed with job applications including "${contextJobTitle}".`
+            : 'Pay your local currency equivalent once per eligible account to activate your job application access. Once confirmed, you do not pay this fee repeatedly.'}
         </p>
       </div>
 
@@ -272,7 +291,9 @@ export function PaymentScreen({ onContactSupport, contextJobTitle }: PaymentScre
           <div className="space-y-1 text-sm text-[#354624]">
             <p className="font-display font-semibold text-base">No registration fee due</p>
             <p>
-              {!platformSettings.feeEnabled
+              {isEmployer
+                ? 'Employer registration, company verification, and job posting are completely free on Terralink Careers.'
+                : !platformSettings.feeEnabled
                 ? 'Registration fees are currently disabled by platform compliance settings.'
                 : isCountryExempt
                 ? `Candidates in ${country} are exempt under current recruitment compliance rules.`
@@ -405,7 +426,7 @@ export function PaymentScreen({ onContactSupport, contextJobTitle }: PaymentScre
                 Proceed to Pay{' '}
                 {fxData?.selected
                   ? formatLocalCurrency(fxData.selected.localAmount, fxData.selected.currency)
-                  : `$${feeUsd}`}
+                  : `USD ${feeUsd}`}
               </span>
             </button>
           </div>
@@ -416,8 +437,9 @@ export function PaymentScreen({ onContactSupport, contextJobTitle }: PaymentScre
               <span>Important Payment Disclosures</span>
             </div>
             <ul className="space-y-2.5 text-xs text-[#554F56] leading-relaxed">
-              <li>• This ${feeUsd} USD payment is an agency registration and platform service fee — <strong>not</strong> a guarantee of employment or a visa.</li>
-              <li>• Accounts are activated only after server-side payment verification or administrator reconciliation.</li>
+              <li>• This USD {feeUsd} payment is an agency registration and platform service fee — <strong>not</strong> a guarantee of employment or a visa.</li>
+              <li>• Charged once per eligible account only (never repeated per application).</li>
+              <li>• Accounts are activated only after server-side payment verification or owner reconciliation.</li>
               <li>• Duplicate processing is blocked with unique transaction references.</li>
               <li>• Failed or disputed payments can be reported directly to support.</li>
             </ul>
