@@ -1,40 +1,38 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Briefcase, Eye, EyeOff, Loader2, ShieldAlert, UserRound } from 'lucide-react';
-import { AFRICAN_COUNTRIES } from '../types';
+import { ArrowLeft, Eye, EyeOff, Loader2, Lock, ShieldAlert } from 'lucide-react';
+import { CountryInfo } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { extractSafeErrorMessage } from '../lib/firebase';
 import { isValidEmail, isValidPassword, isValidPhone } from '../lib/validation';
+import { CountrySelect } from './CountrySelect';
 
 interface AuthViewProps {
-  initialRole: 'job_seeker' | 'employer';
   initialMode: 'login' | 'register';
   onBack: () => void;
   onSuccess: () => void;
 }
 
-export function AuthView({ initialRole, initialMode, onBack, onSuccess }: AuthViewProps) {
+export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
   const { registerWithEmail, loginWithEmail, loginWithGoogle, sendResetEmail } = useAuth();
-  const [role, setRole] = useState<'job_seeker' | 'employer'>(initialRole);
   const [mode, setMode] = useState<'login' | 'register' | 'forgot'>(initialMode);
 
   const [fullName, setFullName] = useState('');
-  const [companyName, setCompanyName] = useState('');
   const [country, setCountry] = useState('Kenya');
   const [callingCode, setCallingCode] = useState('+254');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [privacyConsent, setPrivacyConsent] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
 
-  const handleCountryChange = (nextCountry: string) => {
-    setCountry(nextCountry);
-    const matched = AFRICAN_COUNTRIES.find((c) => c.name === nextCountry);
-    if (matched) setCallingCode(matched.callingCode);
+  const handleCountryChange = (info: CountryInfo) => {
+    setCountry(info.name);
+    setCallingCode(info.callingCode);
   };
 
   const handleGoogle = async () => {
@@ -42,7 +40,7 @@ export function AuthView({ initialRole, initialMode, onBack, onSuccess }: AuthVi
     setInfo('');
     setSubmitting(true);
     try {
-      await loginWithGoogle(role);
+      await loginWithGoogle('job_seeker');
       onSuccess();
     } catch (err) {
       setError(extractSafeErrorMessage(err));
@@ -96,10 +94,6 @@ export function AuthView({ initialRole, initialMode, onBack, onSuccess }: AuthVi
       setError('Please enter your full name.');
       return;
     }
-    if (role === 'employer' && companyName.trim().length < 2) {
-      setError('Please enter your company name.');
-      return;
-    }
     if (!isValidPhone(phone)) {
       setError('Please enter a valid phone number (7 to 15 digits).');
       return;
@@ -113,18 +107,22 @@ export function AuthView({ initialRole, initialMode, onBack, onSuccess }: AuthVi
       setError('Password and confirm password do not match.');
       return;
     }
+    if (!privacyConsent) {
+      setError('Please accept the privacy notice so we can process your recruitment registration.');
+      return;
+    }
 
     setSubmitting(true);
     try {
       await registerWithEmail({
         fullName,
-        companyName,
         country,
         callingCode,
         phone,
         email,
         password,
-        role,
+        role: 'job_seeker',
+        privacyConsent,
       });
       onSuccess();
     } catch (err) {
@@ -158,48 +156,17 @@ export function AuthView({ initialRole, initialMode, onBack, onSuccess }: AuthVi
               {mode === 'forgot'
                 ? 'Reset Password'
                 : mode === 'login'
-                ? 'Welcome back'
-                : role === 'employer'
-                ? 'Create Hiring Account'
+                ? 'Job Seeker Login'
                 : 'Create Job Seeker Account'}
             </h1>
             <p className="text-sm text-[#777078]">
               {mode === 'forgot'
                 ? 'Enter your email address to receive a password reset link.'
                 : mode === 'login'
-                ? 'Sign in securely with your Terralink Careers account.'
-                : 'Your role is locked after signup to keep accounts protected.'}
+                ? 'Sign in to access your employment profile and international job applications.'
+                : 'Register to complete your profile and apply for international opportunities.'}
             </p>
           </div>
-
-          {mode !== 'forgot' && (
-            <div className="grid grid-cols-2 gap-2 p-1.5 rounded-2xl bg-[#F7F5F5]">
-              <button
-                type="button"
-                onClick={() => setRole('job_seeker')}
-                className={`inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                  role === 'job_seeker'
-                    ? 'bg-white text-[#A94F68] shadow-sm'
-                    : 'text-[#777078] hover:text-[#242124]'
-                }`}
-              >
-                <UserRound className="w-4 h-4 shrink-0" />
-                <span>Job Seeker</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setRole('employer')}
-                className={`inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                  role === 'employer'
-                    ? 'bg-white text-[#A94F68] shadow-sm'
-                    : 'text-[#777078] hover:text-[#242124]'
-                }`}
-              >
-                <Briefcase className="w-4 h-4 shrink-0" />
-                <span>Hiring Team</span>
-              </button>
-            </div>
-          )}
 
           {error && (
             <div className="rounded-2xl bg-[#FDF2F4] border border-[#F0CCD6] p-4 flex items-start gap-3 text-sm text-[#8D3E54]">
@@ -255,63 +222,35 @@ export function AuthView({ initialRole, initialMode, onBack, onSuccess }: AuthVi
                   />
                 </div>
 
-                {role === 'employer' && (
-                  <div className="space-y-1.5">
-                    <label className="block text-sm font-semibold text-[#242124]">Company name</label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={140}
-                      value={companyName}
-                      onChange={(e) => setCompanyName(e.target.value)}
-                      placeholder="e.g., Thames Care Hospital Group"
-                      className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white px-4 text-sm outline-none transition-colors"
-                    />
-                  </div>
-                )}
+                <CountrySelect
+                  label="Country"
+                  value={country}
+                  onChange={handleCountryChange}
+                />
 
-                <div className="grid sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-3 gap-3">
                   <div className="space-y-1.5">
-                    <label className="block text-sm font-semibold text-[#242124]">Country</label>
-                    <select
-                      value={country}
-                      onChange={(e) => handleCountryChange(e.target.value)}
-                      className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white px-4 text-sm outline-none transition-colors"
-                    >
-                      {AFRICAN_COUNTRIES.map((c) => (
-                        <option key={c.name} value={c.name}>
-                          {c.name}
-                        </option>
-                      ))}
-                      <option value="United Kingdom">United Kingdom</option>
-                      <option value="Canada">Canada</option>
-                      <option value="Germany">Germany</option>
-                      <option value="United States">United States</option>
-                    </select>
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="block text-sm font-semibold text-[#242124]">Calling code</label>
+                    <label className="block text-sm font-semibold text-[#242124]">Code</label>
                     <input
                       type="text"
                       maxLength={10}
                       value={callingCode}
                       onChange={(e) => setCallingCode(e.target.value)}
-                      className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white px-4 text-sm tabular-nums outline-none transition-colors"
+                      className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white px-3 text-sm tabular-nums outline-none"
                     />
                   </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-sm font-semibold text-[#242124]">Phone number</label>
-                  <input
-                    type="tel"
-                    required
-                    maxLength={30}
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="712 345 678"
-                    className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white px-4 text-sm tabular-nums outline-none transition-colors"
-                  />
+                  <div className="col-span-2 space-y-1.5">
+                    <label className="block text-sm font-semibold text-[#242124]">Phone number</label>
+                    <input
+                      type="tel"
+                      required
+                      maxLength={30}
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="712 345 678"
+                      className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white px-4 text-sm tabular-nums outline-none"
+                    />
+                  </div>
                 </div>
               </>
             )}
@@ -354,17 +293,34 @@ export function AuthView({ initialRole, initialMode, onBack, onSuccess }: AuthVi
             )}
 
             {mode === 'register' && (
-              <div className="space-y-1.5">
-                <label className="block text-sm font-semibold text-[#242124]">Confirm password</label>
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Re-enter your password"
-                  className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white px-4 text-sm outline-none transition-colors"
-                />
-              </div>
+              <>
+                <div className="space-y-1.5">
+                  <label className="block text-sm font-semibold text-[#242124]">Confirm password</label>
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter your password"
+                    className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white px-4 text-sm outline-none transition-colors"
+                  />
+                </div>
+
+                <label className="flex items-start gap-2.5 text-xs text-[#554F56] bg-[#F7F5F5] rounded-2xl p-3.5 cursor-pointer leading-relaxed">
+                  <input
+                    type="checkbox"
+                    checked={privacyConsent}
+                    onChange={(e) => setPrivacyConsent(e.target.checked)}
+                    className="mt-0.5 accent-[#A94F68]"
+                  />
+                  <span className="inline-flex items-start gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-[#A94F68] shrink-0 mt-0.5" />
+                    <span>
+                      I consent to Terralink Careers securely collecting and forwarding my recruitment registration summary (never my password or identity documents) to the recruitment team for processing.
+                    </span>
+                  </span>
+                </label>
+              </>
             )}
 
             <button

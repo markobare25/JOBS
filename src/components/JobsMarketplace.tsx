@@ -8,6 +8,8 @@ interface JobsMarketplaceProps {
   onSelectJob: (job: JobRecord) => void;
   heading?: string;
   subheading?: string;
+  initialCategory?: string;
+  initialCountry?: string;
 }
 
 export function JobsMarketplace({
@@ -15,11 +17,13 @@ export function JobsMarketplace({
   onSelectJob,
   heading = 'Find your next opportunity.',
   subheading = 'Search international jobs across healthcare, hospitality, engineering, logistics and more.',
+  initialCategory = 'All',
+  initialCountry = 'All',
 }: JobsMarketplaceProps) {
   const [query, setQuery] = useState('');
-  const [showFilters, setShowFilters] = useState(false);
-  const [country, setCountry] = useState('All');
-  const [category, setCategory] = useState('All');
+  const [showFilters, setShowFilters] = useState(initialCountry !== 'All');
+  const [country, setCountry] = useState(initialCountry);
+  const [category, setCategory] = useState(initialCategory);
   const [experience, setExperience] = useState('All');
   const [employmentType, setEmploymentType] = useState('All');
   const [minSalary, setMinSalary] = useState('');

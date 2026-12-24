@@ -71,6 +71,47 @@ const initiatedPayments = new Map<
   }
 >();
 
+// Prevent duplicate Telegram notifications for the same event + applicant
+const sentTelegramNotifications = new Set<string>();
+
+function sanitizeTelegramField(value: unknown, maxLen = 180): string {
+  if (typeof value !== 'string') return 'Not provided';
+  const cleaned = value.replace(/[\r\n]+/g, ' ').trim().slice(0, maxLen);
+  return cleaned || 'Not provided';
+}
+
+async function sendTelegramMessage(text: string): Promise<{ sent: boolean; reason?: string }> {
+  const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const chatId = process.env.TELEGRAM_CHAT_ID?.trim();
+  if (!botToken || !chatId) {
+    return { sent: false, reason: 'not_configured' };
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text,
+        disable_web_page_preview: true,
+      }),
+    });
+    if (!res.ok) {
+      return { sent: false, reason: `telegram_http_${res.status}` };
+    }
+    return { sent: true };
+  } catch (err) {
+    console.error('Telegram API error:', err instanceof Error ? err.message : 'Unknown error');
+    return { sent: false, reason: 'network_error' };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 function safeString(value: unknown, maxLen: number): string {
   if (typeof value !== 'string') return '';
   return value.trim().slice(0, maxLen);
@@ -471,6 +512,129 @@ async function startServer() {
     }
 
     res.status(200).json({ received: true });
+  });
+
+  // Telegram Bot API status (never exposes token or chat ID)
+  app.get('/api/telegram/status', (_req: Request, res: Response) => {
+    const configured = Boolean(process.env.TELEGRAM_BOT_TOKEN?.trim() && process.env.TELEGRAM_CHAT_ID?.trim());
+    res.json({ configured });
+  });
+
+  // Telegram notification for new job seeker registration or profile/CV update
+  app.post('/api/telegram/notify', async (req: Request, res: Response) => {
+    const eventType = safeString(req.body?.eventType, 40);
+    const applicantId = safeString(req.body?.applicantId, 128);
+    const privacyConsent = Boolean(req.body?.privacyConsent);
+
+    if (!applicantId || !['registration', 'profile_completed', 'profile_updated'].includes(eventType)) {
+      res.status(400).json({ sent: false, error: 'Invalid Telegram notification payload.' });
+      return;
+    }
+
+    if (!privacyConsent) {
+      res.status(400).json({ sent: false, error: 'Applicant privacy consent is required before sending recruitment notifications.' });
+      return;
+    }
+
+    const dedupeKey =
+      safeString(req.body?.dedupeKey, 160) ||
+      `${eventType}:${applicantId}`;
+
+    if (sentTelegramNotifications.has(dedupeKey)) {
+      res.json({ sent: true, duplicatePrevented: true });
+      return;
+    }
+
+    const fullName = sanitizeTelegramField(req.body?.fullName, 120);
+    const country = sanitizeTelegramField(req.body?.country, 80);
+    const phone = sanitizeTelegramField(req.body?.phone, 40);
+    const email = sanitizeTelegramField(req.body?.email, 160);
+    const preferredJob = sanitizeTelegramField(req.body?.preferredJob, 120);
+    const education = sanitizeTelegramField(req.body?.education, 100);
+    const experience = sanitizeTelegramField(req.body?.experience, 60);
+    const qualifications = sanitizeTelegramField(req.body?.qualifications, 400);
+    const profileStatus = sanitizeTelegramField(req.body?.profileStatus, 30);
+    const cvUpdated = Boolean(req.body?.cvUpdated);
+    const appUrl = process.env.APP_URL?.trim() || `${req.protocol}://${req.get('host')}`;
+    const reviewLink = `${appUrl}/?applicant=${encodeURIComponent(applicantId)}`;
+
+    const heading =
+      eventType === 'registration'
+        ? 'NEW JOB SEEKER REGISTRATION'
+        : eventType === 'profile_completed'
+        ? 'JOB SEEKER PROFILE COMPLETED'
+        : cvUpdated
+        ? 'JOB SEEKER CV / QUALIFICATIONS UPDATED'
+        : 'JOB SEEKER PROFILE UPDATED';
+
+    // Strictly excludes passwords, auth tokens, and confidential identity document files
+    const messageText = [
+      heading,
+      'Terralink Careers',
+      '',
+      `Applicant ID: ${applicantId}`,
+      `Full Name: ${fullName}`,
+      `Country: ${country}`,
+      `Phone Number: ${phone}`,
+      `Email: ${email}`,
+      `Preferred Job: ${preferredJob}`,
+      `Education: ${education}`,
+      `Experience: ${experience}`,
+      `Qualifications: ${qualifications}`,
+      `Registration Date: ${new Date().toISOString().split('T')[0]}`,
+      `Profile Status: ${profileStatus}`,
+      `Review Link: ${reviewLink}`,
+    ].join('\n');
+
+    const result = await sendTelegramMessage(messageText);
+    if (result.sent) {
+      sentTelegramNotifications.add(dedupeKey);
+    }
+
+    res.status(result.sent ? 200 : 202).json({
+      sent: result.sent,
+      reason: result.reason,
+    });
+  });
+
+  // Public hiring team job vacancy enquiry notification via Telegram
+  app.post('/api/telegram/vacancy-enquiry', async (req: Request, res: Response) => {
+    const companyName = sanitizeTelegramField(req.body?.companyName, 140);
+    const contactName = sanitizeTelegramField(req.body?.contactName, 120);
+    const email = sanitizeTelegramField(req.body?.email, 160);
+    const phone = sanitizeTelegramField(req.body?.phone, 40);
+    const destinationCountry = sanitizeTelegramField(req.body?.destinationCountry, 80);
+    const roleTitle = sanitizeTelegramField(req.body?.roleTitle, 140);
+    const vacancies = sanitizeTelegramField(req.body?.vacancies, 20);
+    const notes = sanitizeTelegramField(req.body?.notes, 600);
+
+    if (companyName === 'Not provided' || contactName === 'Not provided' || email === 'Not provided' || roleTitle === 'Not provided') {
+      res.status(400).json({ error: 'Please complete company name, contact name, email, and role title.' });
+      return;
+    }
+
+    const reference = `ENQ-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+    const text = [
+      'NEW EMPLOYER VACANCY ENQUIRY',
+      'Terralink Careers',
+      '',
+      `Reference: ${reference}`,
+      `Company: ${companyName}`,
+      `Contact: ${contactName}`,
+      `Email: ${email}`,
+      `Phone: ${phone}`,
+      `Destination: ${destinationCountry}`,
+      `Role Title: ${roleTitle}`,
+      `Vacancies: ${vacancies}`,
+      `Details: ${notes}`,
+    ].join('\n');
+
+    const result = await sendTelegramMessage(text);
+    res.status(200).json({
+      ok: true,
+      telegramSent: result.sent,
+      reference,
+    });
   });
 
   // Frontend serving

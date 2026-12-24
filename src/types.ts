@@ -235,6 +235,7 @@ export interface AuditLogRecord {
 
 export interface CountryInfo {
   name: string;
+  flag: string;
   callingCode: string;
   currency: string;
   currencySymbol: string;
@@ -242,33 +243,54 @@ export interface CountryInfo {
 }
 
 export const AFRICAN_COUNTRIES: CountryInfo[] = [
-  { name: 'Kenya', callingCode: '+254', currency: 'KES', currencySymbol: 'KSh', paymentMethods: ['M-Pesa STK Push', 'Visa / Mastercard'] },
-  { name: 'Nigeria', callingCode: '+234', currency: 'NGN', currencySymbol: '₦', paymentMethods: ['Bank Transfer', 'Mobile Money', 'Visa / Mastercard'] },
-  { name: 'Ghana', callingCode: '+233', currency: 'GHS', currencySymbol: 'GH₵', paymentMethods: ['MTN / Vodafone Mobile Money', 'Visa / Mastercard'] },
-  { name: 'Uganda', callingCode: '+256', currency: 'UGX', currencySymbol: 'UGX', paymentMethods: ['MTN / Airtel Mobile Money', 'Visa / Mastercard'] },
-  { name: 'Tanzania', callingCode: '+255', currency: 'TZS', currencySymbol: 'TSh', paymentMethods: ['M-Pesa / Tigo Pesa', 'Visa / Mastercard'] },
-  { name: 'South Africa', callingCode: '+27', currency: 'ZAR', currencySymbol: 'ZAR', paymentMethods: ['EFT / Instant Bank', 'Visa / Mastercard'] },
-  { name: 'Ethiopia', callingCode: '+251', currency: 'ETB', currencySymbol: 'ETB', paymentMethods: ['Visa / Mastercard', 'Mobile Money'] },
-  { name: 'Rwanda', callingCode: '+250', currency: 'RWF', currencySymbol: 'RWF', paymentMethods: ['MTN MoMo', 'Visa / Mastercard'] },
-  { name: 'Cameroon', callingCode: '+237', currency: 'XAF', currencySymbol: 'FCFA', paymentMethods: ['Mobile Money', 'Visa / Mastercard'] },
-  { name: 'Zambia', callingCode: '+260', currency: 'ZMW', currencySymbol: 'ZMW', paymentMethods: ['Airtel / MTN Mobile Money', 'Visa / Mastercard'] },
-  { name: 'Zimbabwe', callingCode: '+263', currency: 'USD', currencySymbol: '$', paymentMethods: ['Visa / Mastercard', 'EcoCash (USD)'] },
-  { name: 'Senegal', callingCode: '+221', currency: 'XOF', currencySymbol: 'CFA', paymentMethods: ['Orange Money / Wave', 'Visa / Mastercard'] },
-  { name: "Côte d'Ivoire", callingCode: '+225', currency: 'XOF', currencySymbol: 'CFA', paymentMethods: ['Orange / MTN Money', 'Visa / Mastercard'] },
+  { name: 'Kenya', flag: '🇰🇪', callingCode: '+254', currency: 'KES', currencySymbol: 'KSh', paymentMethods: ['M-Pesa STK Push', 'Visa / Mastercard'] },
+  { name: 'Nigeria', flag: '🇳🇬', callingCode: '+234', currency: 'NGN', currencySymbol: '₦', paymentMethods: ['Bank Transfer', 'Mobile Money', 'Visa / Mastercard'] },
+  { name: 'Ghana', flag: '🇬🇭', callingCode: '+233', currency: 'GHS', currencySymbol: 'GH₵', paymentMethods: ['MTN / Vodafone Mobile Money', 'Visa / Mastercard'] },
+  { name: 'Uganda', flag: '🇺🇬', callingCode: '+256', currency: 'UGX', currencySymbol: 'UGX', paymentMethods: ['MTN / Airtel Mobile Money', 'Visa / Mastercard'] },
+  { name: 'Tanzania', flag: '🇹🇿', callingCode: '+255', currency: 'TZS', currencySymbol: 'TSh', paymentMethods: ['M-Pesa / Tigo Pesa', 'Visa / Mastercard'] },
+  { name: 'South Africa', flag: '🇿🇦', callingCode: '+27', currency: 'ZAR', currencySymbol: 'ZAR', paymentMethods: ['EFT / Instant Bank', 'Visa / Mastercard'] },
+  { name: 'Ethiopia', flag: '🇪🇹', callingCode: '+251', currency: 'ETB', currencySymbol: 'ETB', paymentMethods: ['Visa / Mastercard', 'Mobile Money'] },
+  { name: 'Rwanda', flag: '🇷🇼', callingCode: '+250', currency: 'RWF', currencySymbol: 'RWF', paymentMethods: ['MTN MoMo', 'Visa / Mastercard'] },
+  { name: 'Cameroon', flag: '🇨🇲', callingCode: '+237', currency: 'XAF', currencySymbol: 'FCFA', paymentMethods: ['Mobile Money', 'Visa / Mastercard'] },
+  { name: 'Zambia', flag: '🇿🇲', callingCode: '+260', currency: 'ZMW', currencySymbol: 'ZMW', paymentMethods: ['Airtel / MTN Mobile Money', 'Visa / Mastercard'] },
+  { name: 'Zimbabwe', flag: '🇿🇼', callingCode: '+263', currency: 'USD', currencySymbol: '$', paymentMethods: ['Visa / Mastercard', 'EcoCash (USD)'] },
+  { name: 'Senegal', flag: '🇸🇳', callingCode: '+221', currency: 'XOF', currencySymbol: 'CFA', paymentMethods: ['Orange Money / Wave', 'Visa / Mastercard'] },
+  { name: "Côte d'Ivoire", flag: '🇨🇮', callingCode: '+225', currency: 'XOF', currencySymbol: 'CFA', paymentMethods: ['Orange / MTN Money', 'Visa / Mastercard'] },
 ];
 
+export const DESTINATION_INFO = [
+  { name: 'United Kingdom', flag: '🇬🇧', note: 'Healthcare, care & hospitality' },
+  { name: 'Canada', flag: '🇨🇦', note: 'Hospitality, trades & logistics' },
+  { name: 'United States', flag: '🇺🇸', note: 'Tech, engineering & nursing' },
+  { name: 'Germany', flag: '🇩🇪', note: 'Logistics, IT & manufacturing' },
+  { name: 'Australia', flag: '🇦🇺', note: 'Warehouse, nursing & trades' },
+  { name: 'New Zealand', flag: '🇳🇿', note: 'Agriculture & healthcare' },
+  { name: 'Ireland', flag: '🇮🇪', note: 'Caregiving & hospitality' },
+  { name: 'Netherlands', flag: '🇳🇱', note: 'Technology & logistics' },
+  { name: 'France', flag: '🇫🇷', note: 'Hospitality & services' },
+] as const;
+
 export const DESTINATION_COUNTRIES = [
-  'United Kingdom',
-  'Canada',
-  'United States',
-  'Germany',
-  'Australia',
-  'New Zealand',
-  'Ireland',
-  'Netherlands',
-  'France',
+  ...DESTINATION_INFO.map((d) => d.name),
   'Other International',
 ];
+
+// Configurable target statistics (replace with verified operational totals before publishing)
+export const SITE_STATS = [
+  { value: '2.7M+', label: 'Jobs', isTarget: true },
+  { value: '70K+', label: 'Companies', isTarget: true },
+  { value: '100+', label: 'Countries', isTarget: true },
+] as const;
+
+// Configurable official recruitment contact details
+export const CONTACT_CONFIG = {
+  phoneDisplay: '+254 700 000 000',
+  phoneHref: '+254700000000',
+  whatsappNumber: '254700000000',
+  email: 'support@terralinkcareers.com',
+  telegramHandle: 'TerralinkCareers',
+  telegramUrl: 'https://t.me/TerralinkCareers',
+} as const;
 
 export const JOB_CATEGORIES = [
   'Healthcare and Nursing',

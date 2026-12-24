@@ -26,6 +26,7 @@ import {
 } from '../types';
 import { auth, db, handleFirestoreError, OperationType, testConnection } from '../lib/firebase';
 import { makeUniqueId } from '../lib/validation';
+import { notifyTelegramApplicant } from '../lib/api';
 
 interface RegisterPayload {
   fullName: string;
@@ -36,6 +37,7 @@ interface RegisterPayload {
   password: string;
   role: 'job_seeker' | 'employer';
   companyName?: string;
+  privacyConsent?: boolean;
 }
 
 interface AuthContextValue {
@@ -203,6 +205,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await sendEmailVerification(fbUser);
     } catch {
       // Non-fatal if verification email is rate-limited
+    }
+
+    // Send Telegram notification to recruitment owner (non-blocking, duplicate-protected on server)
+    if (payload.role === 'job_seeker' && payload.privacyConsent) {
+      void notifyTelegramApplicant({
+        eventType: 'registration',
+        applicantId: fbUser.uid,
+        fullName: payload.fullName.trim(),
+        country: payload.country.trim(),
+        phone: `${payload.callingCode} ${payload.phone}`.trim(),
+        email: (fbUser.email || payload.email).trim().toLowerCase(),
+        profileStatus: 'Pending',
+        privacyConsent: true,
+        dedupeKey: `registration:${fbUser.uid}`,
+      });
     }
 
     await loadUserDocuments(fbUser);

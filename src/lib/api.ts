@@ -107,3 +107,57 @@ export async function verifyServerPayment(reference: string, transactionId?: str
   }
   return data;
 }
+
+export async function notifyTelegramApplicant(payload: {
+  eventType: 'registration' | 'profile_completed' | 'profile_updated';
+  applicantId: string;
+  fullName: string;
+  country: string;
+  phone: string;
+  email: string;
+  preferredJob?: string;
+  education?: string;
+  experience?: string;
+  qualifications?: string;
+  profileStatus: 'Completed' | 'Pending';
+  cvUpdated?: boolean;
+  privacyConsent: boolean;
+  dedupeKey?: string;
+}): Promise<{ sent: boolean; duplicatePrevented?: boolean; reason?: string }> {
+  try {
+    const res = await fetch('/api/telegram/notify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      return { sent: false, reason: `http_${res.status}` };
+    }
+    return (await res.json()) as { sent: boolean; duplicatePrevented?: boolean; reason?: string };
+  } catch {
+    return { sent: false, reason: 'network_error' };
+  }
+}
+
+export async function submitVacancyEnquiry(payload: {
+  companyName: string;
+  contactName: string;
+  email: string;
+  phone: string;
+  destinationCountry: string;
+  roleTitle: string;
+  vacancies: string;
+  notes: string;
+}): Promise<{ ok: boolean; telegramSent: boolean; reference: string }> {
+  const res = await fetch('/api/telegram/vacancy-enquiry', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || 'Could not send enquiry.');
+  }
+  return data;
+}
+

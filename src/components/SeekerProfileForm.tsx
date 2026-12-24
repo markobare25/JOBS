@@ -11,6 +11,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { db, extractSafeErrorMessage, handleFirestoreError, OperationType, storage } from '../lib/firebase';
 import { clampString, makeUniqueId } from '../lib/validation';
+import { notifyTelegramApplicant } from '../lib/api';
 
 interface SeekerProfileFormProps {
   onSubmitted: () => void;
@@ -230,6 +231,28 @@ export function SeekerProfileForm({ onSubmitted }: SeekerProfileFormProps) {
       });
 
       setLocalSeekerProfile(payload as unknown as JobSeekerProfile);
+
+      // Notify recruitment owner via server-side Telegram bot (never sends passwords or passport files)
+      const isUpdate = Boolean(seekerProfile);
+      void notifyTelegramApplicant({
+        eventType: isUpdate ? 'profile_updated' : 'profile_completed',
+        applicantId: firebaseUser.uid,
+        fullName: payload.fullName,
+        country: payload.countryOfResidence,
+        phone: payload.phone,
+        email: payload.email,
+        preferredJob: payload.preferredJobTitle,
+        education: payload.educationLevel,
+        experience: payload.yearsExperience,
+        qualifications: payload.qualifications || payload.skills,
+        profileStatus: 'Completed',
+        cvUpdated: Boolean(cvFileName && cvFileName !== seekerProfile?.cvFileName),
+        privacyConsent: true,
+        dedupeKey: isUpdate
+          ? `profile_updated:${firebaseUser.uid}:${Date.now().toString(36)}`
+          : `profile_completed:${firebaseUser.uid}`,
+      });
+
       await refreshUserState();
       setSuccess('Profile saved! Redirecting you to registration fee activation...');
       setTimeout(() => onSubmitted(), 650);
