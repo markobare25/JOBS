@@ -296,6 +296,8 @@ export interface ApplicationRecord {
   cvFileName?: string;
   cvUrl?: string;
   coverNote?: string;
+  applicationType?: 'job' | 'scholarship';
+  sourceName?: string;
   status: ApplicationStatus;
   interviewDate?: string;
   interviewNotes?: string;

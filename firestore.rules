@@ -358,8 +358,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'jobId', 'jobTitle', 'companyName', 'destinationCountry', 'employerId',
           'seekerId', 'seekerName', 'seekerEmail', 'seekerCountry', 'seekerJobTitle', 'yearsExperience',
-          'cvFileName', 'cvUrl', 'coverNote', 'status', 'interviewDate', 'interviewNotes', 'employerNotes',
-          'createdAt', 'updatedAt'
+          'cvFileName', 'cvUrl', 'coverNote', 'applicationType', 'sourceName', 'status',
+          'interviewDate', 'interviewNotes', 'employerNotes', 'createdAt', 'updatedAt'
         ])
         && data.id is string && data.id == appId && isValidId(data.id)
         && data.jobId is string && isValidId(data.jobId)
@@ -376,6 +376,8 @@ service cloud.firestore {
         && isOptionalString(data, 'cvFileName', 200)
         && isOptionalString(data, 'cvUrl', 600)
         && isOptionalString(data, 'coverNote', 1500)
+        && (!('applicationType' in data) || data.applicationType in ['job', 'scholarship'])
+        && isOptionalString(data, 'sourceName', 120)
         && data.status in ['submitted', 'under_review', 'shortlisted', 'interview_scheduled', 'offer_extended', 'rejected']
         && isOptionalString(data, 'interviewDate', 80)
         && isOptionalString(data, 'interviewNotes', 600)
@@ -752,9 +754,14 @@ service cloud.firestore {
         && incoming().seekerId == request.auth.uid
         && incoming().status == 'submitted'
         && getUserRole() == 'job_seeker'
-        && exists(/databases/$(database)/documents/jobs/$(incoming().jobId))
-        && get(/databases/$(database)/documents/jobs/$(incoming().jobId)).data.approvalStatus == 'approved'
-        && get(/databases/$(database)/documents/jobs/$(incoming().jobId)).data.employerId == incoming().employerId
+        && (
+          incoming().employerId == 'terralink-agency' ||
+          (
+            exists(/databases/$(database)/documents/jobs/$(incoming().jobId))
+            && get(/databases/$(database)/documents/jobs/$(incoming().jobId)).data.approvalStatus == 'approved'
+            && get(/databases/$(database)/documents/jobs/$(incoming().jobId)).data.employerId == incoming().employerId
+          )
+        )
         && (!isFeeEnabled() || getUserPaymentStatus() in ['paid', 'exempt'] || isAdmin());
       allow update: if isValidId(applicationId)
         && isSignedIn()

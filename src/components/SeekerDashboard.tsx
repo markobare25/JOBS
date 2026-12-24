@@ -17,7 +17,6 @@ import {
   Briefcase,
   CheckCircle2,
   CreditCard,
-  ExternalLink,
   FileText,
   Globe2,
   GraduationCap,
@@ -36,21 +35,18 @@ import {
   getFirstName,
   JobRecord,
   NotificationRecord,
+  OFFICIAL_SCHOLARSHIP_PORTALS,
   SavedOpportunityRecord,
   ScholarshipRecord,
 } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { db, extractSafeErrorMessage, handleFirestoreError, OperationType } from '../lib/firebase';
 import { notifyTelegramApplicant } from '../lib/api';
-import {
-  loadExternalApplications,
-  saveExternalApplication,
-  TrackedExternalApplication,
-} from '../lib/jobDatabase';
-import { clampString, isSafeHttpUrl, makeUniqueId } from '../lib/validation';
+import { clampString, makeUniqueId } from '../lib/validation';
 import { OpportunityHub } from './OpportunityHub';
 import { JobCard } from './JobCard';
 import { JobDetailModal } from './JobDetailModal';
+import { ScholarshipDetailModal } from './ScholarshipDetailModal';
 import { ReportListingModal } from './ReportListingModal';
 import { SeekerProfileForm } from './SeekerProfileForm';
 import { PaymentScreen } from './PaymentScreen';
@@ -59,6 +55,7 @@ import { ScholarshipsView } from './ScholarshipsView';
 import { ContactTerralinkCard } from './ContactTerralinkCard';
 
 export const PENDING_APPLY_JOB_KEY = 'terralink_pending_apply_job_id';
+export const PENDING_APPLY_SCHOLARSHIP_KEY = 'terralink_pending_apply_scholarship_id';
 
 type SeekerTab =
   | 'home'
@@ -111,12 +108,13 @@ export function SeekerDashboard({
   const [tab, setTab] = useState<SeekerTab>('home');
   const [selectedJob, setSelectedJob] = useState<JobRecord | null>(null);
   const [pendingJob, setPendingJob] = useState<JobRecord | null>(null);
+  const [selectedScholarship, setSelectedScholarship] = useState<ScholarshipRecord | null>(null);
+  const [pendingScholarship, setPendingScholarship] = useState<ScholarshipRecord | null>(null);
   const [paymentContextJob, setPaymentContextJob] = useState<string | undefined>(undefined);
   const [reportTarget, setReportTarget] = useState<{ id: string; title: string; sourceName?: string } | null>(null);
   const [appFilter, setAppFilter] = useState<AppTrackingFilter>('all');
 
   const [applications, setApplications] = useState<ApplicationRecord[]>([]);
-  const [externalApps, setExternalApps] = useState<TrackedExternalApplication[]>([]);
   const [savedItems, setSavedItems] = useState<SavedOpportunityRecord[]>([]);
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [verificationMsg, setVerificationMsg] = useState('');
@@ -124,62 +122,91 @@ export function SeekerDashboard({
   const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
-  const activeUid = firebaseUser?.uid || userRecord?.uid || '';
   const profileCompleted = Boolean(userRecord?.profileCompleted || isDemoMode);
 
   const feeUsd = platformSettings.feeAmountUsd ?? AGENCY_FEE_USD;
-  const exemptList = (platformSettings.feeExemptCountries || '')
-    .split(',')
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
-  const isCountryExempt = Boolean(userRecord?.country && exemptList.includes(userRecord.country.toLowerCase()));
+  // Strict agency gate: matches firestore.rules (premium paid/exempt members only)
   const canApply =
     userRecord?.paymentStatus === 'paid' ||
     userRecord?.paymentStatus === 'exempt' ||
-    !platformSettings.feeEnabled ||
-    isCountryExempt;
+    !platformSettings.feeEnabled;
 
   const firstName = getFirstName(userRecord?.fullName, 'Candidate');
 
-  // Load user-scoped external applications history
-  useEffect(() => {
-    setExternalApps(loadExternalApplications(activeUid));
-  }, [activeUid]);
-
-  // Resume a pending job application after login/signup redirect
-  useEffect(() => {
-    if (allJobs.length === 0) return;
-    let storedId = '';
-    try {
-      storedId = window.sessionStorage.getItem(PENDING_APPLY_JOB_KEY) || '';
-    } catch {
-      storedId = '';
+  const allScholarships = useMemo(() => {
+    const byId = new Map<string, ScholarshipRecord>();
+    for (const s of scholarships) {
+      if (s.active !== false) byId.set(s.id, s);
     }
-    if (!storedId) return;
-    const match = allJobs.find((j) => j.id === storedId);
-    if (!match) return;
+    for (const p of OFFICIAL_SCHOLARSHIP_PORTALS) {
+      if (!byId.has(p.id)) byId.set(p.id, p);
+    }
+    return Array.from(byId.values());
+  }, [scholarships]);
 
+  // Resume a pending job or scholarship application after login/signup redirect
+  useEffect(() => {
+    let storedJobId = '';
+    let storedSchId = '';
     try {
-      window.sessionStorage.removeItem(PENDING_APPLY_JOB_KEY);
+      storedJobId = window.sessionStorage.getItem(PENDING_APPLY_JOB_KEY) || '';
+      storedSchId = window.sessionStorage.getItem(PENDING_APPLY_SCHOLARSHIP_KEY) || '';
     } catch {
-      // Ignore storage errors
+      storedJobId = '';
+      storedSchId = '';
     }
 
-    setPendingJob(match);
-    // Strict 4-step sequence: Step 2 Profile -> Step 3 Payment -> Step 4 Apply
-    if (!profileCompleted) {
-      setFeedback(`Complete your profile to continue applying for "${match.title}".`);
-      setTab('profile');
+    if (storedJobId && allJobs.length > 0) {
+      const match = allJobs.find((j) => j.id === storedJobId);
+      if (match) {
+        try {
+          window.sessionStorage.removeItem(PENDING_APPLY_JOB_KEY);
+        } catch {
+          // Ignore storage errors
+        }
+        setPendingJob(match);
+        setPendingScholarship(null);
+        if (!canApply) {
+          setPaymentContextJob(match.title);
+          setFeedback(`Pay the one-time agency fee to become a premium member and apply for "${match.title}".`);
+          setTab('payment');
+          return;
+        }
+        if (!profileCompleted) {
+          setFeedback(`Complete your profile to continue applying for "${match.title}".`);
+          setTab('profile');
+          return;
+        }
+        setSelectedJob(match);
+      }
       return;
     }
-    if (!canApply && !isDemoMode && !match.isSample) {
-      setPaymentContextJob(match.title);
-      setFeedback(`Activate your one-time registration fee to continue applying for "${match.title}".`);
-      setTab('payment');
-      return;
+
+    if (storedSchId && allScholarships.length > 0) {
+      const match = allScholarships.find((s) => s.id === storedSchId);
+      if (match) {
+        try {
+          window.sessionStorage.removeItem(PENDING_APPLY_SCHOLARSHIP_KEY);
+        } catch {
+          // Ignore storage errors
+        }
+        setPendingScholarship(match);
+        setPendingJob(null);
+        if (!canApply) {
+          setPaymentContextJob(match.title);
+          setFeedback(`Pay the one-time agency fee to become a premium member and apply for "${match.title}".`);
+          setTab('payment');
+          return;
+        }
+        if (!profileCompleted) {
+          setFeedback(`Complete your profile to continue applying for "${match.title}".`);
+          setTab('profile');
+          return;
+        }
+        setSelectedScholarship(match);
+      }
     }
-    setSelectedJob(match);
-  }, [allJobs, profileCompleted, canApply, isDemoMode]);
+  }, [allJobs, allScholarships, profileCompleted, canApply]);
 
   const loadMyData = async () => {
     if (isDemoMode) {
@@ -238,52 +265,28 @@ export function SeekerDashboard({
   }, [allJobs, seekerProfile]);
 
   const appliedJobIds = useMemo(() => {
-    const set = new Set(applications.map((a) => a.jobId));
-    externalApps.forEach((a) => set.add(a.jobId));
-    return set;
-  }, [applications, externalApps]);
+    return new Set(applications.map((a) => a.jobId));
+  }, [applications]);
 
   const savedIds = useMemo(() => new Set(savedItems.map((s) => s.opportunityId)), [savedItems]);
   const unreadNotifs = notifications.filter((n) => !n.read).length;
 
   const combinedApplications = useMemo(() => {
-    const direct = applications.map((app) => ({
+    return applications.map((app) => ({
       id: app.id,
       jobId: app.jobId,
       jobTitle: app.jobTitle,
       companyName: app.companyName,
       destinationCountry: app.destinationCountry,
+      applicationType: app.applicationType || 'job',
       status: app.status,
       statusLabel: formatApplicationStatus(app.status),
-      isExternal: false as const,
-      sourceName: 'Terralink Employer',
-      sourceUrl: '',
+      sourceName: app.sourceName || (app.applicationType === 'scholarship' ? 'Terralink Scholarship Desk' : 'Terralink Careers'),
       interviewDate: app.interviewDate,
       interviewNotes: app.interviewNotes,
       employerNotes: app.employerNotes,
-      appliedAt: '',
     }));
-    const directJobIds = new Set(direct.map((d) => d.jobId));
-    const ext = externalApps
-      .filter((e) => !directJobIds.has(e.jobId))
-      .map((e) => ({
-        id: e.id,
-        jobId: e.jobId,
-        jobTitle: e.jobTitle,
-        companyName: e.companyName,
-        destinationCountry: e.destinationCountry,
-        status: 'submitted' as const,
-        statusLabel: 'Submitted',
-        isExternal: true as const,
-        sourceName: e.sourceName || 'Official Employer Site',
-        sourceUrl: e.sourceUrl || '',
-        interviewDate: undefined,
-        interviewNotes: undefined,
-        employerNotes: 'External application opened on official website.',
-        appliedAt: e.appliedAt,
-      }));
-    return [...direct, ...ext];
-  }, [applications, externalApps]);
+  }, [applications]);
 
   const trackingCounts = useMemo(() => {
     const submitted = combinedApplications.filter((a) => a.status === 'submitted').length;
@@ -386,34 +389,55 @@ export function SeekerDashboard({
     }
   };
 
-  // Strict 4-step APPLY NOW handler used from cards & quick sections
+  // Strict agency APPLY NOW handler: unpaid users go straight to agency fee payment
   const handleApplyClick = (job: JobRecord) => {
     setPendingJob(job);
+    setPendingScholarship(null);
+    if (!canApply) {
+      setPaymentContextJob(job.title);
+      setSelectedJob(null);
+      setFeedback(`Pay the one-time agency fee to become a premium member and apply for "${job.title}".`);
+      setTab('payment');
+      return;
+    }
     if (!profileCompleted) {
       setSelectedJob(null);
       setFeedback(`Complete your profile before applying for "${job.title}".`);
       setTab('profile');
       return;
     }
-    if (!canApply && !isDemoMode && !job.isSample) {
+    setSelectedJob(job);
+  };
+
+  const handleScholarshipApplyClick = (sch: ScholarshipRecord) => {
+    setPendingScholarship(sch);
+    setPendingJob(null);
+    if (!canApply) {
+      setPaymentContextJob(sch.title);
+      setSelectedScholarship(null);
+      setFeedback(`Pay the one-time agency fee to become a premium member and apply for "${sch.title}".`);
+      setTab('payment');
+      return;
+    }
+    if (!profileCompleted) {
+      setSelectedScholarship(null);
+      setFeedback(`Complete your profile before applying for "${sch.title}".`);
+      setTab('profile');
+      return;
+    }
+    setSelectedScholarship(sch);
+  };
+
+  const handleApply = async (job: JobRecord, coverNote: string) => {
+    if (!userRecord) return;
+    if (!canApply) {
+      setPendingJob(job);
       setPaymentContextJob(job.title);
       setSelectedJob(null);
       setTab('payment');
       return;
     }
-    setSelectedJob(job);
-  };
-
-  const handleRecordExternalApply = (job: JobRecord) => {
-    const uid = activeUid || 'guest';
-    const next = saveExternalApplication(uid, job);
-    setExternalApps(next);
-    setPendingJob(null);
-    setFeedback(`Official application link opened for "${job.title}" and saved to My Applications.`);
-  };
-
-  const handleApply = async (job: JobRecord, coverNote: string) => {
-    if (!userRecord) return;
+    const targetEmployerId = !job.isExternal && !job.isSample && job.employerId ? job.employerId : 'terralink-agency';
     if (isDemoMode) {
       const demoApp: ApplicationRecord = {
         id: makeUniqueId('demo-app'),
@@ -421,7 +445,7 @@ export function SeekerDashboard({
         jobTitle: clampString(job.title, 140),
         companyName: clampString(job.companyName, 140),
         destinationCountry: clampString(job.destinationCountry, 80),
-        employerId: job.employerId,
+        employerId: targetEmployerId,
         seekerId: userRecord.uid,
         seekerName: clampString(seekerProfile?.fullName || userRecord.fullName, 120),
         seekerEmail: clampString(userRecord.email, 160),
@@ -429,12 +453,14 @@ export function SeekerDashboard({
         seekerJobTitle: clampString(seekerProfile?.preferredJobTitle || '', 120),
         yearsExperience: clampString(seekerProfile?.yearsExperience || '', 30),
         coverNote: clampString(coverNote, 1500),
+        applicationType: 'job',
+        sourceName: 'Terralink Careers',
         status: 'submitted',
       };
       setApplications((prev) => [demoApp, ...prev]);
       setPendingJob(null);
       setSelectedJob(null);
-      setFeedback(`Demo application submitted for ${job.title}.`);
+      setFeedback(`Application submitted for ${job.title}.`);
       setAppFilter('all');
       setTab('applications');
       return;
@@ -451,7 +477,7 @@ export function SeekerDashboard({
         jobTitle: clampString(job.title, 140),
         companyName: clampString(job.companyName, 140),
         destinationCountry: clampString(job.destinationCountry, 80),
-        employerId: job.employerId,
+        employerId: targetEmployerId,
         seekerId: firebaseUser.uid,
         seekerName: clampString(seekerProfile?.fullName || userRecord.fullName, 120),
         seekerEmail: clampString(userRecord.email, 160),
@@ -461,6 +487,8 @@ export function SeekerDashboard({
         cvFileName: clampString(seekerProfile?.cvFileName || '', 200),
         cvUrl: clampString(seekerProfile?.cvUrl || '', 600),
         coverNote: clampString(coverNote, 1500),
+        applicationType: 'job',
+        sourceName: clampString(job.sourceName || 'Terralink Careers', 120),
         status: 'submitted',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -481,7 +509,97 @@ export function SeekerDashboard({
       await loadMyData();
       setPendingJob(null);
       setSelectedJob(null);
-      setFeedback(`Application submitted for ${job.title}.`);
+      setFeedback(`Application submitted for ${job.title}. Our agency team will process it.`);
+      setAppFilter('all');
+      setTab('applications');
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.CREATE, `applications/${appId}`);
+      } catch (wrapped) {
+        throw new Error(extractSafeErrorMessage(wrapped));
+      }
+    }
+  };
+
+  const handleApplyScholarship = async (sch: ScholarshipRecord, coverNote: string) => {
+    if (!userRecord) return;
+    if (!canApply) {
+      setPendingScholarship(sch);
+      setPaymentContextJob(sch.title);
+      setSelectedScholarship(null);
+      setTab('payment');
+      return;
+    }
+    if (isDemoMode) {
+      const demoApp: ApplicationRecord = {
+        id: makeUniqueId('demo-sch'),
+        jobId: sch.id,
+        jobTitle: clampString(sch.title, 140),
+        companyName: clampString(sch.provider, 140),
+        destinationCountry: clampString(sch.country, 80),
+        employerId: 'terralink-agency',
+        seekerId: userRecord.uid,
+        seekerName: clampString(seekerProfile?.fullName || userRecord.fullName, 120),
+        seekerEmail: clampString(userRecord.email, 160),
+        seekerCountry: clampString(seekerProfile?.countryOfResidence || userRecord.country || 'Kenya', 80),
+        coverNote: clampString(coverNote, 1500),
+        applicationType: 'scholarship',
+        sourceName: 'Terralink Scholarship Desk',
+        status: 'submitted',
+      };
+      setApplications((prev) => [demoApp, ...prev]);
+      setPendingScholarship(null);
+      setSelectedScholarship(null);
+      setFeedback(`Scholarship application submitted for ${sch.title}.`);
+      setAppFilter('all');
+      setTab('applications');
+      return;
+    }
+    if (!firebaseUser) return;
+    if (!emailVerified) {
+      throw new Error('Please verify your email address before submitting scholarship applications.');
+    }
+    const appId = makeUniqueId('app');
+    try {
+      await setDoc(doc(db, 'applications', appId), {
+        id: appId,
+        jobId: sch.id,
+        jobTitle: clampString(sch.title, 140),
+        companyName: clampString(sch.provider, 140),
+        destinationCountry: clampString(sch.country, 80),
+        employerId: 'terralink-agency',
+        seekerId: firebaseUser.uid,
+        seekerName: clampString(seekerProfile?.fullName || userRecord.fullName, 120),
+        seekerEmail: clampString(userRecord.email, 160),
+        seekerCountry: clampString(seekerProfile?.countryOfResidence || userRecord.country || 'Kenya', 80),
+        seekerJobTitle: clampString(seekerProfile?.preferredJobTitle || '', 120),
+        yearsExperience: clampString(seekerProfile?.yearsExperience || '', 30),
+        cvFileName: clampString(seekerProfile?.cvFileName || '', 200),
+        cvUrl: clampString(seekerProfile?.cvUrl || '', 600),
+        coverNote: clampString(coverNote, 1500),
+        applicationType: 'scholarship',
+        sourceName: 'Terralink Scholarship Desk',
+        status: 'submitted',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      void notifyTelegramApplicant({
+        eventType: 'application_received',
+        applicantId: firebaseUser.uid,
+        fullName: clampString(seekerProfile?.fullName || userRecord.fullName, 120),
+        companyName: clampString(sch.provider, 140),
+        country: clampString(sch.country, 80),
+        phone: clampString(seekerProfile?.phone || '', 30),
+        email: clampString(userRecord.email, 160),
+        jobId: sch.id,
+        jobTitle: clampString(`[SCHOLARSHIP] ${sch.title}`, 140),
+        privacyConsent: true,
+        dedupeKey: `application_received:${appId}`,
+      });
+      await loadMyData();
+      setPendingScholarship(null);
+      setSelectedScholarship(null);
+      setFeedback(`Scholarship application submitted for ${sch.title}. Our agency team will process it.`);
       setAppFilter('all');
       setTab('applications');
     } catch (err) {
@@ -495,10 +613,22 @@ export function SeekerDashboard({
 
   const handleProfileSaved = () => {
     void refreshUserState();
+    if (pendingScholarship) {
+      if (!canApply) {
+        setPaymentContextJob(pendingScholarship.title);
+        setFeedback(`Profile saved. Pay the agency fee to continue applying for "${pendingScholarship.title}".`);
+        setTab('payment');
+        return;
+      }
+      setFeedback(`Profile saved. Continue submitting your scholarship application for "${pendingScholarship.title}".`);
+      setSelectedScholarship(pendingScholarship);
+      setTab('scholarships');
+      return;
+    }
     if (pendingJob) {
-      if (!canApply && !isDemoMode && !pendingJob.isSample) {
+      if (!canApply) {
         setPaymentContextJob(pendingJob.title);
-        setFeedback(`Profile saved. Activate your one-time access fee to continue applying for "${pendingJob.title}".`);
+        setFeedback(`Profile saved. Pay the agency fee to continue applying for "${pendingJob.title}".`);
         setTab('payment');
         return;
       }
@@ -507,7 +637,7 @@ export function SeekerDashboard({
       setTab('jobs');
       return;
     }
-    if (!canApply && !isDemoMode) {
+    if (!canApply) {
       setTab('payment');
     } else {
       setFeedback('Profile saved. You can now apply for open opportunities.');
@@ -751,7 +881,6 @@ export function SeekerDashboard({
                         title: j.title,
                         organization: j.companyName,
                         country: j.destinationCountry,
-                        url: j.sourceUrl,
                         sourceName: j.sourceName,
                       })
                     }
@@ -797,6 +926,7 @@ export function SeekerDashboard({
             reporterId={firebaseUser?.uid || userRecord?.uid}
             reporterEmail={userRecord?.email}
             onSelectJob={setSelectedJob}
+            onSelectScholarship={handleScholarshipApplyClick}
             onApplyJob={handleApplyClick}
             onToggleSave={(item) => void handleToggleSave(item)}
           />
@@ -806,6 +936,8 @@ export function SeekerDashboard({
           <ScholarshipsView
             scholarships={scholarships}
             savedIds={savedIds}
+            appliedIds={appliedJobIds}
+            onApplyScholarship={handleScholarshipApplyClick}
             onToggleSave={(item) => void handleToggleSave(item)}
           />
         )}
@@ -843,28 +975,23 @@ export function SeekerDashboard({
                       {item.sourceName && <p className="text-xs text-[#8E868C]">Source: {item.sourceName}</p>}
                     </div>
                     <div className="pt-3 border-t border-[#F0EAE9] flex items-center justify-between gap-2">
-                      {item.url && isSafeHttpUrl(item.url) ? (
-                        <a
-                          href={item.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex-1 h-9 rounded-full bg-[#A94F68] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
-                        >
-                          Open Link <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const match = allJobs.find((j) => j.id === item.opportunityId);
-                            if (match) setSelectedJob(match);
-                            else setTab('jobs');
-                          }}
-                          className="flex-1 h-9 rounded-full bg-[#F7F5F5] text-[#242124] text-xs font-semibold cursor-pointer"
-                        >
-                          View Details
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (item.opportunityType === 'scholarship') {
+                            const sch = allScholarships.find((s) => s.id === item.opportunityId);
+                            if (sch) setSelectedScholarship(sch);
+                            else setTab('scholarships');
+                            return;
+                          }
+                          const match = allJobs.find((j) => j.id === item.opportunityId);
+                          if (match) setSelectedJob(match);
+                          else setTab('jobs');
+                        }}
+                        className="flex-1 h-9 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white text-xs font-semibold cursor-pointer"
+                      >
+                        View &amp; Apply
+                      </button>
                       <button
                         type="button"
                         onClick={() =>
@@ -1028,18 +1155,13 @@ export function SeekerDashboard({
                   >
                     <div className="space-y-1">
                       <p className="text-xs text-[#777078]">
+                        <span className="font-semibold text-[#A94F68] capitalize">{app.applicationType}</span>
+                        <span aria-hidden="true"> · </span>
                         {app.destinationCountry}
                         <span aria-hidden="true"> · </span>
                         {app.companyName}
-                        {app.isExternal && (
-                          <>
-                            <span aria-hidden="true"> · </span>
-                            <span className="text-[#A94F68] font-medium">External ({app.sourceName})</span>
-                          </>
-                        )}
                       </p>
                       <h3 className="font-display text-lg font-semibold text-[#242124]">{app.jobTitle}</h3>
-                      {app.appliedAt && <p className="text-xs text-[#8E868C]">Recorded: {app.appliedAt}</p>}
                       {app.interviewDate && (
                         <p className="text-xs font-medium text-[#A94F68]">
                           Interview scheduled: {app.interviewDate}
@@ -1049,16 +1171,6 @@ export function SeekerDashboard({
                       {app.employerNotes && <p className="text-xs text-[#554F56]">Note: {app.employerNotes}</p>}
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      {app.isExternal && app.sourceUrl && isSafeHttpUrl(app.sourceUrl) && (
-                        <a
-                          href={app.sourceUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="rounded-full border border-[#EBE2E2] px-3.5 py-2 text-xs font-semibold text-[#242124] inline-flex items-center gap-1"
-                        >
-                          Official Site <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
-                      )}
                       <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#242124] bg-[#F7F5F5] px-4 py-2 rounded-full whitespace-nowrap">
                         <CheckCircle2 className="w-4 h-4 text-[#A94F68]" />
                         {app.statusLabel}
@@ -1211,7 +1323,7 @@ export function SeekerDashboard({
 
       <JobDetailModal
         job={selectedJob}
-        canApply={canApply || isDemoMode}
+        canApply={canApply}
         isSignedIn={Boolean(firebaseUser || isDemoMode)}
         profileCompleted={profileCompleted}
         alreadyApplied={Boolean(selectedJob && appliedJobIds.has(selectedJob.id))}
@@ -1224,7 +1336,6 @@ export function SeekerDashboard({
             title: job.title,
             organization: job.companyName,
             country: job.destinationCountry,
-            url: job.sourceUrl,
             sourceName: job.sourceName,
           })
         }
@@ -1233,7 +1344,6 @@ export function SeekerDashboard({
         }}
         onClose={() => setSelectedJob(null)}
         onApply={handleApply}
-        onRecordExternalApply={handleRecordExternalApply}
         onRedirectToProfile={(job) => {
           setPendingJob(job);
           setSelectedJob(null);
@@ -1241,8 +1351,42 @@ export function SeekerDashboard({
         }}
         onRedirectToPayment={(job) => {
           setPendingJob(job);
+          setPendingScholarship(null);
           setPaymentContextJob(job.title);
           setSelectedJob(null);
+          setTab('payment');
+        }}
+        onRedirectToAuth={() => {}}
+      />
+      <ScholarshipDetailModal
+        scholarship={selectedScholarship}
+        canApply={canApply}
+        isSignedIn={Boolean(firebaseUser || isDemoMode)}
+        profileCompleted={profileCompleted}
+        alreadyApplied={Boolean(selectedScholarship && appliedJobIds.has(selectedScholarship.id))}
+        isSaved={Boolean(selectedScholarship && savedIds.has(selectedScholarship.id))}
+        onToggleSave={(sch) =>
+          void handleToggleSave({
+            opportunityId: sch.id,
+            opportunityType: 'scholarship',
+            title: sch.title,
+            organization: sch.provider,
+            country: sch.country,
+            sourceName: sch.sourceName,
+          })
+        }
+        onClose={() => setSelectedScholarship(null)}
+        onApply={handleApplyScholarship}
+        onRedirectToProfile={(sch) => {
+          setPendingScholarship(sch);
+          setSelectedScholarship(null);
+          setTab('profile');
+        }}
+        onRedirectToPayment={(sch) => {
+          setPendingScholarship(sch);
+          setPendingJob(null);
+          setPaymentContextJob(sch.title);
+          setSelectedScholarship(null);
           setTab('payment');
         }}
         onRedirectToAuth={() => {}}

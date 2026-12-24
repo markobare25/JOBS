@@ -55,6 +55,7 @@ interface WelcomeViewProps {
   }) => void;
   onOpenVisa: () => void;
   onSelectJob: (job: JobRecord) => void;
+  onSelectScholarship?: (scholarship: ScholarshipRecord) => void;
 }
 
 const POPULAR_CATEGORIES = [
@@ -85,6 +86,7 @@ export function WelcomeView({
   onBrowseJobs,
   onOpenVisa,
   onSelectJob,
+  onSelectScholarship,
 }: WelcomeViewProps) {
   const [heroQuery, setHeroQuery] = useState('');
   const [heroCountry, setHeroCountry] = useState('All');
@@ -502,16 +504,13 @@ export function WelcomeView({
                   <p className="text-xs font-medium text-[#554F56]">{sch.provider}</p>
                   <p className="text-xs text-[#777078] line-clamp-2">{sch.coverage}</p>
                 </div>
-                {isSafeHttpUrl(sch.officialUrl) && (
-                  <a
-                    href={sch.officialUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="h-9 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
-                  >
-                    Official Portal <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                )}
+                <button
+                  type="button"
+                  onClick={() => onSelectScholarship ? onSelectScholarship(sch) : onBrowseJobs({ tab: 'scholarships' })}
+                  className="h-9 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  APPLY NOW
+                </button>
               </article>
             ))}
           </div>

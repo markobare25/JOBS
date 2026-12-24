@@ -10,9 +10,14 @@ import { EmployerDashboard } from './components/EmployerDashboard';
 import { OwnerVerifyView } from './components/OwnerVerifyView';
 import { OpportunityHub } from './components/OpportunityHub';
 import { JobDetailModal } from './components/JobDetailModal';
+import { ScholarshipDetailModal } from './components/ScholarshipDetailModal';
 import { VisaServicesView } from './components/VisaServicesView';
 import { HiringEnquiryView } from './components/HiringEnquiryView';
-import { PENDING_APPLY_JOB_KEY, SeekerDashboard } from './components/SeekerDashboard';
+import {
+  PENDING_APPLY_JOB_KEY,
+  PENDING_APPLY_SCHOLARSHIP_KEY,
+  SeekerDashboard,
+} from './components/SeekerDashboard';
 import { HirerDemoDashboard } from './components/HirerDemoDashboard';
 import { FloatingWhatsApp } from './components/FloatingWhatsApp';
 import { db } from './lib/firebase';
@@ -76,6 +81,7 @@ function AppContent() {
   const [authMode, setAuthMode] = useState<'login' | 'register'>(initialRoute.mode);
   const [opportunityTab, setOpportunityTab] = useState<DiscoveryTab>(initialRoute.tab);
   const [selectedPublicJob, setSelectedPublicJob] = useState<JobRecord | null>(null);
+  const [selectedPublicScholarship, setSelectedPublicScholarship] = useState<ScholarshipRecord | null>(null);
   const [initialCategory, setInitialCategory] = useState<string>('All');
   const [initialCountry, setInitialCountry] = useState<string>('All');
   const [initialQuery, setInitialQuery] = useState<string>('');
@@ -187,6 +193,19 @@ function AppContent() {
         // Ignore storage errors
       }
       setSelectedPublicJob(null);
+      navigate('auth', 'register');
+    },
+    [navigate]
+  );
+
+  const handlePublicScholarshipAuthRedirect = useCallback(
+    (scholarship: ScholarshipRecord) => {
+      try {
+        window.sessionStorage.setItem(PENDING_APPLY_SCHOLARSHIP_KEY, scholarship.id);
+      } catch {
+        // Ignore storage errors
+      }
+      setSelectedPublicScholarship(null);
       navigate('auth', 'register');
     },
     [navigate]
@@ -378,6 +397,7 @@ function AppContent() {
             initialExperience={initialExperience}
             onSelectJob={setSelectedPublicJob}
             onApplyJob={(job) => setSelectedPublicJob(job)}
+            onSelectScholarship={setSelectedPublicScholarship}
           />
         </main>
         <JobDetailModal
@@ -391,6 +411,17 @@ function AppContent() {
           onApply={async () => {}}
           onRedirectToPayment={() => {}}
           onRedirectToAuth={handlePublicAuthRedirect}
+        />
+        <ScholarshipDetailModal
+          scholarship={selectedPublicScholarship}
+          canApply={false}
+          isSignedIn={false}
+          profileCompleted={false}
+          alreadyApplied={false}
+          onClose={() => setSelectedPublicScholarship(null)}
+          onApply={async () => {}}
+          onRedirectToPayment={() => {}}
+          onRedirectToAuth={handlePublicScholarshipAuthRedirect}
         />
         <FloatingWhatsApp />
       </div>
@@ -471,6 +502,7 @@ function AppContent() {
         onBrowseJobs={handleBrowseJobs}
         onOpenVisa={() => navigate('visa')}
         onSelectJob={setSelectedPublicJob}
+        onSelectScholarship={setSelectedPublicScholarship}
       />
       <JobDetailModal
         job={selectedPublicJob}
@@ -483,6 +515,17 @@ function AppContent() {
         onApply={async () => {}}
         onRedirectToPayment={() => {}}
         onRedirectToAuth={handlePublicAuthRedirect}
+      />
+      <ScholarshipDetailModal
+        scholarship={selectedPublicScholarship}
+        canApply={false}
+        isSignedIn={false}
+        profileCompleted={false}
+        alreadyApplied={false}
+        onClose={() => setSelectedPublicScholarship(null)}
+        onApply={async () => {}}
+        onRedirectToPayment={() => {}}
+        onRedirectToAuth={handlePublicScholarshipAuthRedirect}
       />
       <FloatingWhatsApp />
     </>

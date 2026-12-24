@@ -1,18 +1,18 @@
 import { useMemo, useState } from 'react';
-import { Award, Bookmark, ExternalLink, GraduationCap, Search } from 'lucide-react';
+import { Award, Bookmark, CheckCircle2, GraduationCap, Search } from 'lucide-react';
 import { OFFICIAL_SCHOLARSHIP_PORTALS, ScholarshipRecord } from '../types';
-import { isSafeHttpUrl } from '../lib/validation';
 
 interface ScholarshipsViewProps {
   scholarships?: ScholarshipRecord[];
   savedIds?: Set<string>;
+  appliedIds?: Set<string>;
+  onApplyScholarship?: (scholarship: ScholarshipRecord) => void;
   onToggleSave?: (item: {
     opportunityId: string;
     opportunityType: 'scholarship';
     title: string;
     organization: string;
     country: string;
-    url?: string;
     sourceName?: string;
   }) => void;
 }
@@ -29,6 +29,8 @@ const FUNDING_FILTERS = [
 export function ScholarshipsView({
   scholarships = [],
   savedIds,
+  appliedIds,
+  onApplyScholarship,
   onToggleSave,
 }: ScholarshipsViewProps) {
   const [query, setQuery] = useState('');
@@ -101,7 +103,7 @@ export function ScholarshipsView({
             International Scholarships
           </h1>
           <p className="text-sm sm:text-base text-[#5E575D] max-w-2xl">
-            Undergraduate, Master&apos;s, PhD, government, fully funded, and partially funded awards linking directly to official scholarship portals.
+            Undergraduate, Master&apos;s, PhD, government, fully funded, and partially funded awards. All scholarship applications are submitted directly inside Terralink Careers for premium members.
           </p>
         </div>
         <div className="bg-white rounded-2xl px-5 py-3.5 text-center shrink-0">
@@ -214,8 +216,8 @@ export function ScholarshipsView({
       ) : (
         <section className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
           {filtered.map((s) => {
-            const safeUrl = isSafeHttpUrl(s.officialUrl);
             const isSaved = Boolean(savedIds?.has(s.id));
+            const isApplied = Boolean(appliedIds?.has(s.id));
             return (
               <article
                 key={s.id}
@@ -250,7 +252,6 @@ export function ScholarshipsView({
                               title: s.title,
                               organization: s.provider,
                               country: s.country,
-                              url: s.officialUrl,
                               sourceName: s.sourceName,
                             })
                           }
@@ -294,18 +295,20 @@ export function ScholarshipsView({
                 </div>
 
                 <div className="pt-3 border-t border-[#F0EAE9] flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-[#8E868C] truncate">{s.sourceName}</span>
-                  {safeUrl ? (
-                    <a
-                      href={s.officialUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white text-xs font-semibold px-4 py-2 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
-                    >
-                      Apply Officially <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
+                  <span className="text-[11px] text-[#8E868C] truncate">Agency Managed</span>
+                  {isApplied ? (
+                    <span className="rounded-full bg-[#E9EED8] text-[#354624] text-xs font-semibold px-4 py-2 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Applied
+                    </span>
                   ) : (
-                    <span className="text-xs text-[#8E868C]">Check official site</span>
+                    <button
+                      type="button"
+                      onClick={() => onApplyScholarship?.(s)}
+                      className="rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white text-xs font-semibold px-5 py-2 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                    >
+                      APPLY NOW
+                    </button>
                   )}
                 </div>
               </article>

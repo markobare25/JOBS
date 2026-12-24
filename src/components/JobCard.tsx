@@ -1,4 +1,4 @@
-import { BadgeCheck, Bookmark, CalendarDays, ExternalLink, Flag, Globe2, MapPin } from 'lucide-react';
+import { BadgeCheck, Bookmark, CalendarDays, Flag, Globe2, MapPin } from 'lucide-react';
 import { JobRecord, TINT_BG } from '../types';
 import { SafeImage } from './ImageCard';
 
@@ -172,8 +172,7 @@ export function JobCard({
           }}
           className="w-full h-10 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
         >
-          <span>{job.isExternal ? 'APPLY NOW · Official Site' : 'APPLY NOW'}</span>
-          {job.isExternal && <ExternalLink className="w-3.5 h-3.5" />}
+          <span>APPLY NOW</span>
         </button>
       </div>
     </article>

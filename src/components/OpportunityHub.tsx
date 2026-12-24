@@ -57,6 +57,7 @@ interface OpportunityHubProps {
   reporterId?: string;
   reporterEmail?: string;
   onSelectJob: (job: JobRecord) => void;
+  onSelectScholarship?: (scholarship: ScholarshipRecord) => void;
   onApplyJob?: (job: JobRecord) => void;
   onToggleSave?: (item: {
     opportunityId: string;
@@ -131,6 +132,7 @@ export function OpportunityHub({
   reporterId,
   reporterEmail,
   onSelectJob,
+  onSelectScholarship,
   onApplyJob,
   onToggleSave,
 }: OpportunityHubProps) {
@@ -795,7 +797,6 @@ export function OpportunityHub({
                               title: j.title,
                               organization: j.companyName,
                               country: j.destinationCountry,
-                              url: j.sourceUrl,
                               sourceName: j.sourceName,
                             })
                         : undefined
@@ -922,8 +923,8 @@ export function OpportunityHub({
       {/* SCHOLARSHIPS */}
       {activeTab === 'scholarships' && (
         <div className="space-y-4">
-          <div className="rounded-2xl bg-[#E9EED8] p-4 text-xs text-[#354624] leading-relaxed">
-            Official government, foundation, and academic scholarship databases. Always apply directly through the official scholarship portal — Terralink Careers never charges scholarship fees.
+          <div className="rounded-2xl bg-[#FCF4F6] border border-[#EBCAD3] p-4 text-xs text-[#5F2536] leading-relaxed">
+            All scholarship applications are submitted directly inside Terralink Careers and handled by our agency team for premium members only.
           </div>
           {allScholarships.length === 0 ? (
             <EmptyBox
@@ -953,7 +954,6 @@ export function OpportunityHub({
                               title: sch.title,
                               organization: sch.provider,
                               country: sch.country,
-                              url: sch.officialUrl,
                               sourceName: sch.sourceName,
                             })
                           }
@@ -988,16 +988,13 @@ export function OpportunityHub({
                     </div>
                   </div>
                   <div className="pt-3 border-t border-[#F0EAE9] flex items-center justify-between gap-2">
-                    {isSafeHttpUrl(sch.officialUrl) && (
-                      <a
-                        href={sch.officialUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex-1 h-10 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5"
-                      >
-                        Official Application <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => onSelectScholarship?.(sch)}
+                      className="flex-1 h-10 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      APPLY NOW
+                    </button>
                     <button
                       type="button"
                       onClick={() =>
@@ -1064,17 +1061,17 @@ export function OpportunityHub({
                     </p>
                   </div>
                   <div className="pt-3 border-t border-[#F0EAE9] flex items-center justify-between gap-2">
-                    {(co.careersUrl || co.website) &&
-                      isSafeHttpUrl(co.careersUrl || co.website || '') && (
-                        <a
-                          href={co.careersUrl || co.website}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex-1 h-10 rounded-full bg-[#242124] hover:bg-[#3A353A] text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5"
-                        >
-                          View Vacancies <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
-                      )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQueryInput(co.name);
+                        setPage(1);
+                        setActiveTab('jobs');
+                      }}
+                      className="flex-1 h-10 rounded-full bg-[#242124] hover:bg-[#3A353A] text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      View Jobs on Terralink
+                    </button>
                     {onToggleSave && (
                       <button
                         type="button"
@@ -1085,7 +1082,6 @@ export function OpportunityHub({
                             title: co.name,
                             organization: co.industry,
                             country: co.country,
-                            url: co.careersUrl || co.website,
                             sourceName: co.sourceName || 'Verified Directory',
                           })
                         }

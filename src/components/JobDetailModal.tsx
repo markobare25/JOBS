@@ -4,16 +4,16 @@ import {
   Bookmark,
   CalendarDays,
   CheckCircle2,
-  ExternalLink,
   Flag,
   Globe2,
   Loader2,
+  Lock,
   MapPin,
   Plane,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import { JobRecord } from '../types';
-import { isSafeHttpUrl } from '../lib/validation';
 import { SafeImage } from './ImageCard';
 
 interface JobDetailModalProps {
@@ -28,7 +28,6 @@ interface JobDetailModalProps {
   onReport?: (job: JobRecord) => void;
   onClose: () => void;
   onApply: (job: JobRecord, coverNote: string) => Promise<void>;
-  onRecordExternalApply?: (job: JobRecord) => void;
   onRedirectToProfile?: (job: JobRecord) => void;
   onRedirectToPayment: (job: JobRecord) => void;
   onRedirectToAuth: (job: JobRecord) => void;
@@ -46,7 +45,6 @@ export function JobDetailModal({
   onReport,
   onClose,
   onApply,
-  onRecordExternalApply,
   onRedirectToProfile,
   onRedirectToPayment,
   onRedirectToAuth,
@@ -54,47 +52,22 @@ export function JobDetailModal({
   const [coverNote, setCoverNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [externalConfirmed, setExternalConfirmed] = useState(false);
 
   if (!job) return null;
 
-  const hasSafeExternalUrl = Boolean(job.isExternal && job.sourceUrl && isSafeHttpUrl(job.sourceUrl));
-
-  // Strict 4-step sequence: 1) Login -> 2) Profile Completion -> 3) Payment (if eligible) -> 4) Apply
+  // Strict agency sequence: 1) Login -> 2) Premium Agency Fee Payment -> 3) Profile Completion -> 4) On-Site Submit
   const handleAction = async () => {
     setError('');
-    // STEP 1: Check login
     if (!isSignedIn) {
       onRedirectToAuth(job);
       return;
     }
-    // STEP 2: Check profile completion
-    if (!profileCompleted && onRedirectToProfile) {
-      onRedirectToProfile(job);
-      return;
-    }
-    // STEP 3: Check payment (only once per eligible job seeker account)
-    if (!canApply && !job.isSample) {
+    if (!canApply) {
       onRedirectToPayment(job);
       return;
     }
-    // STEP 4: Apply
-    if (job.isExternal) {
-      if (onRecordExternalApply) {
-        onRecordExternalApply(job);
-      }
-      setExternalConfirmed(true);
-      if (hasSafeExternalUrl && job.sourceUrl) {
-        const anchor = document.createElement('a');
-        anchor.href = job.sourceUrl;
-        anchor.target = '_blank';
-        anchor.rel = 'noopener noreferrer';
-        anchor.click();
-      }
-      return;
-    }
-    if (job.isSample) {
-      setError('This is a demonstration sample listing. Browse sourced jobs or verified employer postings to apply.');
+    if (!profileCompleted && onRedirectToProfile) {
+      onRedirectToProfile(job);
       return;
     }
     setSubmitting(true);
@@ -158,13 +131,7 @@ export function JobDetailModal({
             <p className="text-xs font-semibold text-[#A94F68]">
               {job.category}
               <span aria-hidden="true"> · </span>
-              {job.isSample
-                ? 'Sample Listing (Demo)'
-                : job.isExternal
-                ? `Externally Sourced · ${job.sourceName || 'Public Feed'}`
-                : job.verifiedEmployer
-                ? 'Verified Employer'
-                : 'Employer Posted'}
+              {job.verifiedEmployer ? 'Verified Employer' : 'Terralink Agency Managed'}
             </p>
             <h2 className="font-display text-2xl font-bold text-[#242124]">{job.title}</h2>
             <p className="text-sm font-medium text-[#554F56] inline-flex items-center gap-1.5">
@@ -231,35 +198,15 @@ export function JobDetailModal({
             {job.eligibleNationalities && <span>Eligibility: {job.eligibleNationalities}</span>}
           </div>
 
-          {job.isExternal && (
-            <div className="rounded-2xl bg-[#DDE0F2]/55 p-4 text-xs text-[#2B304D] leading-relaxed space-y-2">
-              <p className="font-semibold">External Application Notice</p>
+          <div className="rounded-2xl bg-[#FCF4F6] border border-[#EBCAD3] p-4 flex items-start gap-3 text-xs text-[#5F2536] leading-relaxed">
+            <ShieldCheck className="w-5 h-5 text-[#A94F68] shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <p className="font-semibold">Premium Member On-Site Application</p>
               <p>
-                This vacancy was sourced from <strong>{job.sourceName}</strong>. Your final application is completed directly on the official employer website. Confirm visa sponsorship terms directly with the employer before relocating.
+                All applications are submitted directly inside Terralink Careers and processed by our agency team for premium members only. No external applications are required.
               </p>
-              {externalConfirmed && (
-                <p className="font-semibold text-[#354624]">
-                  Opened official website and saved this application in your tracking history.
-                </p>
-              )}
-              {isSignedIn && profileCompleted && canApply && hasSafeExternalUrl && job.sourceUrl && (
-                <a
-                  href={job.sourceUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 font-semibold text-[#A94F68] hover:underline"
-                >
-                  Open official application website <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-              )}
             </div>
-          )}
-
-          {job.isSample && (
-            <div className="rounded-2xl bg-[#ECE3DF] p-4 text-xs text-[#4A4144] leading-relaxed">
-              This is a sample demonstration listing. Live external jobs and verified employer postings are marked clearly above.
-            </div>
-          )}
+          </div>
 
           <div className="space-y-3 text-sm text-[#4A454B] leading-relaxed">
             <div>
@@ -292,7 +239,7 @@ export function JobDetailModal({
             )}
           </div>
 
-          {!isEmployerOrAdmin && isSignedIn && canApply && !alreadyApplied && !job.isSample && !job.isExternal && (
+          {!isEmployerOrAdmin && isSignedIn && canApply && !alreadyApplied && (
             <div className="space-y-1.5 pt-2 border-t border-[#EBE2E2]">
               <label className="block text-sm font-semibold text-[#242124]">
                 Short cover note (optional)
@@ -338,7 +285,7 @@ export function JobDetailModal({
 
           {isEmployerOrAdmin ? (
             <span className="text-xs text-[#777078]">Viewing in employer preview</span>
-          ) : alreadyApplied && !job.isExternal ? (
+          ) : alreadyApplied ? (
             <span className="inline-flex items-center gap-2 rounded-full bg-[#E9EED8] text-[#354624] font-semibold text-sm px-6 py-2.5">
               <CheckCircle2 className="w-4 h-4" />
               Applied
@@ -347,24 +294,23 @@ export function JobDetailModal({
             <button
               type="button"
               disabled={submitting}
-              onClick={handleAction}
+              onClick={() => void handleAction()}
               className="inline-flex items-center justify-center gap-2 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white font-semibold text-sm px-7 py-2.5 transition-colors cursor-pointer disabled:opacity-60"
             >
-              {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+              {submitting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : !canApply && isSignedIn ? (
+                <Lock className="w-4 h-4" />
+              ) : null}
               <span>
                 {!isSignedIn
-                  ? 'APPLY NOW (Login Required)'
+                  ? 'APPLY NOW'
+                  : !canApply
+                  ? 'APPLY NOW · Pay Agency Fee'
                   : !profileCompleted
                   ? 'Complete Profile to Apply'
-                  : job.isSample
-                  ? 'Sample Listing'
-                  : !canApply
-                  ? 'Activate Access (USD 10)'
-                  : job.isExternal
-                  ? 'APPLY ON OFFICIAL SITE'
-                  : 'APPLY NOW'}
+                  : 'SUBMIT APPLICATION'}
               </span>
-              {job.isExternal && isSignedIn && profileCompleted && canApply && <ExternalLink className="w-4 h-4" />}
             </button>
           )}
         </div>
