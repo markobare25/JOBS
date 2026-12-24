@@ -1,14 +1,19 @@
+import { useState } from 'react';
 import {
   ArrowRight,
+  Award,
   Briefcase,
   Building2,
   Compass,
+  ExternalLink,
   Globe2,
   HeartPulse,
   Laptop,
+  Loader2,
   Mail,
   MessageCircle,
   Phone,
+  Search,
   ShieldCheck,
   Truck,
   UserRound,
@@ -20,43 +25,63 @@ import {
   CONTACT_CONFIG,
   DESTINATION_INFO,
   DiscoveryTab,
+  INTERNATIONAL_COUNTRIES,
   JobRecord,
+  OFFICIAL_SCHOLARSHIP_PORTALS,
   PlatformSettings,
-  SITE_STATS,
-  TINT_BG,
+  ScholarshipRecord,
 } from '../types';
+import type { OpportunitySummaryResponse } from '../lib/api';
+import { isSafeHttpUrl } from '../lib/validation';
 import { SafeImage } from './ImageCard';
+import { JobCard } from './JobCard';
 
 interface WelcomeViewProps {
   settings: PlatformSettings;
   sampleJobs: JobRecord[];
+  summary: OpportunitySummaryResponse | null;
+  summaryLoading?: boolean;
+  summaryError?: string;
+  onRetrySummary?: () => void;
+  scholarships?: ScholarshipRecord[];
   onStartJobSeeker: (mode?: 'login' | 'register') => void;
   onOpenEmployerAuth: (mode?: 'login' | 'register') => void;
   onContactHiring: () => void;
-  onBrowseJobs: (category?: string, country?: string, tab?: DiscoveryTab) => void;
+  onBrowseJobs: (
+    category?: string,
+    country?: string,
+    tab?: DiscoveryTab,
+    searchQuery?: string,
+    visaOnly?: boolean
+  ) => void;
   onOpenVisa: () => void;
   onSelectJob: (job: JobRecord) => void;
 }
 
 const POPULAR_CATEGORIES = [
-  { name: 'Healthcare and Nursing', icon: HeartPulse, tint: 'bg-[#F1DCE8]' },
-  { name: 'Hospitality and Hotels', icon: UtensilsCrossed, tint: 'bg-[#ECE3DF]' },
-  { name: 'Driving and Logistics', icon: Truck, tint: 'bg-[#DDE0F2]' },
-  { name: 'IT and Technology', icon: Laptop, tint: 'bg-[#E9EED8]' },
+  { name: 'Healthcare and Medical', icon: HeartPulse, tint: 'bg-[#F1DCE8]' },
+  { name: 'Hospitality and Tourism', icon: UtensilsCrossed, tint: 'bg-[#ECE3DF]' },
+  { name: 'Transport and Logistics', icon: Truck, tint: 'bg-[#DDE0F2]' },
+  { name: 'Information Technology', icon: Laptop, tint: 'bg-[#E9EED8]' },
   { name: 'Construction', icon: Wrench, tint: 'bg-[#F1DCE8]' },
-  { name: 'Caregiving', icon: ShieldCheck, tint: 'bg-[#DDE0F2]' },
+  { name: 'Nursing and Caregiving', icon: ShieldCheck, tint: 'bg-[#DDE0F2]' },
 ];
 
 const HOW_IT_WORKS = [
   { step: '01', title: 'Create Account', text: 'Register with your country code and email.' },
   { step: '02', title: 'Complete Profile', text: 'Add skills, qualifications, and upload your CV.' },
   { step: '03', title: 'Activate Access', text: 'Pay the one-time USD 10 local-currency fee where applicable.' },
-  { step: '04', title: 'Apply & Connect', text: 'Submit applications and prepare for employer interviews.' },
+  { step: '04', title: 'Apply & Connect', text: 'Submit applications or apply directly on official sites.' },
 ];
 
 export function WelcomeView({
   settings,
   sampleJobs,
+  summary,
+  summaryLoading = false,
+  summaryError = '',
+  onRetrySummary,
+  scholarships = [],
   onStartJobSeeker,
   onOpenEmployerAuth,
   onContactHiring,
@@ -64,11 +89,49 @@ export function WelcomeView({
   onOpenVisa,
   onSelectJob,
 }: WelcomeViewProps) {
-  const featured = sampleJobs.slice(0, 4);
+  const [heroQuery, setHeroQuery] = useState('');
+  const [heroCountry, setHeroCountry] = useState('All');
+
+  const handleHeroSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    onBrowseJobs(
+      undefined,
+      heroCountry !== 'All' ? heroCountry : undefined,
+      'jobs',
+      heroQuery.trim() || undefined,
+      false
+    );
+  };
+
+  const liveStats = [
+    {
+      label: 'Active Live Jobs',
+      value: summary ? summary.totalActiveJobs.toLocaleString() : summaryLoading ? '—' : '0',
+    },
+    {
+      label: 'Visa Sponsorship Stated',
+      value: summary ? summary.totalVisaSponsored.toLocaleString() : summaryLoading ? '—' : '0',
+    },
+    {
+      label: 'Connected Live Sources',
+      value: summary ? `${summary.connectedSourcesCount}` : summaryLoading ? '—' : '0',
+    },
+    {
+      label: 'Countries Covered',
+      value: summary ? `${summary.totalCountries}` : summaryLoading ? '—' : '0',
+    },
+  ];
+
+  const allScholarships = [...scholarships.filter((s) => s.active), ...OFFICIAL_SCHOLARSHIP_PORTALS].slice(0, 6);
+  const employerVerifiedJobs = sampleJobs.filter((j) => !j.isSample);
+  const latestSectionJobs =
+    summary?.sections.latest && summary.sections.latest.length > 0
+      ? [...employerVerifiedJobs.slice(0, 2), ...summary.sections.latest].slice(0, 4)
+      : sampleJobs.slice(0, 4);
 
   return (
     <div id="home" className="min-h-screen bg-[#F7F5F5]">
-      {/* Clean 3-zone header: Brand | Nav links | Login CTA */}
+      {/* Clean 3-zone header: Brand | Nav links | Login CTA (Courses removed, Visa Sponsorship added, Scholarships retained) */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#EBE2E2]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
           <a
@@ -88,17 +151,17 @@ export function WelcomeView({
             </button>
             <button
               type="button"
-              onClick={() => onBrowseJobs(undefined, undefined, 'courses')}
+              onClick={() => onBrowseJobs(undefined, undefined, 'visa', undefined, true)}
               className="hover:text-[#A94F68] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Courses
+              Visa Sponsorship
             </button>
             <button
               type="button"
-              onClick={() => onBrowseJobs(undefined, undefined, 'scholarships')}
+              onClick={() => onBrowseJobs(undefined, undefined, 'internships')}
               className="hover:text-[#A94F68] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Scholarships
+              Internships
             </button>
             <button
               type="button"
@@ -109,10 +172,10 @@ export function WelcomeView({
             </button>
             <button
               type="button"
-              onClick={() => onBrowseJobs(undefined, undefined, 'internships')}
+              onClick={() => onBrowseJobs(undefined, undefined, 'scholarships')}
               className="hover:text-[#A94F68] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Internships
+              Scholarships
             </button>
           </nav>
 
@@ -127,7 +190,7 @@ export function WelcomeView({
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-12 sm:space-y-16">
-        {/* Hero section inspired by screenshot's blush rounded prompt card */}
+        {/* Hero section preserving exact blush rounded prompt card */}
         <section className="grid lg:grid-cols-12 gap-6 items-stretch">
           <div className="lg:col-span-7 bg-[#EBE2E2] rounded-[28px] p-7 sm:p-10 lg:p-12 flex flex-col justify-between gap-8">
             <div className="space-y-3">
@@ -136,7 +199,7 @@ export function WelcomeView({
                 {settings.heroHeading || 'Your Career. Your Future.'}
               </h1>
               <p className="text-base sm:text-lg text-[#554F56] max-w-xl leading-relaxed">
-                Explore international job opportunities and connect with employers around the world.
+                Explore live international job opportunities, visa sponsorship vacancies, and official scholarships worldwide.
               </p>
             </div>
 
@@ -152,7 +215,7 @@ export function WelcomeView({
                   </div>
                   <div>
                     <h2 className="font-display text-lg font-semibold text-[#242124]">
-                      I'm looking for a job
+                      I&apos;m looking for a job
                     </h2>
                     <p className="text-sm text-[#777078] mt-1">
                       Create your profile and explore verified international vacancies.
@@ -202,31 +265,118 @@ export function WelcomeView({
             <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent p-6 text-white">
               <p className="font-display text-lg font-semibold">Global Opportunities</p>
               <p className="text-sm text-white/90 mt-0.5">
-                Connecting talent from 13 African countries to international employers.
+                Aggregating genuine jobs across Africa, Europe, North America, the Middle East, and Asia-Pacific.
               </p>
             </div>
           </div>
         </section>
 
-        {/* Three Statistic Cards immediately below hero (configurable target figures) */}
+        {/* SECTION 1: Main International Job Search Bar */}
+        <section className="bg-white rounded-[28px] border border-[#EBE2E2] p-5 sm:p-6 shadow-sm space-y-4">
+          <form onSubmit={handleHeroSearch} className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
+            <div className="flex-1 flex items-center gap-2.5 h-12 rounded-full bg-[#F7F5F5] px-5">
+              <Search className="w-4 h-4 text-[#A94F68] shrink-0" />
+              <input
+                type="text"
+                value={heroQuery}
+                onChange={(e) => setHeroQuery(e.target.value)}
+                placeholder="Search jobs, companies or keywords"
+                className="flex-1 min-w-0 bg-transparent text-sm text-[#242124] placeholder:text-[#777078] outline-none"
+              />
+            </div>
+            <select
+              value={heroCountry}
+              onChange={(e) => setHeroCountry(e.target.value)}
+              aria-label="Filter by country"
+              className="h-12 rounded-full bg-[#F7F5F5] px-5 text-sm font-medium text-[#242124] outline-none lg:w-56"
+            >
+              <option value="All">All Countries</option>
+              {INTERNATIONAL_COUNTRIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            <button
+              type="submit"
+              className="h-12 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white font-semibold text-sm px-7 whitespace-nowrap cursor-pointer"
+            >
+              Search Jobs
+            </button>
+            <button
+              type="button"
+              onClick={() => onBrowseJobs(undefined, undefined, 'visa', heroQuery.trim() || undefined, true)}
+              className="h-12 rounded-full bg-[#E9EED8] hover:bg-[#DCE4C5] text-[#354624] font-semibold text-sm px-5 whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Globe2 className="w-4 h-4" />
+              Visa Sponsorship Jobs
+            </button>
+          </form>
+        </section>
+
+        {/* Live Database Statistics (real counts from aggregated sources) */}
         <section className="space-y-2.5">
-          <div className="grid grid-cols-3 gap-3 sm:gap-5">
-            {SITE_STATS.map((stat) => (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
+            {liveStats.map((stat) => (
               <div
                 key={stat.label}
-                className="bg-white rounded-[24px] border border-[#EBE2E2] p-5 sm:p-7 text-center shadow-sm"
+                className="bg-white rounded-[24px] border border-[#EBE2E2] p-5 sm:p-6 text-center shadow-sm"
               >
-                <p className="font-display text-2xl sm:text-4xl lg:text-5xl font-bold text-[#A94F68] tabular-nums leading-none">
+                <p className="font-display text-2xl sm:text-4xl font-bold text-[#A94F68] tabular-nums leading-none">
                   {stat.value}
                 </p>
                 <p className="text-xs sm:text-sm font-semibold text-[#5E575D] mt-2">{stat.label}</p>
               </div>
             ))}
           </div>
-          <p className="text-[11px] text-center text-[#777078]">
-            Target network figures displayed for layout reference and configurable with verified totals before launch.
-          </p>
+          {summaryError ? (
+            <p className="text-xs text-center text-[#8D3E54]">
+              {summaryError}{' '}
+              {onRetrySummary && (
+                <button
+                  type="button"
+                  onClick={onRetrySummary}
+                  className="underline font-semibold text-[#A94F68] cursor-pointer"
+                >
+                  Retry
+                </button>
+              )}
+            </p>
+          ) : summaryLoading ? (
+            <p className="text-xs text-center text-[#777078] inline-flex items-center justify-center gap-1.5 w-full">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#A94F68]" />
+              Synchronizing live job feeds...
+            </p>
+          ) : (
+            <p className="text-[11px] text-center text-[#777078]">
+              Live verified database counts from connected public APIs and official employer boards
+              {summary?.lastVerifiedAt ? ` · Last updated ${summary.lastVerifiedAt.slice(0, 16).replace('T', ' ')} UTC` : ''}.
+            </p>
+          )}
         </section>
+
+        {/* SECTION 2: VISA SPONSORSHIP JOBS (PRIORITY) */}
+        <HomeJobSection
+          id="visa-sponsorship-jobs"
+          title="Visa Sponsorship Jobs"
+          subtitle="Opportunities where the employer or source explicitly states visa sponsorship availability."
+          jobs={summary?.sections.visaSponsorship || []}
+          loading={summaryLoading}
+          onSeeAll={() => onBrowseJobs(undefined, undefined, 'visa', undefined, true)}
+          seeAllLabel="View All Visa Jobs >"
+          onSelectJob={onSelectJob}
+          accentTint="bg-[#E9EED8]/50 border border-[#D8E2BF] rounded-[28px] p-5 sm:p-6"
+        />
+
+        {/* SECTION 3: LATEST INTERNATIONAL JOBS */}
+        <HomeJobSection
+          title="Latest International Jobs"
+          subtitle="Freshly published active roles across global employers."
+          jobs={latestSectionJobs}
+          loading={summaryLoading && latestSectionJobs.length === 0}
+          onSeeAll={() => onBrowseJobs(undefined, undefined, 'jobs')}
+          onSelectJob={onSelectJob}
+        />
 
         {/* Popular Job Categories */}
         <section className="space-y-5">
@@ -259,65 +409,122 @@ export function WelcomeView({
           </div>
         </section>
 
-        {/* Featured International Jobs */}
-        <section className="space-y-5">
+        {/* SECTION 4: JOBS NEAR YOU */}
+        <HomeJobSection
+          title="Jobs Near You"
+          subtitle="Opportunities across Africa and globally accessible employers."
+          jobs={summary?.sections.nearYou || []}
+          loading={summaryLoading}
+          onSeeAll={() => onBrowseJobs(undefined, 'Kenya', 'jobs')}
+          onSelectJob={onSelectJob}
+        />
+
+        {/* SECTION 5: REMOTE JOBS */}
+        <HomeJobSection
+          title="Remote Jobs"
+          subtitle="Location-flexible roles accepting international remote candidates."
+          jobs={summary?.sections.remote || []}
+          loading={summaryLoading}
+          onSeeAll={() => onBrowseJobs(undefined, 'Remote / Worldwide', 'jobs')}
+          onSelectJob={onSelectJob}
+        />
+
+        {/* SECTION 6: HEALTHCARE JOBS */}
+        <HomeJobSection
+          title="Healthcare Jobs"
+          subtitle="Medical, nursing, caregiving, clinical, and laboratory roles."
+          jobs={summary?.sections.healthcare || []}
+          loading={summaryLoading}
+          onSeeAll={() => onBrowseJobs('Healthcare and Medical', undefined, 'jobs')}
+          onSelectJob={onSelectJob}
+        />
+
+        {/* SECTION 7: ENGINEERING JOBS */}
+        <HomeJobSection
+          title="Engineering Jobs"
+          subtitle="Civil, mechanical, electrical, infrastructure, and systems engineering roles."
+          jobs={summary?.sections.engineering || []}
+          loading={summaryLoading}
+          onSeeAll={() => onBrowseJobs('Engineering', undefined, 'jobs')}
+          onSelectJob={onSelectJob}
+        />
+
+        {/* SECTION 8: IT AND TECHNOLOGY JOBS */}
+        <HomeJobSection
+          title="IT and Technology Jobs"
+          subtitle="Software development, cloud, cybersecurity, AI, and IT operations roles."
+          jobs={summary?.sections.technology || []}
+          loading={summaryLoading}
+          onSeeAll={() => onBrowseJobs('Information Technology', undefined, 'jobs')}
+          onSelectJob={onSelectJob}
+        />
+
+        {/* SECTION 9: HOSPITALITY JOBS */}
+        <HomeJobSection
+          title="Hospitality Jobs"
+          subtitle="Hotels, restaurants, guest services, and tourism vacancies."
+          jobs={summary?.sections.hospitality || []}
+          loading={summaryLoading}
+          onSeeAll={() => onBrowseJobs('Hospitality and Tourism', undefined, 'jobs')}
+          onSelectJob={onSelectJob}
+        />
+
+        {/* SECTION 10: GENERAL AND ENTRY-LEVEL JOBS */}
+        <HomeJobSection
+          title="General and Entry-Level Jobs"
+          subtitle="Internships, graduate roles, customer service, administration, and entry-level vacancies."
+          jobs={summary?.sections.entryLevel || []}
+          loading={summaryLoading}
+          onSeeAll={() => onBrowseJobs(undefined, undefined, 'internships')}
+          onSelectJob={onSelectJob}
+        />
+
+        {/* SECTION 11: SCHOLARSHIPS (RETAINED) */}
+        <section id="scholarships" className="space-y-5">
           <div className="flex items-end justify-between gap-4">
             <div>
-              <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#242124]">
-                Featured International Jobs
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#242124] inline-flex items-center gap-2.5">
+                <Award className="w-7 h-7 text-[#A94F68]" />
+                Scholarships
               </h2>
               <p className="text-sm text-[#777078] mt-1">
-                Sample demonstration roles clearly labelled until replaced by verified employer vacancies.
+                Verified official government, foundation, and international scholarship portals.
               </p>
             </div>
             <button
               type="button"
-              onClick={() => onBrowseJobs()}
+              onClick={() => onBrowseJobs(undefined, undefined, 'scholarships')}
               className="text-sm font-semibold text-[#A94F68] hover:text-[#8D3E54] whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Show All &gt;
+              View All Scholarships &gt;
             </button>
           </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {featured.map((job) => {
-              const tintClass = TINT_BG[job.tintKey || 'lavender'];
-              return (
-                <button
-                  key={job.id}
-                  type="button"
-                  onClick={() => onSelectJob(job)}
-                  className={`${tintClass} rounded-[24px] p-4 text-left flex flex-col justify-between gap-4 hover:shadow-md transition-all cursor-pointer group`}
-                >
-                  <div className="aspect-[4/3] w-full rounded-[18px] overflow-hidden bg-white/70">
-                    <SafeImage
-                      imageKey={job.imageKey}
-                      alt={job.title}
-                      className="w-full h-full"
-                      imgClassName="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <p className="text-xs font-medium text-[#777078]">
-                      {job.destinationCountry}
-                      <span aria-hidden="true"> · </span>
-                      {job.isSample ? 'Sample Data' : 'Verified'}
-                    </p>
-                    <h3 className="font-display text-base font-semibold text-[#242124] leading-snug line-clamp-2">
-                      {job.title}
-                    </h3>
-                    <div className="pt-2 flex items-center justify-between gap-2">
-                      <span className="text-sm font-bold text-[#242124] tabular-nums truncate">
-                        {job.salaryLabel}
-                      </span>
-                      <span className="w-9 h-9 rounded-full bg-white text-[#A94F68] flex items-center justify-center shadow-sm shrink-0 group-hover:bg-[#A94F68] group-hover:text-white transition-colors">
-                        <ArrowRight className="w-4 h-4" />
-                      </span>
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {allScholarships.map((sch) => (
+              <article
+                key={sch.id}
+                className="bg-white rounded-[24px] border border-[#EBE2E2] p-5 flex flex-col justify-between gap-4 hover:shadow-md transition-all"
+              >
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-semibold text-[#A94F68]">
+                    {sch.sourceName} · {sch.country}
+                  </p>
+                  <h3 className="font-display text-base font-bold text-[#242124] leading-snug">{sch.title}</h3>
+                  <p className="text-xs font-medium text-[#554F56]">{sch.provider}</p>
+                  <p className="text-xs text-[#777078] line-clamp-2">{sch.coverage}</p>
+                </div>
+                {isSafeHttpUrl(sch.officialUrl) && (
+                  <a
+                    href={sch.officialUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="h-9 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                  >
+                    Official Portal <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                )}
+              </article>
+            ))}
           </div>
         </section>
 
@@ -335,7 +542,9 @@ export function WelcomeView({
                 className="bg-white rounded-[22px] border border-[#EBE2E2] p-5 flex items-center justify-between gap-3 hover:border-[#D9BFC2] hover:shadow-sm transition-all text-left cursor-pointer"
               >
                 <div className="flex items-center gap-3.5 min-w-0">
-                  <span className="text-3xl leading-none shrink-0" aria-hidden="true">{dest.flag}</span>
+                  <span className="text-3xl leading-none shrink-0" aria-hidden="true">
+                    {dest.flag}
+                  </span>
                   <div className="min-w-0">
                     <h3 className="font-display text-base font-semibold text-[#242124] truncate">{dest.name}</h3>
                     <p className="text-xs text-[#777078] truncate">{dest.note}</p>
@@ -349,9 +558,7 @@ export function WelcomeView({
 
         {/* How It Works */}
         <section id="about" className="space-y-5">
-          <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#242124]">
-            How It Works
-          </h2>
+          <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#242124]">How It Works</h2>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {HOW_IT_WORKS.map((item) => (
               <div key={item.step} className="bg-white rounded-[24px] border border-[#EBE2E2] p-6 space-y-2.5">
@@ -415,7 +622,7 @@ export function WelcomeView({
           </div>
         </section>
 
-        {/* Simple Hiring Team Callout (no employer portal) */}
+        {/* Hiring Team Callout */}
         <section className="bg-white rounded-[28px] border border-[#EBE2E2] p-6 sm:p-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-2 max-w-xl">
             <p className="text-xs font-semibold text-[#A94F68] inline-flex items-center gap-1.5">
@@ -541,15 +748,97 @@ export function WelcomeView({
             {CONTACT_CONFIG.email}
           </p>
           <div className="flex items-center gap-4">
-            <button type="button" onClick={() => onBrowseJobs()} className="hover:text-[#A94F68] cursor-pointer whitespace-nowrap">
+            <button
+              type="button"
+              onClick={() => onBrowseJobs()}
+              className="hover:text-[#A94F68] cursor-pointer whitespace-nowrap"
+            >
               Find Jobs
             </button>
-            <button type="button" onClick={() => onStartJobSeeker('login')} className="hover:text-[#A94F68] cursor-pointer whitespace-nowrap">
+            <button
+              type="button"
+              onClick={() => onBrowseJobs(undefined, undefined, 'scholarships')}
+              className="hover:text-[#A94F68] cursor-pointer whitespace-nowrap"
+            >
+              Scholarships
+            </button>
+            <button
+              type="button"
+              onClick={() => onStartJobSeeker('login')}
+              className="hover:text-[#A94F68] cursor-pointer whitespace-nowrap"
+            >
               Login
             </button>
           </div>
         </div>
       </footer>
     </div>
+  );
+}
+
+function HomeJobSection({
+  id,
+  title,
+  subtitle,
+  jobs,
+  loading,
+  onSeeAll,
+  seeAllLabel = 'Show All >',
+  onSelectJob,
+  accentTint = '',
+}: {
+  id?: string;
+  title: string;
+  subtitle: string;
+  jobs: JobRecord[];
+  loading?: boolean;
+  onSeeAll: () => void;
+  seeAllLabel?: string;
+  onSelectJob: (job: JobRecord) => void;
+  accentTint?: string;
+}) {
+  if (!loading && jobs.length === 0) return null;
+
+  return (
+    <section id={id} className={`space-y-5 ${accentTint}`}>
+      <div className="flex items-end justify-between gap-4">
+        <div>
+          <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#242124]">{title}</h2>
+          <p className="text-sm text-[#777078] mt-1">{subtitle}</p>
+        </div>
+        <button
+          type="button"
+          onClick={onSeeAll}
+          className="text-sm font-semibold text-[#A94F68] hover:text-[#8D3E54] whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          {seeAllLabel}
+        </button>
+      </div>
+
+      {loading && jobs.length === 0 ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="bg-white rounded-[24px] p-4 space-y-3 animate-pulse border border-[#EBE2E2]">
+              <div className="aspect-[16/10] w-full rounded-[18px] bg-[#EBE2E2]" />
+              <div className="h-4 bg-[#EBE2E2] rounded-full w-3/4" />
+              <div className="h-3 bg-[#F7F5F5] rounded-full w-1/2" />
+              <div className="h-9 bg-[#EBE2E2] rounded-full w-full" />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {jobs.slice(0, 4).map((job) => (
+            <JobCard
+              key={`${id || title}-${job.id}`}
+              job={job}
+              onOpen={onSelectJob}
+              onApplyClick={onSelectJob}
+              compact
+            />
+          ))}
+        </div>
+      )}
+    </section>
   );
 }

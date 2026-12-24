@@ -33,7 +33,6 @@ import {
   AGENCY_FEE_USD,
   ApplicationRecord,
   CompanyDirectoryRecord,
-  CourseRecord,
   formatApplicationStatus,
   getFirstName,
   JobRecord,
@@ -58,13 +57,20 @@ type SeekerTab = 'home' | 'jobs' | 'saved' | 'applications' | 'messages' | 'prof
 
 interface SeekerDashboardProps {
   jobs: JobRecord[];
-  courses?: CourseRecord[];
+  topJobs?: JobRecord[];
+  liveJobCount?: number;
   scholarships?: ScholarshipRecord[];
   companies?: CompanyDirectoryRecord[];
   onRefreshJobs: () => Promise<void>;
 }
 
-export function SeekerDashboard({ jobs, courses = [], scholarships = [], companies = [] }: SeekerDashboardProps) {
+export function SeekerDashboard({
+  jobs,
+  topJobs = [],
+  liveJobCount,
+  scholarships = [],
+  companies = [],
+}: SeekerDashboardProps) {
   const {
     firebaseUser,
     isDemoMode,
@@ -153,14 +159,17 @@ export function SeekerDashboard({ jobs, courses = [], scholarships = [], compani
   }, [firebaseUser?.uid, isDemoMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const recommendedJobs = useMemo(() => {
-    if (!seekerProfile) return jobs.slice(0, 4);
-    const matching = jobs.filter(
+    const employerPosted = jobs.filter((j) => !j.isSample);
+    const pool = [...employerPosted, ...topJobs];
+    const source = pool.length > 0 ? pool : jobs;
+    if (!seekerProfile) return source.slice(0, 4);
+    const matching = source.filter(
       (j) =>
         j.category === seekerProfile.jobCategory ||
         j.destinationCountry === seekerProfile.preferredDestination
     );
-    return (matching.length > 0 ? matching : jobs).slice(0, 4);
-  }, [jobs, seekerProfile]);
+    return (matching.length > 0 ? matching : source).slice(0, 4);
+  }, [jobs, topJobs, seekerProfile]);
 
   const appliedJobIds = useMemo(() => new Set(applications.map((a) => a.jobId)), [applications]);
   const savedIds = useMemo(() => new Set(savedItems.map((s) => s.opportunityId)), [savedItems]);
@@ -168,7 +177,7 @@ export function SeekerDashboard({ jobs, courses = [], scholarships = [], compani
 
   const handleToggleSave = async (item: {
     opportunityId: string;
-    opportunityType: 'job' | 'course' | 'scholarship' | 'internship' | 'company';
+    opportunityType: 'job' | 'scholarship' | 'internship' | 'company';
     title: string;
     organization: string;
     country: string;
@@ -557,18 +566,22 @@ export function SeekerDashboard({ jobs, courses = [], scholarships = [], compani
                 onClick={() => setTab('applications')}
               />
               <QuickTile
-                title="Saved Favourites"
-                subtitle={`${savedItems.length} saved`}
+                title="Open Jobs"
+                subtitle={
+                  liveJobCount && liveJobCount > 0
+                    ? `${liveJobCount.toLocaleString()} live roles`
+                    : 'Browse all open roles'
+                }
                 tint="bg-[#ECE3DF]"
-                icon={<Bookmark className="w-5 h-5 text-[#7B4B55]" />}
-                onClick={() => setTab('saved')}
+                icon={<Briefcase className="w-5 h-5 text-[#7B4B55]" />}
+                onClick={() => setTab('jobs')}
               />
             </section>
 
-            {/* Recommended jobs */}
+            {/* Top opportunities */}
             <section className="space-y-4">
               <div className="flex items-center justify-between">
-                <h2 className="font-display text-2xl font-bold text-[#242124]">Recommended Opportunities</h2>
+                <h2 className="font-display text-2xl font-bold text-[#242124]">Top opportunities</h2>
                 <button
                   type="button"
                   onClick={() => setTab('jobs')}
@@ -626,7 +639,6 @@ export function SeekerDashboard({ jobs, courses = [], scholarships = [], compani
         {tab === 'jobs' && (
           <OpportunityHub
             firestoreJobs={jobs}
-            firestoreCourses={courses}
             firestoreScholarships={scholarships}
             firestoreCompanies={companies}
             savedIds={savedIds}
@@ -640,12 +652,12 @@ export function SeekerDashboard({ jobs, courses = [], scholarships = [], compani
 
         {tab === 'saved' && (
           <section className="space-y-5">
-            <h2 className="font-display text-2xl font-bold text-[#242124]">Saved Favourites</h2>
+            <h2 className="font-display text-2xl font-bold text-[#242124]">Saved Opportunities</h2>
             {savedItems.length === 0 ? (
               <div className="bg-white rounded-[24px] border border-[#EBE2E2] p-10 text-center space-y-3">
                 <p className="font-display text-lg font-semibold text-[#242124]">No saved opportunities yet</p>
                 <p className="text-sm text-[#777078]">
-                  Tap the bookmark icon on any job, course, scholarship, internship, or company to keep it here.
+                  Tap the bookmark icon on any job, scholarship, internship, or company to keep it here.
                 </p>
                 <button
                   type="button"

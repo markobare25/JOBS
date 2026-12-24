@@ -50,30 +50,103 @@ export interface ExternalSourceStatus {
   ok: boolean;
   count: number;
   note?: string;
+  requiresKey?: boolean;
 }
 
 export interface ExternalOpportunitiesResponse {
   jobs: JobRecord[];
+  filteredTotal?: number;
+  page?: number;
+  pageSize?: number;
+  totalPages?: number;
+  totalActiveJobs?: number;
+  totalVisaSponsored?: number;
+  totalCountries?: number;
+  connectedSourcesCount?: number;
+  totalCompanies?: number;
   companies: CompanyDirectoryRecord[];
   sources: ExternalSourceStatus[];
   lastVerifiedAt: string;
 }
 
+export interface OpportunitySummaryResponse {
+  totalActiveJobs: number;
+  totalVisaSponsored: number;
+  totalCompanies: number;
+  totalCountries: number;
+  connectedSourcesCount: number;
+  sources: ExternalSourceStatus[];
+  lastVerifiedAt: string;
+  syncDurationMs: number;
+  sections: {
+    visaSponsorship: JobRecord[];
+    latest: JobRecord[];
+    nearYou: JobRecord[];
+    remote: JobRecord[];
+    healthcare: JobRecord[];
+    engineering: JobRecord[];
+    technology: JobRecord[];
+    hospitality: JobRecord[];
+    entryLevel: JobRecord[];
+  };
+}
+
+export async function fetchOpportunitySummary(): Promise<OpportunitySummaryResponse> {
+  const res = await fetch('/api/opportunities/summary');
+  if (!res.ok) {
+    throw new Error('Could not load live opportunity summary.');
+  }
+  return (await res.json()) as OpportunitySummaryResponse;
+}
+
+export async function triggerOpportunitySync(): Promise<{
+  ok: boolean;
+  cached?: boolean;
+  totalActiveJobs: number;
+  totalVisaSponsored: number;
+  connectedSourcesCount: number;
+  sources: ExternalSourceStatus[];
+  lastVerifiedAt: string;
+}> {
+  const res = await fetch('/api/opportunities/sync', { method: 'POST' });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || 'Could not synchronize job feeds.');
+  }
+  return data;
+}
+
 export async function fetchExternalOpportunities(params?: {
   q?: string;
   country?: string;
+  city?: string;
+  industry?: string;
   category?: string;
+  experience?: string;
   employmentType?: string;
   workMode?: string;
+  minSalary?: string;
+  visaSponsorship?: boolean;
   internships?: boolean;
+  sort?: 'newest' | 'salary_high' | 'salary_low';
+  page?: number;
+  pageSize?: number;
 }): Promise<ExternalOpportunitiesResponse> {
   const sp = new URLSearchParams();
   if (params?.q) sp.set('q', params.q);
   if (params?.country && params.country !== 'All') sp.set('country', params.country);
+  if (params?.city) sp.set('city', params.city);
+  if (params?.industry && params.industry !== 'All') sp.set('industry', params.industry);
   if (params?.category && params.category !== 'All') sp.set('category', params.category);
+  if (params?.experience && params.experience !== 'All') sp.set('experience', params.experience);
   if (params?.employmentType && params.employmentType !== 'All') sp.set('employmentType', params.employmentType);
   if (params?.workMode && params.workMode !== 'All') sp.set('workMode', params.workMode);
+  if (params?.minSalary) sp.set('minSalary', params.minSalary);
+  if (params?.visaSponsorship) sp.set('visaSponsorship', 'true');
   if (params?.internships) sp.set('internships', 'true');
+  if (params?.sort) sp.set('sort', params.sort);
+  if (params?.page) sp.set('page', String(params.page));
+  if (params?.pageSize) sp.set('pageSize', String(params.pageSize));
   const query = sp.toString();
   const res = await fetch(`/api/opportunities/search${query ? `?${query}` : ''}`);
   if (!res.ok) {

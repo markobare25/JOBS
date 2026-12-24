@@ -88,20 +88,39 @@ export function JobCard({
             <MapPin className="w-3.5 h-3.5 shrink-0 text-[#A94F68]" />
             <span className="truncate">
               {job.location}
-              <span aria-hidden="true"> · </span>
-              {job.employmentType}
+              {!job.location.toLowerCase().includes(job.destinationCountry.toLowerCase()) && (
+                <>
+                  <span aria-hidden="true"> · </span>
+                  {job.destinationCountry}
+                </>
+              )}
             </span>
           </div>
 
-          {!compact && (
-            <p className="text-xs text-[#777078] line-clamp-2 pt-0.5 leading-relaxed">
-              {job.shortDescription}
-            </p>
-          )}
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+            <span
+              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full ${
+                job.visaSponsorship
+                  ? 'bg-[#E9EED8] text-[#354624]'
+                  : 'bg-[#F7F5F5] text-[#6E676D]'
+              }`}
+            >
+              <Globe2 className="w-3 h-3 shrink-0" />
+              {job.visaSponsorship ? 'Visa Sponsorship Available' : 'Sponsorship not confirmed'}
+            </span>
+            <span className="text-[#5E575D] bg-[#F7F5F5] px-2 py-0.5 rounded-full truncate">
+              {job.employmentType}
+            </span>
+            {!compact && job.experienceLevel && (
+              <span className="text-[#5E575D] bg-[#F7F5F5] px-2 py-0.5 rounded-full truncate">
+                {job.experienceLevel}
+              </span>
+            )}
+          </div>
 
           {!compact && (job.publishedAt || job.lastVerifiedAt) && (
             <p className="text-[11px] text-[#8E868C] tabular-nums">
-              {job.publishedAt ? `Published ${job.publishedAt}` : ''}
+              {job.publishedAt ? `Posted ${job.publishedAt}` : ''}
               {job.publishedAt && job.lastVerifiedAt ? ' · ' : ''}
               {job.lastVerifiedAt ? `Verified ${job.lastVerifiedAt}` : ''}
             </p>
@@ -147,7 +166,7 @@ export function JobCard({
           }}
           className="w-full h-10 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
         >
-          <span>{job.isExternal ? 'APPLY NOW' : 'APPLY NOW'}</span>
+          <span>{job.isExternal ? 'APPLY NOW · Official Site' : 'APPLY NOW'}</span>
           {job.isExternal && <ExternalLink className="w-3.5 h-3.5" />}
         </button>
       </div>

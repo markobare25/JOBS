@@ -16,9 +16,9 @@ import { SeekerDashboard } from './components/SeekerDashboard';
 import { HirerDemoDashboard } from './components/HirerDemoDashboard';
 import { FloatingWhatsApp } from './components/FloatingWhatsApp';
 import { db } from './lib/firebase';
+import { fetchOpportunitySummary, OpportunitySummaryResponse } from './lib/api';
 import {
   CompanyDirectoryRecord,
-  CourseRecord,
   DiscoveryTab,
   JobRecord,
   SAMPLE_DEMO_JOBS,
@@ -40,7 +40,8 @@ function readRouteFromLocation(): {
     return { view: 'employer_auth', mode: 'register', tab: 'jobs' };
   }
   if (path === '/verify') return { view: 'verify', mode: 'login', tab: 'jobs' };
-  if (path === '/courses') return { view: 'jobs', mode: 'login', tab: 'courses' };
+  if (path === '/courses') return { view: 'jobs', mode: 'login', tab: 'jobs' };
+  if (path === '/visa-jobs') return { view: 'jobs', mode: 'login', tab: 'visa' };
   if (path === '/scholarships') return { view: 'jobs', mode: 'login', tab: 'scholarships' };
   if (path === '/companies') return { view: 'jobs', mode: 'login', tab: 'companies' };
   if (path === '/internships') return { view: 'jobs', mode: 'login', tab: 'internships' };
@@ -54,7 +55,11 @@ function pathForRoute(view: PublicView, mode: 'login' | 'register', tab: Discove
   if (view === 'auth') return mode === 'login' ? '/login' : '/register';
   if (view === 'employer_auth') return mode === 'login' ? '/employer/login' : '/employer/register';
   if (view === 'verify') return '/verify';
-  if (view === 'jobs') return tab === 'jobs' ? '/jobs' : `/${tab}`;
+  if (view === 'jobs') {
+    if (tab === 'jobs') return '/jobs';
+    if (tab === 'visa') return '/visa-jobs';
+    return `/${tab}`;
+  }
   if (view === 'visa') return '/visa';
   if (view === 'hiring') return '/hiring';
   return '/';
@@ -69,11 +74,15 @@ function AppContent() {
   const [selectedPublicJob, setSelectedPublicJob] = useState<JobRecord | null>(null);
   const [initialCategory, setInitialCategory] = useState<string>('All');
   const [initialCountry, setInitialCountry] = useState<string>('All');
+  const [initialQuery, setInitialQuery] = useState<string>('');
+  const [initialVisaOnly, setInitialVisaOnly] = useState<boolean>(initialRoute.tab === 'visa');
 
   const [jobs, setJobs] = useState<JobRecord[]>(SAMPLE_DEMO_JOBS);
-  const [courses, setCourses] = useState<CourseRecord[]>([]);
   const [scholarships, setScholarships] = useState<ScholarshipRecord[]>([]);
   const [companies, setCompanies] = useState<CompanyDirectoryRecord[]>([]);
+  const [summary, setSummary] = useState<OpportunitySummaryResponse | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState<boolean>(true);
+  const [summaryError, setSummaryError] = useState<string>('');
 
   const navigate = useCallback(
     (view: PublicView, mode: 'login' | 'register' = authMode, tab: DiscoveryTab = opportunityTab) => {
@@ -123,12 +132,10 @@ function AppContent() {
 
   const loadPublicCollections = useCallback(async () => {
     try {
-      const [cSnap, sSnap, coSnap] = await Promise.all([
-        getDocs(query(collection(db, 'courses'), where('active', '==', true), limit(50))).catch(() => null),
+      const [sSnap, coSnap] = await Promise.all([
         getDocs(query(collection(db, 'scholarships'), where('active', '==', true), limit(50))).catch(() => null),
         getDocs(query(collection(db, 'companies'), where('verified', '==', true), limit(50))).catch(() => null),
       ]);
-      if (cSnap) setCourses(cSnap.docs.map((d) => d.data() as CourseRecord));
       if (sSnap) setScholarships(sSnap.docs.map((d) => d.data() as ScholarshipRecord));
       if (coSnap) setCompanies(coSnap.docs.map((d) => d.data() as CompanyDirectoryRecord));
     } catch {
@@ -136,10 +143,24 @@ function AppContent() {
     }
   }, []);
 
+  const loadSummary = useCallback(async () => {
+    setSummaryLoading(true);
+    setSummaryError('');
+    try {
+      const data = await fetchOpportunitySummary();
+      setSummary(data);
+    } catch {
+      setSummaryError('Live job counts are temporarily unavailable.');
+    } finally {
+      setSummaryLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadApprovedJobs();
     void loadPublicCollections();
-  }, [loadApprovedJobs, loadPublicCollections]);
+    void loadSummary();
+  }, [loadApprovedJobs, loadPublicCollections, loadSummary]);
 
   // Private owner verification link (never blocked by normal user dashboard redirect)
   if (publicView === 'verify') {
@@ -220,7 +241,8 @@ function AppContent() {
       <>
         <SeekerDashboard
           jobs={jobs}
-          courses={courses}
+          topJobs={summary?.sections.visaSponsorship?.length ? summary.sections.visaSponsorship : summary?.sections.latest}
+          liveJobCount={summary?.totalActiveJobs}
           scholarships={scholarships}
           companies={companies}
           onRefreshJobs={loadApprovedJobs}
@@ -291,12 +313,13 @@ function AppContent() {
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
           <OpportunityHub
             firestoreJobs={jobs}
-            firestoreCourses={courses}
             firestoreScholarships={scholarships}
             firestoreCompanies={companies}
             initialTab={opportunityTab}
             initialCategory={initialCategory}
             initialCountry={initialCountry}
+            initialQuery={initialQuery}
+            initialVisaOnly={initialVisaOnly}
             onSelectJob={setSelectedPublicJob}
             onApplyJob={(job) => setSelectedPublicJob(job)}
           />
@@ -385,12 +408,19 @@ function AppContent() {
       <WelcomeView
         settings={platformSettings}
         sampleJobs={jobs}
+        summary={summary}
+        summaryLoading={summaryLoading}
+        summaryError={summaryError}
+        onRetrySummary={() => void loadSummary()}
+        scholarships={scholarships}
         onStartJobSeeker={(mode = 'register') => navigate('auth', mode)}
         onOpenEmployerAuth={(mode = 'register') => navigate('employer_auth', mode)}
         onContactHiring={() => navigate('hiring')}
-        onBrowseJobs={(cat, ctry, tab = 'jobs') => {
+        onBrowseJobs={(cat, ctry, tab = 'jobs', q, visaOnly) => {
           setInitialCategory(cat || 'All');
           setInitialCountry(ctry || 'All');
+          setInitialQuery(q || '');
+          setInitialVisaOnly(Boolean(visaOnly || tab === 'visa'));
           navigate('jobs', authMode, tab);
         }}
         onOpenVisa={() => navigate('visa')}

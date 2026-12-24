@@ -190,23 +190,39 @@ export function JobDetailModal({
           </div>
 
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-[#554F56]">
-            <span className="inline-flex items-center gap-1.5">
-              <Globe2 className="w-4 h-4 text-[#A94F68]" />
-              {job.visaSponsorship ? 'Visa sponsorship mentioned' : 'Check listing for visa terms'}
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full font-semibold ${
+                job.visaSponsorship ? 'bg-[#E9EED8] text-[#354624]' : 'bg-[#F7F5F5] text-[#5E575D]'
+              }`}
+            >
+              <Globe2 className="w-4 h-4 shrink-0" />
+              {job.visaSponsorship ? 'Visa sponsorship available (source-stated)' : 'Sponsorship not confirmed'}
             </span>
             <span className="inline-flex items-center gap-1.5">
               <Plane className="w-4 h-4 text-[#A94F68]" />
-              {job.relocationAssistance ? 'Relocation support mentioned' : 'Self-arranged relocation'}
+              {job.relocationAssistance ? 'Relocation support mentioned' : 'Relocation not confirmed'}
             </span>
+            {job.experienceLevel && <span>Experience: {job.experienceLevel}</span>}
             {job.workMode && <span className="capitalize">Mode: {job.workMode}</span>}
+            {job.eligibleNationalities && <span>Eligibility: {job.eligibleNationalities}</span>}
           </div>
 
           {job.isExternal && (
-            <div className="rounded-2xl bg-[#DDE0F2]/55 p-4 text-xs text-[#2B304D] leading-relaxed space-y-1">
+            <div className="rounded-2xl bg-[#DDE0F2]/55 p-4 text-xs text-[#2B304D] leading-relaxed space-y-2">
               <p className="font-semibold">External Application Notice</p>
               <p>
-                This opportunity was retrieved from <strong>{job.sourceName}</strong>. Your final application is completed directly on the official employer or job board website. Terralink Careers never invents vacancies or charges per application.
+                This opportunity was retrieved from <strong>{job.sourceName}</strong>. Your final application is completed directly on the official employer or job board website. Always confirm visa sponsorship terms directly with the employer before relocating.
               </p>
+              {hasSafeExternalUrl && job.sourceUrl && (
+                <a
+                  href={job.sourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-[#A94F68] hover:underline"
+                >
+                  Open official source link <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              )}
             </div>
           )}
 

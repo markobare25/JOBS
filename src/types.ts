@@ -14,7 +14,7 @@ export type ApplicationStatus =
   | 'rejected';
 
 export type TintKey = 'lavender' | 'periwinkle' | 'stone' | 'sage';
-export type DiscoveryTab = 'jobs' | 'courses' | 'scholarships' | 'companies' | 'internships';
+export type DiscoveryTab = 'jobs' | 'visa' | 'scholarships' | 'companies' | 'internships';
 
 export interface UserRecord {
   uid: string;
@@ -175,6 +175,8 @@ export interface JobRecord {
   benefits?: string;
   deadline: string;
   visaSponsorship: boolean;
+  sponsorshipStatus?: 'confirmed' | 'unconfirmed';
+  eligibleNationalities?: string;
   relocationAssistance: boolean;
   verifiedEmployer: boolean;
   isSample: boolean;
@@ -248,7 +250,7 @@ export interface SavedOpportunityRecord {
   id: string;
   ownerId: string;
   opportunityId: string;
-  opportunityType: 'job' | 'course' | 'scholarship' | 'internship' | 'company';
+  opportunityType: 'job' | 'scholarship' | 'internship' | 'company';
   title: string;
   organization: string;
   country: string;
@@ -418,6 +420,7 @@ export const AFRICAN_COUNTRIES: CountryInfo[] = [
 ];
 
 export const INTERNATIONAL_COUNTRIES = [
+  // Africa
   'Kenya',
   'Nigeria',
   'Ghana',
@@ -426,38 +429,47 @@ export const INTERNATIONAL_COUNTRIES = [
   'South Africa',
   'Rwanda',
   'Ethiopia',
+  'Botswana',
+  'Zambia',
+  'Zimbabwe',
+  'Egypt',
+  'Morocco',
+  // Europe
   'United Kingdom',
+  'Germany',
+  'Netherlands',
+  'Ireland',
+  'France',
+  'Sweden',
+  'Norway',
+  'Denmark',
+  'Finland',
+  'Switzerland',
+  'Belgium',
+  'Poland',
+  'Portugal',
+  // North America
   'United States',
   'Canada',
-  'Germany',
+  // Middle East
+  'United Arab Emirates',
+  'Saudi Arabia',
+  'Qatar',
+  'Kuwait',
+  'Bahrain',
+  'Oman',
+  // Asia & Pacific
   'Australia',
   'New Zealand',
-  'Ireland',
-  'Netherlands',
-  'France',
-  'UAE',
-  'Qatar',
-  'Saudi Arabia',
+  'Singapore',
+  'Japan',
+  'South Korea',
+  'Malaysia',
+  // Remote
   'Remote / Worldwide',
 ];
 
-export const DESTINATION_INFO = [
-  { name: 'United Kingdom', flag: '🇬🇧', note: 'Healthcare, care & hospitality' },
-  { name: 'Canada', flag: '🇨🇦', note: 'Hospitality, trades & logistics' },
-  { name: 'United States', flag: '🇺🇸', note: 'Tech, engineering & nursing' },
-  { name: 'Germany', flag: '🇩🇪', note: 'Logistics, IT & manufacturing' },
-  { name: 'Australia', flag: '🇦🇺', note: 'Warehouse, nursing & trades' },
-  { name: 'New Zealand', flag: '🇳🇿', note: 'Agriculture & healthcare' },
-  { name: 'Ireland', flag: '🇮🇪', note: 'Caregiving & hospitality' },
-  { name: 'Netherlands', flag: '🇳🇱', note: 'Technology & logistics' },
-  { name: 'France', flag: '🇫🇷', note: 'Hospitality & services' },
-  { name: 'UAE', flag: '🇦🇪', note: 'Hospitality, aviation & tech' },
-  { name: 'Qatar', flag: '🇶🇦', note: 'Engineering, healthcare & retail' },
-  { name: 'Saudi Arabia', flag: '🇸🇦', note: 'Healthcare, construction & IT' },
-] as const;
-
-export const DESTINATION_COUNTRIES = [
-  ...DESTINATION_INFO.map((d) => d.name),
+export const AFRICAN_REGION_COUNTRIES = [
   'Kenya',
   'Nigeria',
   'Ghana',
@@ -466,20 +478,36 @@ export const DESTINATION_COUNTRIES = [
   'South Africa',
   'Rwanda',
   'Ethiopia',
-  'Remote / Worldwide',
+  'Botswana',
+  'Zambia',
+  'Zimbabwe',
+  'Egypt',
+  'Morocco',
+];
+
+export const DESTINATION_INFO = [
+  { name: 'United Kingdom', flag: '🇬🇧', note: 'Healthcare, care, IT & hospitality' },
+  { name: 'Canada', flag: '🇨🇦', note: 'Hospitality, trades & logistics' },
+  { name: 'United States', flag: '🇺🇸', note: 'Tech, engineering & nursing' },
+  { name: 'Germany', flag: '🇩🇪', note: 'Visa sponsorship, IT & engineering' },
+  { name: 'Australia', flag: '🇦🇺', note: 'Warehouse, nursing & trades' },
+  { name: 'New Zealand', flag: '🇳🇿', note: 'Agriculture & healthcare' },
+  { name: 'Ireland', flag: '🇮🇪', note: 'Caregiving, IT & hospitality' },
+  { name: 'Netherlands', flag: '🇳🇱', note: 'Technology & logistics' },
+  { name: 'Sweden', flag: '🇸🇪', note: 'Engineering, tech & healthcare' },
+  { name: 'United Arab Emirates', flag: '🇦🇪', note: 'Hospitality, aviation & tech' },
+  { name: 'Saudi Arabia', flag: '🇸🇦', note: 'Healthcare, oil & gas & IT' },
+  { name: 'Singapore', flag: '🇸🇬', note: 'Finance, tech & logistics' },
+] as const;
+
+export const DESTINATION_COUNTRIES = [
+  ...INTERNATIONAL_COUNTRIES,
   'Other International',
 ];
 
 // Configurable countries where charging job seekers recruitment/placement fees may be prohibited or restricted.
 // Confirm with qualified legal counsel before activating paid seeker registration in any jurisdiction.
 export const DEFAULT_FEE_EXEMPT_COUNTRIES = 'United Kingdom,Canada,Australia,New Zealand,Germany,Ireland,Netherlands,France';
-
-// Configurable target statistics (replace with verified operational totals before publishing)
-export const SITE_STATS = [
-  { value: '2.7M+', label: 'Jobs', isTarget: true },
-  { value: '70K+', label: 'Companies', isTarget: true },
-  { value: '100+', label: 'Countries', isTarget: true },
-] as const;
 
 // Configurable official recruitment contact details
 export const CONTACT_CONFIG = {
@@ -492,22 +520,32 @@ export const CONTACT_CONFIG = {
 } as const;
 
 export const JOB_CATEGORIES = [
-  'Healthcare and Nursing',
-  'Hospitality and Hotels',
-  'Construction',
-  'Driving and Logistics',
-  'Agriculture',
-  'Manufacturing',
-  'Cleaning and Domestic Services',
-  'IT and Technology',
+  'Healthcare and Medical',
+  'Nursing and Caregiving',
+  'Medical Laboratory',
   'Engineering',
-  'Caregiving',
-  'Security',
-  'Customer Service',
-  'Warehouse and General Labour',
+  'Construction',
+  'Information Technology',
+  'Software Development',
+  'Artificial Intelligence',
+  'Cybersecurity',
   'Finance and Accounting',
-  'Marketing and Sales',
-  'Education and Training',
+  'Hospitality and Tourism',
+  'Hotels and Restaurants',
+  'Transport and Logistics',
+  'Driving',
+  'Warehouse and Factory',
+  'Agriculture',
+  'Education',
+  'Administration',
+  'Customer Service',
+  'Sales and Marketing',
+  'Security',
+  'Cleaning and General Labour',
+  'Oil and Gas',
+  'Manufacturing',
+  'Skilled Trades',
+  'Domestic and Home Care',
 ];
 
 export const INDUSTRIES = [
@@ -519,10 +557,12 @@ export const INDUSTRIES = [
   'Agriculture & Agribusiness',
   'Manufacturing',
   'Energy & Engineering',
+  'Oil & Gas',
   'Financial Services',
   'Retail & Customer Service',
-  'Education & Research',
+  'Education & Training',
   'Security & Facilities',
+  'Administration & Operations',
 ];
 
 export const EXPERIENCE_LEVELS = [
@@ -814,213 +854,7 @@ export const OFFICIAL_SCHOLARSHIP_PORTALS: ScholarshipRecord[] = [
   },
 ];
 
-// Official, publicly verified education & course portals (no invented tuition fees or fake deadlines).
-export const OFFICIAL_COURSE_PORTALS: CourseRecord[] = [
-  {
-    id: 'edu-openlearn',
-    institutionName: 'The Open University (OpenLearn)',
-    country: 'United Kingdom',
-    programme: 'Free Short & Certificate Courses (Health, Business, IT, Languages)',
-    qualificationLevel: 'Short Course',
-    duration: 'Self-paced',
-    tuitionFees: 'Free (official OpenLearn catalogue)',
-    entryRequirements: 'Open access; no formal prior qualifications required for most courses.',
-    deadline: 'Rolling / Always open',
-    deliveryMode: 'online',
-    officialUrl: 'https://www.open.edu/openlearn/free-courses/full-catalogue',
-    sourceName: 'Official University Portal',
-    lastVerifiedAt: '2026-12-24',
-    isPortal: true,
-    active: true,
-  },
-  {
-    id: 'edu-mit-ocw',
-    institutionName: 'Massachusetts Institute of Technology (MIT OCW)',
-    country: 'United States',
-    programme: 'OpenCourseWare — Undergraduate & Graduate Study Materials',
-    qualificationLevel: 'Online Course',
-    duration: 'Self-paced',
-    tuitionFees: 'Free study materials',
-    entryRequirements: 'Open access worldwide.',
-    deadline: 'Rolling / Always open',
-    deliveryMode: 'online',
-    officialUrl: 'https://ocw.mit.edu/',
-    sourceName: 'Official University Portal',
-    lastVerifiedAt: '2026-12-24',
-    isPortal: true,
-    active: true,
-  },
-  {
-    id: 'edu-study-in-uk',
-    institutionName: 'British Council — Study UK Course Finder',
-    country: 'United Kingdom',
-    programme: 'Undergraduate, Postgraduate, Diploma & Foundation Programmes',
-    qualificationLevel: "Bachelor's / Master's / PhD",
-    duration: 'Varies by programme',
-    tuitionFees: 'See individual university pages',
-    entryRequirements: 'Academic transcripts and English proficiency as required by each university.',
-    deadline: 'Varies by university / UCAS',
-    deliveryMode: 'on-campus',
-    officialUrl: 'https://study-uk.britishcouncil.org/plan-studies/choosing-course',
-    sourceName: 'Official Government Portal',
-    lastVerifiedAt: '2026-12-24',
-    isPortal: true,
-    active: true,
-  },
-  {
-    id: 'edu-educanada',
-    institutionName: 'EduCanada — Official Programme Search',
-    country: 'Canada',
-    programme: 'Diplomas, Higher Diplomas, Degrees, Trades & Postgraduate Studies',
-    qualificationLevel: 'Diploma / Degree / Postgraduate',
-    duration: 'Varies by programme',
-    tuitionFees: 'See official college/university admissions pages',
-    entryRequirements: 'Institution-specific academic and language criteria.',
-    deadline: 'Varies by intake',
-    deliveryMode: 'on-campus',
-    officialUrl: 'https://www.educanada.ca/index.aspx?lang=eng',
-    sourceName: 'Official Government Portal',
-    lastVerifiedAt: '2026-12-24',
-    isPortal: true,
-    active: true,
-  },
-  {
-    id: 'edu-daad-courses',
-    institutionName: 'DAAD — International Programmes in Germany',
-    country: 'Germany',
-    programme: 'English-Taught Bachelor, Master, PhD & Short Research Courses',
-    qualificationLevel: "Bachelor's / Master's / PhD",
-    duration: 'Varies by programme',
-    tuitionFees: 'Many public universities have low or no tuition; verify per programme',
-    entryRequirements: 'Recognised school/degree certificates and language proof.',
-    deadline: 'Varies by institution',
-    deliveryMode: 'on-campus',
-    officialUrl: 'https://www2.daad.de/deutschland/studienangebote/international-programmes/en/',
-    sourceName: 'Official Academic Database',
-    lastVerifiedAt: '2026-12-24',
-    isPortal: true,
-    active: true,
-  },
-  {
-    id: 'edu-study-australia',
-    institutionName: 'Study Australia — Course & VET Search',
-    country: 'Australia',
-    programme: 'TVET Certificates, Diplomas, Degrees & Research Programmes',
-    qualificationLevel: 'Technical & Vocational Training (TVET)',
-    duration: 'Varies by programme',
-    tuitionFees: 'See CRICOS registered provider pages',
-    entryRequirements: 'Provider-specific academic and English requirements.',
-    deadline: 'Varies by semester',
-    deliveryMode: 'on-campus',
-    officialUrl: 'https://www.studyaustralia.gov.au/en/plan-your-studies/list-of-courses',
-    sourceName: 'Official Government Portal',
-    lastVerifiedAt: '2026-12-24',
-    isPortal: true,
-    active: true,
-  },
-  {
-    id: 'edu-study-nz',
-    institutionName: 'Study with New Zealand — Official Course Finder',
-    country: 'New Zealand',
-    programme: 'Certificates, Diplomas, Degrees & Postgraduate Qualifications',
-    qualificationLevel: 'Certificate / Diploma / Degree',
-    duration: 'Varies by programme',
-    tuitionFees: 'See official institution pages',
-    entryRequirements: 'Verified directly with each New Zealand provider.',
-    deadline: 'Varies by intake',
-    deliveryMode: 'on-campus',
-    officialUrl: 'https://www.studywithnewzealand.govt.nz/',
-    sourceName: 'Official Government Portal',
-    lastVerifiedAt: '2026-12-24',
-    isPortal: true,
-    active: true,
-  },
-  {
-    id: 'edu-study-nl',
-    institutionName: 'Study in NL — Programme Finder',
-    country: 'Netherlands',
-    programme: 'English-Taught Bachelor, Master & Short Courses',
-    qualificationLevel: "Undergraduate / Master's Degree",
-    duration: '1–4 years',
-    tuitionFees: 'See participating Dutch institution pages',
-    entryRequirements: 'Direct admission requirements listed per programme.',
-    deadline: 'Varies by institution',
-    deliveryMode: 'on-campus',
-    officialUrl: 'https://www.studyinnl.org/dutch-education/studies',
-    sourceName: 'Official Government Portal',
-    lastVerifiedAt: '2026-12-24',
-    isPortal: true,
-    active: true,
-  },
-  {
-    id: 'edu-campus-france',
-    institutionName: 'Campus France — Catalogue of Programmes',
-    country: 'France',
-    programme: 'Bachelor, Master, Engineering & Research Opportunities',
-    qualificationLevel: 'Research Opportunity / Degree',
-    duration: 'Varies by programme',
-    tuitionFees: 'Verify on official Campus France portal',
-    entryRequirements: 'Academic qualifications and French/English level per programme.',
-    deadline: 'Varies by Études en France calendar',
-    deliveryMode: 'on-campus',
-    officialUrl: 'https://www.campusfrance.org/en',
-    sourceName: 'Official Government Portal',
-    lastVerifiedAt: '2026-12-24',
-    isPortal: true,
-    active: true,
-  },
-  {
-    id: 'edu-coursera-cert',
-    institutionName: 'Coursera — Professional Certificates & Degrees',
-    country: 'Remote / Worldwide',
-    programme: 'Professional Certifications, Short Courses & Online Degrees',
-    qualificationLevel: 'Professional Certification',
-    duration: '1–12 months',
-    tuitionFees: 'Free audit options & paid certificates; verify on provider page',
-    entryRequirements: 'Varies by certificate or degree programme.',
-    deadline: 'Flexible / Rolling',
-    deliveryMode: 'online',
-    officialUrl: 'https://www.coursera.org/professional-certificates',
-    sourceName: 'Official Education Platform',
-    lastVerifiedAt: '2026-12-24',
-    isPortal: true,
-    active: true,
-  },
-  {
-    id: 'edu-alison-tvet',
-    institutionName: 'Kenya TVETA — Accredited Institutions Directory',
-    country: 'Kenya',
-    programme: 'Accredited Certificates, Diplomas & Higher Diplomas (TVET)',
-    qualificationLevel: 'Higher Diploma / TVET',
-    duration: 'Varies by institution',
-    tuitionFees: 'Check accredited college admissions',
-    entryRequirements: 'KCSE / equivalent per programme level.',
-    deadline: 'Check institutional intake dates',
-    deliveryMode: 'on-campus',
-    officialUrl: 'https://www.tveta.go.ke/',
-    sourceName: 'Official Government Portal',
-    lastVerifiedAt: '2026-12-24',
-    isPortal: true,
-    active: true,
-  },
-  {
-    id: 'edu-education-ireland',
-    institutionName: 'Education in Ireland — Course Finder',
-    country: 'Ireland',
-    programme: 'Undergraduate, Postgraduate Diploma, Master & PhD Programmes',
-    qualificationLevel: 'Postgraduate Diploma / Degree',
-    duration: '1–4 years',
-    tuitionFees: 'Verify on official institution admissions pages',
-    entryRequirements: 'Institution-specific academic and English criteria.',
-    deadline: 'Varies by institution',
-    deliveryMode: 'on-campus',
-    officialUrl: 'https://www.educationinireland.com/en/where-can-i-study-/',
-    sourceName: 'Official Government Portal',
-    lastVerifiedAt: '2026-12-24',
-    isPortal: true,
-    active: true,
-  },
-];
+// Removed legacy course/school directory portals per platform update (Scholarships retained above).
 
 // Clearly marked demonstration listings (isSample: true) only used as fallback if Firestore has no employer-posted jobs yet.
 // Real live external opportunities are fetched from authorized public APIs via /api/opportunities/search.
