@@ -1,11 +1,7 @@
 import { useEffect, useState } from 'react';
-import { doc, getDoc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { ArrowLeft, CheckCircle2, Loader2, ShieldAlert, ShieldCheck, XCircle } from 'lucide-react';
 import { fetchOwnerVerifyPreview, submitOwnerVerifyDecision } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
-import { db } from '../lib/firebase';
-import { clampString } from '../lib/validation';
-import type { CompanyVerificationRecord, JobRecord } from '../types';
 
 interface OwnerVerifyViewProps {
   onBack: () => void;
@@ -59,51 +55,6 @@ export function OwnerVerifyView({ onBack }: OwnerVerifyViewProps) {
           setItem(res.item);
           return;
         }
-        // Fallback: if owner is signed in as admin, load live details directly from Firestore
-        if (isAdmin) {
-          try {
-            if (type === 'employer') {
-              const verSnap = await getDoc(doc(db, 'company_verifications', `ver_${id}`));
-              if (verSnap.exists() && active) {
-                const v = verSnap.data() as CompanyVerificationRecord;
-                setItem({
-                  type: 'employer',
-                  id,
-                  title: `Verification: ${v.registeredCompanyName}`,
-                  companyName: v.registeredCompanyName,
-                  country: v.countryOfRegistration,
-                  registrationNumber: v.registrationNumber,
-                  businessLicenseNumber: v.businessLicenseNumber,
-                  contactName: v.contactPerson,
-                  email: v.officialBusinessEmail,
-                  phone: v.businessPhone,
-                  website: v.website,
-                  status: v.status,
-                  reviewerNotes: v.reviewerNotes,
-                  submittedAt: '',
-                });
-                return;
-              }
-            } else {
-              const jobSnap = await getDoc(doc(db, 'jobs', id));
-              if (jobSnap.exists() && active) {
-                const j = jobSnap.data() as JobRecord;
-                setItem({
-                  type: 'job',
-                  id,
-                  title: j.title,
-                  companyName: j.companyName,
-                  country: j.destinationCountry,
-                  status: j.approvalStatus === 'approved' ? 'approved' : j.approvalStatus === 'rejected' ? 'rejected' : 'pending',
-                  submittedAt: '',
-                });
-                return;
-              }
-            }
-          } catch {
-            // Leave generic item below
-          }
-        }
         if (active) {
           setItem({
             type,
@@ -140,28 +91,6 @@ export function OwnerVerifyView({ onBack }: OwnerVerifyViewProps) {
         decision,
         reviewerNotes: reviewerNotes.trim(),
       });
-
-      // If the owner is also signed in with the verified admin account, sync decision directly to Firestore
-      if (isAdmin && id) {
-        if (type === 'employer') {
-          await updateDoc(doc(db, 'employers', id), {
-            verified: decision === 'approved',
-            approvalStatus: decision,
-            verificationNotes: clampString(reviewerNotes, 600),
-            updatedAt: serverTimestamp(),
-          }).catch(() => {});
-          await updateDoc(doc(db, 'company_verifications', `ver_${id}`), {
-            status: decision,
-            reviewerNotes: clampString(reviewerNotes, 600),
-            updatedAt: serverTimestamp(),
-          }).catch(() => {});
-        } else {
-          await updateDoc(doc(db, 'jobs', id), {
-            approvalStatus: decision,
-            updatedAt: serverTimestamp(),
-          }).catch(() => {});
-        }
-      }
 
       setDecisionResult(decision);
       setItem((prev) => (prev ? { ...prev, status: decision, reviewerNotes } : prev));
@@ -241,7 +170,6 @@ export function OwnerVerifyView({ onBack }: OwnerVerifyViewProps) {
                 }`}>
                   {decisionResult === 'approved' ? <CheckCircle2 className="w-5 h-5" /> : <XCircle className="w-5 h-5" />}
                   Decision saved: {decisionResult.toUpperCase()}
-                  {!isAdmin && ' (Sign in as owner to sync Firestore record immediately if needed.)'}
                 </div>
               )}
 

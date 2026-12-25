@@ -1,15 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  collection,
-  doc,
-  getDocs,
-  limit,
-  query,
-  serverTimestamp,
-  setDoc,
-  where,
-} from 'firebase/firestore';
-import {
   AlertCircle,
   CheckCircle2,
   Clock,
@@ -37,8 +27,8 @@ import {
   isValidKenyanPhone,
   PAYMENT_COUNTRIES,
 } from '../lib/exchangeRates';
-import { db, extractSafeErrorMessage, handleFirestoreError, OperationType } from '../lib/firebase';
-import { clampString, isSafeHttpUrl, makeUniqueId, sanitizeDocId } from '../lib/validation';
+import { apiRequest, formatDateValue, formatErrorMessage, toMillis } from '../lib/backend';
+import { clampString, isSafeHttpUrl, sanitizeDocId } from '../lib/validation';
 
 interface PaymentScreenProps {
   onContactSupport?: () => void;
@@ -58,22 +48,11 @@ const MANUAL_METHODS = [
   'Other Offline Method',
 ];
 
-function formatDate(ts?: { toDate?: () => Date } | string): string {
-  if (!ts) return '—';
-  try {
-    const d = typeof ts === 'string' ? new Date(ts) : ts.toDate ? ts.toDate() : null;
-    if (!d || Number.isNaN(d.getTime())) return '—';
-    return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
-  } catch {
-    return '—';
-  }
-}
-
 export function PaymentScreen({
   contextJobTitle,
   onContinueToApplication,
 }: PaymentScreenProps) {
-  const { firebaseUser, isDemoMode, userRecord, platformSettings } = useAuth();
+  const { currentUser, userRecord, platformSettings } = useAuth();
   const [activeTab, setActiveTab] = useState<PaymentTab>('online');
   const [country, setCountry] = useState(userRecord?.country || '');
   const [method, setMethod] = useState('');
@@ -146,32 +125,23 @@ export function PaymentScreen({
   }, []);
 
   const loadPaymentHistory = useCallback(async () => {
-    if (!firebaseUser || isDemoMode) {
+    if (!currentUser) {
       setPaymentHistory([]);
       return;
     }
     setHistoryLoading(true);
     try {
-      const q = query(
-        collection(db, 'payments'),
-        where('userId', '==', firebaseUser.uid),
-        limit(30)
-      );
-      const snap = await getDocs(q);
-      const rows = snap.docs
-        .map((d) => d.data() as PaymentRecord)
-        .sort((a, b) => {
-          const ta = a.createdAt?.toMillis?.() ?? 0;
-          const tb = b.createdAt?.toMillis?.() ?? 0;
-          return tb - ta;
-        });
+      const data = await apiRequest<{ payments: PaymentRecord[] }>('/api/payments/mine');
+      const rows = (data.payments || [])
+        .slice()
+        .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
       setPaymentHistory(rows);
     } catch {
       // Non-fatal if history cannot be loaded temporarily
     } finally {
       setHistoryLoading(false);
     }
-  }, [firebaseUser, isDemoMode]);
+  }, [currentUser]);
 
   useEffect(() => {
     void loadPaymentHistory();
@@ -228,21 +198,16 @@ export function PaymentScreen({
       return;
     }
 
-    if (isDemoMode) {
-      setError('Live payments are disabled in preview demo mode. Sign in with a registered job seeker account to pay the agency fee.');
-      return;
-    }
-
-    if (!firebaseUser) {
+    if (!currentUser) {
       setError('Please sign in to proceed with payment.');
       return;
     }
 
     setStage('processing');
-    const idempotencyKey = `${firebaseUser.uid}-${countryConfig.name}-${feeUsd}-${new Date().toISOString().slice(0, 13)}`;
+    const idempotencyKey = `${currentUser.uid}-${countryConfig.name}-${feeUsd}-${new Date().toISOString().slice(0, 13)}`;
     try {
       const initiated = await initiateServerPayment({
-        userId: firebaseUser.uid,
+        userId: currentUser.uid,
         userEmail: userRecord.email,
         userName: userRecord.fullName,
         country: countryConfig.name,
@@ -254,25 +219,19 @@ export function PaymentScreen({
       });
 
       const tx = initiated.transaction;
-      const payDocId = makeUniqueId('pay');
-
-      await setDoc(doc(db, 'payments', payDocId), {
-        id: payDocId,
-        reference: clampString(tx.reference, 80),
-        userId: firebaseUser.uid,
-        userName: clampString(userRecord.fullName, 120),
-        userEmail: clampString(userRecord.email, 160),
-        country: clampString(tx.country, 80),
-        usdAmount: tx.usdAmount,
-        localAmount: tx.localAmount,
-        currency: clampString(tx.currency, 10),
-        exchangeRate: tx.exchangeRate,
-        rateDate: clampString(tx.rateDate, 40),
-        method: clampString(tx.method, 60),
-        provider: clampString(tx.provider, 40),
-        status: 'pending',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+      await apiRequest('/api/payments', {
+        method: 'POST',
+        body: JSON.stringify({
+          reference: clampString(tx.reference, 80),
+          country: clampString(tx.country, 80),
+          usdAmount: tx.usdAmount,
+          localAmount: tx.localAmount,
+          currency: clampString(tx.currency, 10),
+          exchangeRate: tx.exchangeRate,
+          rateDate: clampString(tx.rateDate, 40),
+          method: clampString(tx.method, 60),
+          provider: clampString(tx.provider, 40),
+        }),
       });
 
       setPendingRef(tx.reference);
@@ -307,11 +266,7 @@ export function PaymentScreen({
       }
     } catch (err) {
       setStage('form');
-      try {
-        handleFirestoreError(err, OperationType.CREATE, 'payments');
-      } catch (wrapped) {
-        setError(extractSafeErrorMessage(wrapped));
-      }
+      setError(formatErrorMessage(err));
     }
   };
 
@@ -320,7 +275,7 @@ export function PaymentScreen({
     setError('');
     setStatusMessage('');
 
-    if (isDemoMode || !firebaseUser) {
+    if (!currentUser) {
       setError('Please sign in with a registered job seeker account to submit payment proof.');
       return;
     }
@@ -352,33 +307,22 @@ export function PaymentScreen({
 
     setManualSubmitting(true);
     try {
-      const payDocId = makeUniqueId('pay');
-      const payload: Record<string, unknown> = {
-        id: payDocId,
-        reference: safeRef,
-        userId: firebaseUser.uid,
-        userName: clampString(userRecord.fullName, 120),
-        userEmail: clampString(userRecord.email, 160),
-        country: clampString(countryConfig.name, 80),
-        usdAmount: feeUsd,
-        localAmount,
-        currency: clampString(countryConfig.currency, 10),
-        exchangeRate: rate > 0 ? rate : 1,
-        rateDate: clampString(fxData.updatedAt || new Date().toISOString(), 40),
-        method: clampString(manualMethod, 60),
-        provider: 'manual',
-        status: 'pending',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      };
-      if (trimmedUrl) {
-        payload.proofUrl = clampString(trimmedUrl, 600);
-      }
-      if (combinedNote) {
-        payload.proofNote = clampString(combinedNote, 600);
-      }
-
-      await setDoc(doc(db, 'payments', payDocId), payload);
+      await apiRequest('/api/payments', {
+        method: 'POST',
+        body: JSON.stringify({
+          reference: safeRef,
+          country: clampString(countryConfig.name, 80),
+          usdAmount: feeUsd,
+          localAmount,
+          currency: clampString(countryConfig.currency, 10),
+          exchangeRate: rate > 0 ? rate : 1,
+          rateDate: clampString(fxData.updatedAt || new Date().toISOString(), 40),
+          method: clampString(manualMethod, 60),
+          provider: 'manual',
+          proofUrl: trimmedUrl ? clampString(trimmedUrl, 600) : undefined,
+          proofNote: combinedNote ? clampString(combinedNote, 600) : undefined,
+        }),
+      });
 
       setPendingRef(safeRef);
       setManualReference('');
@@ -390,11 +334,7 @@ export function PaymentScreen({
       );
       void loadPaymentHistory();
     } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.CREATE, 'payments');
-      } catch (wrapped) {
-        setError(extractSafeErrorMessage(wrapped));
-      }
+      setError(formatErrorMessage(err));
     } finally {
       setManualSubmitting(false);
     }
@@ -466,11 +406,7 @@ export function PaymentScreen({
         {historyLoading && <Loader2 className="w-4 h-4 animate-spin text-[#A94F68]" />}
       </div>
       {paymentHistory.length === 0 ? (
-        <p className="text-xs text-[#777078]">
-          {isDemoMode
-            ? 'Payment history is saved for registered accounts and syncs across all your devices.'
-            : 'No payment records submitted yet.'}
-        </p>
+        <p className="text-xs text-[#777078]">No payment records submitted yet.</p>
       ) : (
         <div className="space-y-3">
           {paymentHistory.map((item) => (
@@ -487,7 +423,7 @@ export function PaymentScreen({
               </div>
               <div className="flex items-center justify-between text-[#777078]">
                 <span>{item.country}</span>
-                <span>{formatDate(item.createdAt)}</span>
+                <span>{formatDateValue(item.createdAt)}</span>
               </div>
               {item.proofUrl && isSafeHttpUrl(item.proofUrl) && (
                 <a

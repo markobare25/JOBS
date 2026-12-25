@@ -1,22 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  limit,
-  query,
-  serverTimestamp,
-  writeBatch,
-} from 'firebase/firestore';
-import {
   ArrowLeft,
   CheckCircle2,
+  Copy,
   CreditCard,
   ExternalLink,
   Eye,
   EyeOff,
   History,
+  KeyRound,
   LayoutDashboard,
   Loader2,
   LogOut,
@@ -33,7 +25,6 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
-  ADMIN_EMAILS,
   AdminRoleRecord,
   ApplicationRecord,
   AuditLogRecord,
@@ -43,9 +34,15 @@ import {
   UserRecord,
 } from '../types';
 import { useAuth } from '../context/AuthContext';
+import {
+  apiRequest,
+  formatDateTimeValue,
+  formatDateValue,
+  formatErrorMessage,
+  toMillis,
+} from '../lib/backend';
 import { formatAmountWithCode } from '../lib/exchangeRates';
-import { db, extractSafeErrorMessage, handleFirestoreError, OperationType } from '../lib/firebase';
-import { clampString, isSafeHttpUrl, isValidEmail, makeUniqueId } from '../lib/validation';
+import { clampString, isSafeHttpUrl, isValidEmail, isValidPassword } from '../lib/validation';
 
 interface AdminDashboardProps {
   onBackHome: () => void;
@@ -53,61 +50,48 @@ interface AdminDashboardProps {
 
 type AdminTab = 'overview' | 'users' | 'payments' | 'roles' | 'logs';
 
-function formatDate(value?: { toDate?: () => Date; toMillis?: () => number } | string): string {
-  if (!value) return '—';
-  try {
-    const d = typeof value === 'string' ? new Date(value) : value.toDate ? value.toDate() : null;
-    if (!d || Number.isNaN(d.getTime())) return '—';
-    return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
-  } catch {
-    return '—';
-  }
+interface BootstrapStatus {
+  hasAdmin: boolean;
+  configuredViaEnv: boolean;
 }
 
-function formatDateTime(value?: { toDate?: () => Date; toMillis?: () => number } | string): string {
-  if (!value) return '—';
-  try {
-    const d = typeof value === 'string' ? new Date(value) : value.toDate ? value.toDate() : null;
-    if (!d || Number.isNaN(d.getTime())) return '—';
-    return d.toLocaleString(undefined, {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
-    return '—';
-  }
+interface AdminOverviewResponse {
+  users: UserRecord[];
+  payments: PaymentRecord[];
+  applications: ApplicationRecord[];
+  adminRoles: AdminRoleRecord[];
+  auditLogs: AuditLogRecord[];
 }
 
-function getMillis(value?: { toMillis?: () => number } | string): number {
-  if (!value) return 0;
-  if (typeof value === 'string') {
-    const parsed = Date.parse(value);
-    return Number.isNaN(parsed) ? 0 : parsed;
-  }
-  return value.toMillis ? value.toMillis() : 0;
+interface AdminUserDetailResponse {
+  user: UserRecord;
+  seekerProfile: JobSeekerProfile | null;
+  employerProfile: EmployerProfile | null;
+  payments: PaymentRecord[];
+  applications: ApplicationRecord[];
 }
 
 export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
   const {
-    firebaseUser,
+    currentUser,
     authReady,
     adminCheckReady,
     isAdmin,
-    emailVerified,
     loginWithEmail,
-    loginWithGoogle,
+    setupFirstAdmin,
     sendResetEmail,
-    resendVerification,
-    refreshUserState,
     logout,
   } = useAuth();
 
-  // Admin login gate state
+  // Bootstrap status
+  const [bootstrapLoading, setBootstrapLoading] = useState(true);
+  const [needsFirstAdmin, setNeedsFirstAdmin] = useState(false);
+
+  // Admin login / setup gate state
+  const [setupName, setSetupName] = useState('');
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [setupConfirmPassword, setSetupConfirmPassword] = useState('');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [loginMode, setLoginMode] = useState<'login' | 'forgot'>('login');
   const [authSubmitting, setAuthSubmitting] = useState(false);
@@ -142,10 +126,11 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
   const [selectedSeekerProfile, setSelectedSeekerProfile] = useState<JobSeekerProfile | null>(null);
   const [selectedEmployerProfile, setSelectedEmployerProfile] = useState<EmployerProfile | null>(null);
 
-  // Suspend / Reactivate / Delete modals
+  // Action modals
   const [suspendTarget, setSuspendTarget] = useState<UserRecord | null>(null);
   const [suspendReason, setSuspendReason] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<UserRecord | null>(null);
+  const [resetCodeModal, setResetCodeModal] = useState<{ user: UserRecord; code: string; expiresInMinutes: number } | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
 
   // Payment review modal
@@ -165,50 +150,57 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
     }, 4500);
   }, []);
 
+  const checkBootstrapStatus = useCallback(async () => {
+    setBootstrapLoading(true);
+    try {
+      const status = await apiRequest<BootstrapStatus>('/api/admin/bootstrap-status');
+      setNeedsFirstAdmin(!status.hasAdmin && !status.configuredViaEnv);
+    } catch {
+      setNeedsFirstAdmin(false);
+    } finally {
+      setBootstrapLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!currentUser) {
+      void checkBootstrapStatus();
+    } else {
+      setBootstrapLoading(false);
+    }
+  }, [currentUser, checkBootstrapStatus]);
+
   const loadAdminData = useCallback(async () => {
-    if (!firebaseUser || !isAdmin) return;
+    if (!currentUser || !isAdmin) return;
     setDataLoading(true);
     setDataError('');
     try {
-      const [uSnap, pSnap, aSnap, rSnap, lSnap] = await Promise.all([
-        getDocs(query(collection(db, 'users'), limit(500))),
-        getDocs(query(collection(db, 'payments'), limit(300))),
-        getDocs(query(collection(db, 'applications'), limit(500))),
-        getDocs(query(collection(db, 'admin_roles'), limit(100))),
-        getDocs(query(collection(db, 'admin_audit_logs'), limit(150))),
-      ]);
-
-      const userRows = uSnap.docs
-        .map((d) => d.data() as UserRecord)
-        .sort((a, b) => getMillis(b.createdAt) - getMillis(a.createdAt));
-      const paymentRows = pSnap.docs
-        .map((d) => d.data() as PaymentRecord)
-        .sort((a, b) => getMillis(b.createdAt) - getMillis(a.createdAt));
-      const appRows = aSnap.docs.map((d) => d.data() as ApplicationRecord);
-      const roleRows = rSnap.docs
-        .map((d) => d.data() as AdminRoleRecord)
-        .sort((a, b) => getMillis(b.grantedAt) - getMillis(a.grantedAt));
-      const logRows = lSnap.docs
-        .map((d) => d.data() as AuditLogRecord)
-        .sort((a, b) => getMillis(b.createdAt) - getMillis(a.createdAt));
-
-      setUsers(userRows);
-      setPayments(paymentRows);
-      setApplications(appRows);
-      setAdminRoles(roleRows);
-      setAuditLogs(logRows);
+      const data = await apiRequest<AdminOverviewResponse>('/api/admin/overview');
+      setUsers(
+        (data.users || []).slice().sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt))
+      );
+      setPayments(
+        (data.payments || []).slice().sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt))
+      );
+      setApplications(data.applications || []);
+      setAdminRoles(
+        (data.adminRoles || []).slice().sort((a, b) => toMillis(b.grantedAt) - toMillis(a.grantedAt))
+      );
+      setAuditLogs(
+        (data.auditLogs || []).slice().sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt))
+      );
     } catch (err) {
-      setDataError(extractSafeErrorMessage(err, 'Unable to load administrator data.'));
+      setDataError(formatErrorMessage(err, 'Unable to load administrator data.'));
     } finally {
       setDataLoading(false);
     }
-  }, [firebaseUser, isAdmin]);
+  }, [currentUser, isAdmin]);
 
   useEffect(() => {
-    if (firebaseUser && isAdmin && adminCheckReady) {
+    if (currentUser && isAdmin && adminCheckReady) {
       void loadAdminData();
     }
-  }, [firebaseUser, isAdmin, adminCheckReady, loadAdminData]);
+  }, [currentUser, isAdmin, adminCheckReady, loadAdminData]);
 
   const appCountsByUid = useMemo(() => {
     const map = new Map<string, number>();
@@ -275,205 +267,103 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
     setSelectedEmployerProfile(null);
     setDetailLoading(true);
     try {
-      if (user.role === 'job_seeker') {
-        const spSnap = await getDoc(doc(db, 'job_seekers', user.uid));
-        if (spSnap.exists()) setSelectedSeekerProfile(spSnap.data() as JobSeekerProfile);
-      } else if (user.role === 'employer') {
-        const epSnap = await getDoc(doc(db, 'employers', user.uid));
-        if (epSnap.exists()) setSelectedEmployerProfile(epSnap.data() as EmployerProfile);
-      }
+      const detail = await apiRequest<AdminUserDetailResponse>(`/api/admin/users/${encodeURIComponent(user.uid)}`);
+      setSelectedUser(detail.user);
+      setSelectedSeekerProfile(detail.seekerProfile);
+      setSelectedEmployerProfile(detail.employerProfile);
     } catch {
-      // Non-fatal
+      // Keep summary already shown
     } finally {
       setDetailLoading(false);
     }
   };
 
+  const handleIssueResetCode = async (user: UserRecord) => {
+    setActionBusy(true);
+    try {
+      const res = await apiRequest<{ ok: boolean; resetCode: string; expiresInMinutes: number }>(
+        `/api/admin/users/${encodeURIComponent(user.uid)}/reset-link`,
+        { method: 'POST' }
+      );
+      setResetCodeModal({ user, code: res.resetCode, expiresInMinutes: res.expiresInMinutes || 30 });
+      await loadAdminData();
+    } catch (err) {
+      showToast('error', formatErrorMessage(err));
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
   const handleToggleSuspension = async (user: UserRecord, suspend: boolean, reasonText: string) => {
-    if (!firebaseUser) return;
-    if (user.uid === firebaseUser.uid && suspend) {
+    if (!currentUser) return;
+    if (user.uid === currentUser.uid && suspend) {
       showToast('error', 'You cannot suspend your own administrator account.');
       return;
     }
     setActionBusy(true);
     try {
-      const batch = writeBatch(db);
-      const nextStatus = suspend ? 'suspended' : 'active';
       const cleanReason = suspend ? clampString(reasonText || 'Suspended by administrator.', 400) : '';
-
-      batch.update(doc(db, 'users', user.uid), {
-        accountStatus: nextStatus,
-        suspendedReason: cleanReason,
-        updatedAt: serverTimestamp(),
-      });
-
-      const notifId = makeUniqueId('notif');
-      batch.set(doc(db, 'notifications', notifId), {
-        id: notifId,
-        userId: user.uid,
-        title: suspend ? 'Account Suspended' : 'Account Reactivated',
-        body: suspend
-          ? `Your account has been suspended. ${cleanReason}`
-          : 'Your account has been reactivated. You can access your dashboard again.',
-        type: 'account',
-        read: false,
-        createdAt: serverTimestamp(),
-      });
-
-      const logId = makeUniqueId('alog');
-      batch.set(doc(db, 'admin_audit_logs', logId), {
-        id: logId,
-        actorUid: firebaseUser.uid,
-        actorEmail: clampString(firebaseUser.email || 'admin', 160),
-        action: suspend ? 'account_suspended' : 'account_reactivated',
-        targetType: 'user',
-        targetId: user.uid,
-        details: clampString(
-          `${suspend ? 'Suspended' : 'Reactivated'} ${user.email}${cleanReason ? ` — ${cleanReason}` : ''}`,
-          600
-        ),
-        createdAt: serverTimestamp(),
-      });
-
-      await batch.commit();
+      const res = await apiRequest<{ ok: boolean; user: UserRecord }>(
+        `/api/admin/users/${encodeURIComponent(user.uid)}/status`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ suspend, reason: cleanReason }),
+        }
+      );
       setSuspendTarget(null);
       setSuspendReason('');
       if (selectedUser?.uid === user.uid) {
-        setSelectedUser({ ...selectedUser, accountStatus: nextStatus, suspendedReason: cleanReason });
+        setSelectedUser(res.user);
       }
       showToast('success', `${user.fullName} has been ${suspend ? 'suspended' : 'reactivated'}.`);
       await loadAdminData();
     } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}`);
-      } catch (wrapped) {
-        showToast('error', extractSafeErrorMessage(wrapped));
-      }
+      showToast('error', formatErrorMessage(err));
     } finally {
       setActionBusy(false);
     }
   };
 
   const handleDeleteUser = async (user: UserRecord) => {
-    if (!firebaseUser) return;
-    if (user.uid === firebaseUser.uid) {
+    if (!currentUser) return;
+    if (user.uid === currentUser.uid) {
       showToast('error', 'You cannot delete your own administrator account.');
       return;
     }
     setActionBusy(true);
     try {
-      const batch = writeBatch(db);
-      batch.delete(doc(db, 'users', user.uid));
-      batch.delete(doc(db, 'job_seekers', user.uid));
-      batch.delete(doc(db, 'employers', user.uid));
-
-      // Remove any active admin role for the deleted user
-      if (adminRoles.some((r) => r.uid === user.uid)) {
-        batch.delete(doc(db, 'admin_roles', user.uid));
-      }
-
-      const logId = makeUniqueId('alog');
-      batch.set(doc(db, 'admin_audit_logs', logId), {
-        id: logId,
-        actorUid: firebaseUser.uid,
-        actorEmail: clampString(firebaseUser.email || 'admin', 160),
-        action: 'account_deleted',
-        targetType: 'user',
-        targetId: user.uid,
-        details: clampString(`Deleted Firestore records for ${user.fullName} (${user.email})`, 600),
-        createdAt: serverTimestamp(),
+      await apiRequest(`/api/admin/users/${encodeURIComponent(user.uid)}`, {
+        method: 'DELETE',
       });
-
-      await batch.commit();
       setDeleteTarget(null);
       if (selectedUser?.uid === user.uid) setSelectedUser(null);
-      showToast('success', `Account records removed for ${user.fullName}.`);
+      showToast('success', `Account removed for ${user.fullName}.`);
       await loadAdminData();
     } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.DELETE, `users/${user.uid}`);
-      } catch (wrapped) {
-        showToast('error', extractSafeErrorMessage(wrapped));
-      }
+      showToast('error', formatErrorMessage(err));
     } finally {
       setActionBusy(false);
     }
   };
 
   const handleReviewPayment = async () => {
-    if (!firebaseUser || !reviewPayment) return;
+    if (!currentUser || !reviewPayment) return;
     setActionBusy(true);
     try {
-      const batch = writeBatch(db);
-      const cleanNote = clampString(reviewNote, 600);
       const isApproved = reviewDecision === 'confirmed';
-
-      batch.update(doc(db, 'payments', reviewPayment.id), {
-        status: reviewDecision,
-        adminNote: cleanNote,
-        reviewedByUid: firebaseUser.uid,
-        reviewedByEmail: clampString(firebaseUser.email || 'admin', 160),
-        reviewedAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+      await apiRequest(`/api/admin/payments/${encodeURIComponent(reviewPayment.id)}/review`, {
+        method: 'POST',
+        body: JSON.stringify({
+          decision: reviewDecision,
+          adminNote: clampString(reviewNote, 600),
+        }),
       });
-
-      const targetUser = users.find((u) => u.uid === reviewPayment.userId);
-      if (targetUser) {
-        if (isApproved) {
-          batch.update(doc(db, 'users', targetUser.uid), {
-            paymentStatus: 'paid',
-            updatedAt: serverTimestamp(),
-          });
-        } else if (targetUser.paymentStatus !== 'paid' && targetUser.paymentStatus !== 'exempt') {
-          batch.update(doc(db, 'users', targetUser.uid), {
-            paymentStatus: 'unpaid',
-            updatedAt: serverTimestamp(),
-          });
-        }
-      }
-
-      const notifId = makeUniqueId('notif');
-      batch.set(doc(db, 'notifications', notifId), {
-        id: notifId,
-        userId: reviewPayment.userId,
-        title: isApproved ? 'Payment Approved — Membership Active' : 'Payment Proof Rejected',
-        body: isApproved
-          ? `Your payment (${reviewPayment.reference}) has been approved. You can now apply for eligible jobs and scholarships.${cleanNote ? ` Note: ${cleanNote}` : ''}`
-          : `Your payment (${reviewPayment.reference}) could not be verified.${cleanNote ? ` Reason: ${cleanNote}` : ' Please contact support or submit updated proof.'}`,
-        type: 'payment',
-        read: false,
-        createdAt: serverTimestamp(),
-      });
-
-      const logId = makeUniqueId('alog');
-      batch.set(doc(db, 'admin_audit_logs', logId), {
-        id: logId,
-        actorUid: firebaseUser.uid,
-        actorEmail: clampString(firebaseUser.email || 'admin', 160),
-        action: isApproved ? 'payment_approved' : 'payment_rejected',
-        targetType: 'payment',
-        targetId: reviewPayment.id,
-        details: clampString(
-          `${isApproved ? 'Approved' : 'Rejected'} ${reviewPayment.reference} (${formatAmountWithCode(reviewPayment.localAmount, reviewPayment.currency)}) for ${reviewPayment.userEmail}${cleanNote ? ` — Note: ${cleanNote}` : ''}`,
-          600
-        ),
-        createdAt: serverTimestamp(),
-      });
-
-      await batch.commit();
       setReviewPayment(null);
       setReviewNote('');
-      showToast(
-        'success',
-        `Payment ${reviewPayment.reference} ${isApproved ? 'approved' : 'rejected'}.`
-      );
+      showToast('success', `Payment ${reviewPayment.reference} ${isApproved ? 'approved' : 'rejected'}.`);
       await loadAdminData();
     } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.UPDATE, `payments/${reviewPayment.id}`);
-      } catch (wrapped) {
-        showToast('error', extractSafeErrorMessage(wrapped));
-      }
+      showToast('error', formatErrorMessage(err));
     } finally {
       setActionBusy(false);
     }
@@ -481,94 +371,86 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
 
   const handleGrantAdminRole = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser) return;
+    if (!currentUser) return;
     const raw = grantIdentifier.trim();
     if (!raw) {
       showToast('error', 'Enter a registered user email or UID.');
       return;
     }
-
-    const matchedUser =
-      users.find((u) => u.email.toLowerCase() === raw.toLowerCase()) ||
-      users.find((u) => u.uid === raw);
-
-    if (!matchedUser) {
-      showToast('error', 'No registered user found with that email or UID.');
-      return;
-    }
-
     setGrantBusy(true);
     try {
-      const batch = writeBatch(db);
-      batch.set(doc(db, 'admin_roles', matchedUser.uid), {
-        uid: matchedUser.uid,
-        email: clampString(matchedUser.email.toLowerCase(), 160),
-        fullName: clampString(matchedUser.fullName, 120),
-        role: grantRoleType,
-        active: true,
-        grantedByUid: firebaseUser.uid,
-        grantedByEmail: clampString(firebaseUser.email || 'admin', 160),
-        grantedAt: serverTimestamp(),
+      await apiRequest('/api/admin/roles', {
+        method: 'POST',
+        body: JSON.stringify({ identifier: raw, role: grantRoleType }),
       });
-
-      const logId = makeUniqueId('alog');
-      batch.set(doc(db, 'admin_audit_logs', logId), {
-        id: logId,
-        actorUid: firebaseUser.uid,
-        actorEmail: clampString(firebaseUser.email || 'admin', 160),
-        action: 'admin_role_granted',
-        targetType: 'admin_role',
-        targetId: matchedUser.uid,
-        details: clampString(`Granted ${grantRoleType} role to ${matchedUser.email}`, 600),
-        createdAt: serverTimestamp(),
-      });
-
-      await batch.commit();
       setGrantIdentifier('');
-      showToast('success', `Granted ${grantRoleType} access to ${matchedUser.email}.`);
+      showToast('success', `Granted ${grantRoleType} access to ${raw}.`);
       await loadAdminData();
     } catch (err) {
-      showToast('error', extractSafeErrorMessage(err));
+      showToast('error', formatErrorMessage(err));
     } finally {
       setGrantBusy(false);
     }
   };
 
   const handleToggleAdminRole = async (roleRec: AdminRoleRecord) => {
-    if (!firebaseUser) return;
-    if (roleRec.uid === firebaseUser.uid && roleRec.active) {
+    if (!currentUser) return;
+    if (roleRec.uid === currentUser.uid && roleRec.active) {
       showToast('error', 'You cannot revoke your own active administrator access.');
       return;
     }
     setActionBusy(true);
     try {
-      const batch = writeBatch(db);
-      const nextActive = !roleRec.active;
-      batch.update(doc(db, 'admin_roles', roleRec.uid), {
-        active: nextActive,
-        grantedByUid: firebaseUser.uid,
-        grantedByEmail: clampString(firebaseUser.email || 'admin', 160),
-      });
-
-      const logId = makeUniqueId('alog');
-      batch.set(doc(db, 'admin_audit_logs', logId), {
-        id: logId,
-        actorUid: firebaseUser.uid,
-        actorEmail: clampString(firebaseUser.email || 'admin', 160),
-        action: nextActive ? 'admin_role_reactivated' : 'admin_role_revoked',
-        targetType: 'admin_role',
-        targetId: roleRec.uid,
-        details: clampString(`${nextActive ? 'Reactivated' : 'Revoked'} admin access for ${roleRec.email}`, 600),
-        createdAt: serverTimestamp(),
-      });
-
-      await batch.commit();
-      showToast('success', `${nextActive ? 'Reactivated' : 'Revoked'} access for ${roleRec.email}.`);
+      const res = await apiRequest<{ ok: boolean; adminRole: AdminRoleRecord }>(
+        `/api/admin/roles/${encodeURIComponent(roleRec.uid)}`,
+        { method: 'PATCH' }
+      );
+      showToast('success', `${res.adminRole.active ? 'Reactivated' : 'Revoked'} access for ${roleRec.email}.`);
       await loadAdminData();
     } catch (err) {
-      showToast('error', extractSafeErrorMessage(err));
+      showToast('error', formatErrorMessage(err));
     } finally {
       setActionBusy(false);
+    }
+  };
+
+  const handleFirstAdminSetup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    setAuthInfo('');
+
+    if (setupName.trim().length < 2) {
+      setAuthError('Please enter your full name.');
+      return;
+    }
+    if (!isValidEmail(loginEmail)) {
+      setAuthError('Please enter a valid administrator email address.');
+      return;
+    }
+    const pwdIssue = isValidPassword(loginPassword);
+    if (pwdIssue) {
+      setAuthError(pwdIssue);
+      return;
+    }
+    if (loginPassword !== setupConfirmPassword) {
+      setAuthError('Passwords do not match.');
+      return;
+    }
+
+    setAuthSubmitting(true);
+    try {
+      await setupFirstAdmin({
+        fullName: setupName,
+        email: loginEmail,
+        password: loginPassword,
+      });
+      setLoginPassword('');
+      setSetupConfirmPassword('');
+      setNeedsFirstAdmin(false);
+    } catch (err) {
+      setAuthError(formatErrorMessage(err));
+    } finally {
+      setAuthSubmitting(false);
     }
   };
 
@@ -585,8 +467,8 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
     setAuthSubmitting(true);
     try {
       if (loginMode === 'forgot') {
-        await sendResetEmail(loginEmail);
-        setAuthInfo('Password reset link sent. Please check your inbox.');
+        const res = await sendResetEmail(loginEmail);
+        setAuthInfo(res.message || 'Password reset request received.');
       } else {
         if (!loginPassword) {
           setAuthError('Please enter your password.');
@@ -596,14 +478,23 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
         setLoginPassword('');
       }
     } catch (err) {
-      setAuthError(extractSafeErrorMessage(err));
+      setAuthError(formatErrorMessage(err));
     } finally {
       setAuthSubmitting(false);
     }
   };
 
+  const copyText = (text: string, label: string) => {
+    try {
+      void navigator.clipboard.writeText(text);
+      showToast('success', `${label} copied to clipboard.`);
+    } catch {
+      showToast('error', 'Could not copy automatically. Please select and copy the code.');
+    }
+  };
+
   // Loading gate
-  if (!authReady || (firebaseUser && !adminCheckReady)) {
+  if (!authReady || bootstrapLoading || (currentUser && !adminCheckReady)) {
     return (
       <div className="min-h-screen bg-[#F7F5F5] flex flex-col items-center justify-center gap-3">
         <Loader2 className="w-7 h-7 animate-spin text-[#A94F68]" />
@@ -612,8 +503,8 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
     );
   }
 
-  // Unauthenticated Admin Sign-In
-  if (!firebaseUser) {
+  // Unauthenticated Admin Setup or Sign-In (Email + Password only — no Google Sign-In)
+  if (!currentUser) {
     return (
       <div className="min-h-screen bg-[#F7F5F5] flex flex-col">
         <header className="bg-white border-b border-[#EBE2E2]">
@@ -639,10 +530,16 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
                 <ShieldCheck className="w-6 h-6" />
               </div>
               <h1 className="font-display text-2xl font-bold text-[#242124]">
-                {loginMode === 'forgot' ? 'Reset Admin Password' : 'Administrator Sign In'}
+                {needsFirstAdmin
+                  ? 'Set Up First Administrator'
+                  : loginMode === 'forgot'
+                  ? 'Reset Admin Password'
+                  : 'Administrator Sign In'}
               </h1>
               <p className="text-xs text-[#777078]">
-                Authorized Terralink Careers administrators only.
+                {needsFirstAdmin
+                  ? 'No administrator account exists yet. Create the primary owner account below. This setup closes permanently once saved.'
+                  : 'Authorized Terralink Careers administrators only.'}
               </p>
             </div>
 
@@ -657,60 +554,42 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
               </div>
             )}
 
-            {loginMode === 'login' && (
-              <div className="space-y-3">
-                <button
-                  type="button"
-                  disabled={authSubmitting}
-                  onClick={async () => {
-                    setAuthError('');
-                    setAuthInfo('');
-                    setAuthSubmitting(true);
-                    try {
-                      await loginWithGoogle({ skipProfileCreate: true });
-                    } catch (err) {
-                      setAuthError(extractSafeErrorMessage(err));
-                    } finally {
-                      setAuthSubmitting(false);
-                    }
-                  }}
-                  className="w-full h-12 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-                >
-                  <span>Sign in with Google</span>
-                </button>
-                <div className="flex items-center gap-3 text-xs text-[#777078]">
-                  <div className="flex-1 h-px bg-[#EBE2E2]" />
-                  <span>or use admin email</span>
-                  <div className="flex-1 h-px bg-[#EBE2E2]" />
+            {needsFirstAdmin ? (
+              <form onSubmit={handleFirstAdminSetup} className="space-y-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[#242124]">Full name</label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={120}
+                    value={setupName}
+                    onChange={(e) => setSetupName(e.target.value)}
+                    placeholder="Enter administrator name"
+                    className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white px-4 text-sm outline-none"
+                  />
                 </div>
-              </div>
-            )}
-
-            <form onSubmit={handleAdminAuthSubmit} className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-[#242124]">Email address</label>
-                <input
-                  type="email"
-                  autoComplete="email"
-                  required
-                  value={loginEmail}
-                  onChange={(e) => setLoginEmail(e.target.value)}
-                  placeholder="admin@example.com"
-                  className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white px-4 text-sm outline-none"
-                />
-              </div>
-
-              {loginMode === 'login' && (
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[#242124]">Admin email address</label>
+                  <input
+                    type="email"
+                    autoComplete="email"
+                    required
+                    value={loginEmail}
+                    onChange={(e) => setLoginEmail(e.target.value)}
+                    placeholder="admin@example.com"
+                    className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white px-4 text-sm outline-none"
+                  />
+                </div>
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-[#242124]">Password</label>
                   <div className="relative">
                     <input
                       type={showLoginPassword ? 'text' : 'password'}
-                      autoComplete="current-password"
+                      autoComplete="new-password"
                       required
                       value={loginPassword}
                       onChange={(e) => setLoginPassword(e.target.value)}
-                      placeholder="Enter your password"
+                      placeholder="At least 8 chars with letters & numbers"
                       className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white pl-4 pr-12 text-sm outline-none"
                     />
                     <button
@@ -723,31 +602,93 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
                     </button>
                   </div>
                 </div>
-              )}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[#242124]">Confirm password</label>
+                  <input
+                    type={showLoginPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    value={setupConfirmPassword}
+                    onChange={(e) => setSetupConfirmPassword(e.target.value)}
+                    placeholder="Re-enter your password"
+                    className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white px-4 text-sm outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={authSubmitting}
+                  className="w-full h-12 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                >
+                  {authSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                  <span>Create Primary Admin Account</span>
+                </button>
+              </form>
+            ) : (
+              <>
+                <form onSubmit={handleAdminAuthSubmit} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-[#242124]">Email address</label>
+                    <input
+                      type="email"
+                      autoComplete="email"
+                      required
+                      value={loginEmail}
+                      onChange={(e) => setLoginEmail(e.target.value)}
+                      placeholder="admin@example.com"
+                      className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white px-4 text-sm outline-none"
+                    />
+                  </div>
 
-              <button
-                type="submit"
-                disabled={authSubmitting}
-                className="w-full h-12 rounded-full bg-[#242124] hover:bg-[#3B363B] text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-              >
-                {authSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>{loginMode === 'forgot' ? 'Send Reset Link' : 'Sign In to Admin Portal'}</span>
-              </button>
-            </form>
+                  {loginMode === 'login' && (
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-[#242124]">Password</label>
+                      <div className="relative">
+                        <input
+                          type={showLoginPassword ? 'text' : 'password'}
+                          autoComplete="current-password"
+                          required
+                          value={loginPassword}
+                          onChange={(e) => setLoginPassword(e.target.value)}
+                          placeholder="Enter your password"
+                          className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white pl-4 pr-12 text-sm outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowLoginPassword((prev) => !prev)}
+                          aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full flex items-center justify-center text-[#777078] hover:text-[#242124] cursor-pointer"
+                        >
+                          {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
-            <div className="text-center pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setLoginMode(loginMode === 'login' ? 'forgot' : 'login');
-                  setAuthError('');
-                  setAuthInfo('');
-                }}
-                className="text-xs font-semibold text-[#A94F68] hover:underline cursor-pointer"
-              >
-                {loginMode === 'login' ? 'Forgot password?' : 'Back to sign in'}
-              </button>
-            </div>
+                  <button
+                    type="submit"
+                    disabled={authSubmitting}
+                    className="w-full h-12 rounded-full bg-[#242124] hover:bg-[#3B363B] text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                  >
+                    {authSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                    <span>{loginMode === 'forgot' ? 'Request Reset' : 'Sign In to Admin Portal'}</span>
+                  </button>
+                </form>
+
+                <div className="text-center pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLoginMode(loginMode === 'login' ? 'forgot' : 'login');
+                      setAuthError('');
+                      setAuthInfo('');
+                    }}
+                    className="text-xs font-semibold text-[#A94F68] hover:underline cursor-pointer"
+                  >
+                    {loginMode === 'login' ? 'Forgot password?' : 'Back to sign in'}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </main>
       </div>
@@ -756,9 +697,6 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
 
   // Signed in, but unauthorized
   if (!isAdmin) {
-    const matchesAdminEmail = ADMIN_EMAILS.some(
-      (e) => e.toLowerCase() === firebaseUser.email?.toLowerCase()
-    );
     return (
       <div className="min-h-screen bg-[#F7F5F5] flex items-center justify-center p-4 sm:p-6">
         <div className="max-w-md w-full bg-white rounded-[28px] border border-[#EBE2E2] shadow-sm p-7 sm:p-8 text-center space-y-5">
@@ -766,42 +704,13 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
             <ShieldAlert className="w-7 h-7" />
           </div>
           <div className="space-y-2">
-            <h1 className="font-display text-2xl font-bold text-[#242124]">
-              {matchesAdminEmail && !emailVerified ? 'Verify Your Email' : 'Access Denied'}
-            </h1>
+            <h1 className="font-display text-2xl font-bold text-[#242124]">Access Denied</h1>
             <p className="text-sm text-[#5E575D] leading-relaxed">
-              {matchesAdminEmail && !emailVerified
-                ? `Your account (${firebaseUser.email}) must verify its email address before entering the Admin Dashboard.`
-                : `Your account (${firebaseUser.email}) does not have administrator permissions to access this portal.`}
+              Your account ({currentUser.email}) does not have administrator permissions to access this portal.
             </p>
           </div>
 
           <div className="space-y-2.5">
-            {matchesAdminEmail && !emailVerified && (
-              <>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await resendVerification();
-                      showToast('success', 'Verification email sent. Check your inbox.');
-                    } catch (err) {
-                      showToast('error', extractSafeErrorMessage(err));
-                    }
-                  }}
-                  className="w-full h-11 rounded-full bg-[#A94F68] text-white font-semibold text-sm cursor-pointer"
-                >
-                  Resend Verification Email
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void refreshUserState()}
-                  className="w-full h-11 rounded-full border border-[#EBE2E2] hover:border-[#A94F68] text-[#242124] font-semibold text-sm cursor-pointer"
-                >
-                  I Have Verified — Refresh
-                </button>
-              </>
-            )}
             <button
               type="button"
               onClick={() => void logout('/admin')}
@@ -817,11 +726,6 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
               Return to Terralink Careers
             </button>
           </div>
-          {toast && (
-            <div className={`rounded-2xl p-3 text-xs ${toast.kind === 'success' ? 'bg-[#E9EED8] text-[#354624]' : 'bg-[#FDF2F4] text-[#8D3E54]'}`}>
-              {toast.text}
-            </div>
-          )}
         </div>
       </div>
     );
@@ -832,7 +736,6 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
 
   return (
     <div className="min-h-screen bg-[#F7F5F5] text-[#242124]">
-      {/* Header */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#EBE2E2]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
@@ -843,7 +746,7 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
               <p className="font-display text-sm sm:text-base font-bold leading-tight truncate">
                 Terralink Admin
               </p>
-              <p className="text-[11px] text-[#777078] truncate">{firebaseUser.email}</p>
+              <p className="text-[11px] text-[#777078] truncate">{currentUser.email}</p>
             </div>
           </div>
 
@@ -876,7 +779,6 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
         </div>
       </header>
 
-      {/* Main Content */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         {toast && (
           <div
@@ -900,7 +802,6 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
           </div>
         )}
 
-        {/* Navigation tabs */}
         <nav className="flex flex-wrap items-center gap-2">
           {(
             [
@@ -1115,7 +1016,7 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
               <p className="text-sm text-[#777078] py-8 text-center">No matching users found.</p>
             ) : (
               <div className="overflow-x-auto -mx-5 sm:-mx-6 px-5 sm:px-6">
-                <table className="w-full text-left border-collapse min-w-[900px]">
+                <table className="w-full text-left border-collapse min-w-[960px]">
                   <thead>
                     <tr className="border-b border-[#EBE2E2] text-[11px] uppercase tracking-wider text-[#777078]">
                       <th className="py-3 pr-4">User</th>
@@ -1141,7 +1042,7 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
                           </td>
                           <td className="py-3 pr-4 tabular-nums text-[#4A454B]">{phoneStr}</td>
                           <td className="py-3 pr-4 text-[#4A454B]">{u.country || '—'}</td>
-                          <td className="py-3 pr-4 text-[#777078] whitespace-nowrap">{formatDate(u.createdAt)}</td>
+                          <td className="py-3 pr-4 text-[#777078] whitespace-nowrap">{formatDateValue(u.createdAt)}</td>
                           <td className="py-3 pr-4">
                             <span
                               className={`inline-block rounded-full px-2.5 py-0.5 font-semibold ${
@@ -1177,7 +1078,17 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
                               >
                                 View
                               </button>
-                              {u.uid !== firebaseUser.uid && (
+                              <button
+                                type="button"
+                                disabled={actionBusy}
+                                onClick={() => void handleIssueResetCode(u)}
+                                title="Issue one-time password reset code"
+                                className="h-8 px-2.5 rounded-full border border-[#EBE2E2] hover:border-[#A94F68] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <KeyRound className="w-3.5 h-3.5" />
+                                <span>Reset</span>
+                              </button>
+                              {u.uid !== currentUser.uid && (
                                 <>
                                   {u.accountStatus === 'active' ? (
                                     <button
@@ -1305,7 +1216,7 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
                       </div>
                       <div>
                         <span className="text-[#777078] block text-[10px] uppercase">Date</span>
-                        <span className="font-medium text-[#242124]">{formatDateTime(p.createdAt)}</span>
+                        <span className="font-medium text-[#242124]">{formatDateTimeValue(p.createdAt)}</span>
                       </div>
                     </div>
 
@@ -1335,7 +1246,7 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
                       <div className="text-xs bg-[#E9EED8]/50 rounded-xl p-3 text-[#354624] space-y-0.5">
                         {p.reviewedByEmail && (
                           <p className="font-semibold">
-                            Reviewed by {p.reviewedByEmail} on {formatDateTime(p.reviewedAt)}
+                            Reviewed by {p.reviewedByEmail} on {formatDateTimeValue(p.reviewedAt)}
                           </p>
                         )}
                         {p.adminNote && <p>Admin note: {p.adminNote}</p>}
@@ -1397,7 +1308,7 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
                     required
                     value={grantIdentifier}
                     onChange={(e) => setGrantIdentifier(e.target.value)}
-                    placeholder="user@example.com or Firebase UID"
+                    placeholder="user@example.com or User ID"
                     className="w-full h-11 rounded-2xl bg-[#F7F5F5] px-4 text-sm outline-none focus:border-[#A94F68] border border-transparent"
                   />
                 </div>
@@ -1421,23 +1332,12 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
                   <span>Grant Access</span>
                 </button>
               </form>
-
-              <div className="rounded-2xl bg-[#F7F5F5] p-4 text-xs text-[#5E575D] space-y-1.5">
-                <p className="font-semibold text-[#242124]">Verified Primary Admins</p>
-                {ADMIN_EMAILS.map((email) => (
-                  <p key={email} className="font-mono text-[11px]">
-                    {email}
-                  </p>
-                ))}
-              </div>
             </section>
 
             <section className="lg:col-span-7 bg-white rounded-[28px] border border-[#EBE2E2] p-6 space-y-4">
               <h2 className="font-display text-lg font-bold">Assigned Admin Roles</h2>
               {adminRoles.length === 0 ? (
-                <p className="text-sm text-[#777078]">
-                  No additional database admin roles assigned yet. Primary verified administrators always have access.
-                </p>
+                <p className="text-sm text-[#777078]">No admin roles assigned yet.</p>
               ) : (
                 <div className="space-y-3">
                   {adminRoles.map((r) => (
@@ -1451,7 +1351,7 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
                         </p>
                         <p className="text-xs text-[#777078]">{r.email}</p>
                         <p className="text-[11px] text-[#777078] font-mono">
-                          {r.role} • Granted {formatDate(r.grantedAt)}
+                          {r.role} • Granted {formatDateValue(r.grantedAt)}
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
@@ -1462,7 +1362,7 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
                         >
                           {r.active ? 'Active' : 'Revoked'}
                         </span>
-                        {r.uid !== firebaseUser.uid && (
+                        {r.uid !== currentUser.uid && (
                           <button
                             type="button"
                             disabled={actionBusy}
@@ -1487,7 +1387,7 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
             <div className="space-y-1">
               <h2 className="font-display text-xl font-bold">Administrator Audit Logs</h2>
               <p className="text-xs text-[#777078]">
-                Immutable history of payment approvals, rejections, suspensions, deletions, and role updates.
+                History of payment approvals, rejections, suspensions, password resets, deletions, and role updates.
               </p>
             </div>
             {auditLogs.length === 0 ? (
@@ -1509,7 +1409,7 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
                       {log.details && <p className="text-[#4A454B] leading-relaxed">{log.details}</p>}
                     </div>
                     <span className="text-[#777078] whitespace-nowrap shrink-0">
-                      {formatDateTime(log.createdAt)}
+                      {formatDateTimeValue(log.createdAt)}
                     </span>
                   </div>
                 ))}
@@ -1518,6 +1418,38 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
           </section>
         )}
       </main>
+
+      {/* RESET CODE MODAL */}
+      {resetCodeModal && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-[28px] max-w-md w-full p-6 space-y-4 shadow-xl">
+            <h3 className="font-display text-lg font-bold text-[#242124]">One-Time Reset Code</h3>
+            <p className="text-xs text-[#5E575D] leading-relaxed">
+              Share this single-use code with <span className="font-semibold text-[#242124]">{resetCodeModal.user.email}</span>. They can paste it under Forgot Password &rarr; &ldquo;Have a reset code?&rdquo; on the login page. Valid for {resetCodeModal.expiresInMinutes} minutes.
+            </p>
+            <div className="rounded-2xl bg-[#F7F5F5] p-3.5 flex items-center justify-between gap-2">
+              <span className="font-mono text-xs font-semibold break-all text-[#242124]">
+                {resetCodeModal.code}
+              </span>
+              <button
+                type="button"
+                onClick={() => copyText(resetCodeModal.code, 'Reset code')}
+                className="h-8 px-3 rounded-full bg-[#242124] text-white text-xs font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                Copy
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setResetCodeModal(null)}
+              className="w-full h-11 rounded-full bg-[#A94F68] text-white font-semibold text-sm cursor-pointer"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* USER DETAIL MODAL */}
       {selectedUser && (
@@ -1553,8 +1485,20 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
               </div>
               <div className="rounded-2xl bg-[#F7F5F5] p-3">
                 <span className="text-[#777078] block text-[10px] uppercase">Last Login</span>
-                <span className="font-semibold">{formatDate(selectedUser.lastLoginAt)}</span>
+                <span className="font-semibold">{formatDateValue(selectedUser.lastLoginAt)}</span>
               </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={() => void handleIssueResetCode(selectedUser)}
+                className="h-9 px-4 rounded-full border border-[#EBE2E2] hover:border-[#A94F68] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>Issue Reset Code</span>
+              </button>
             </div>
 
             {detailLoading ? (
@@ -1684,7 +1628,7 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
           <div className="bg-white rounded-[28px] max-w-md w-full p-6 space-y-4 shadow-xl">
             <h3 className="font-display text-lg font-bold text-[#242124]">Suspend Account</h3>
             <p className="text-xs text-[#5E575D]">
-              Suspending <span className="font-semibold text-[#242124]">{suspendTarget.fullName}</span> ({suspendTarget.email}) will immediately block access to protected features.
+              Suspending <span className="font-semibold text-[#242124]">{suspendTarget.fullName}</span> ({suspendTarget.email}) will immediately end their active sessions and block access to protected features.
             </p>
             <textarea
               rows={3}
@@ -1720,13 +1664,13 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
       {deleteTarget && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-[28px] max-w-md w-full p-6 space-y-4 shadow-xl">
-            <h3 className="font-display text-lg font-bold text-[#8D3E54]">Delete Account Records</h3>
+            <h3 className="font-display text-lg font-bold text-[#8D3E54]">Delete Account</h3>
             <p className="text-xs text-[#5E575D] leading-relaxed">
-              This permanently removes the Firestore user profile, seeker/employer profile, and active role records for{' '}
-              <span className="font-semibold text-[#242124]">{deleteTarget.fullName}</span> ({deleteTarget.email}) and revokes their portal access immediately.
+              This permanently deletes the account, sign-in credentials, active sessions, and profile records for{' '}
+              <span className="font-semibold text-[#242124]">{deleteTarget.fullName}</span> ({deleteTarget.email}).
             </p>
             <p className="text-[11px] text-[#777078] bg-[#F7F5F5] rounded-xl p-3">
-              Note: Historical audit logs and payments are preserved for accounting. Removing the underlying Firebase Auth sign-in credential requires server-side Admin SDK access on an upgraded project.
+              Historical audit logs and payment receipts remain preserved for accounting records.
             </p>
             <div className="flex gap-2.5">
               <button

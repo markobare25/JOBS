@@ -1,17 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  collection,
-  deleteDoc,
-  doc,
-  getDocs,
-  limit,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  where,
-} from 'firebase/firestore';
-import {
   AlertCircle,
   Bell,
   Briefcase,
@@ -41,11 +29,11 @@ import {
   ScholarshipRecord,
 } from '../types';
 import { useAuth } from '../context/AuthContext';
-import { db, extractSafeErrorMessage, handleFirestoreError, OperationType } from '../lib/firebase';
+import { apiRequest, formatErrorMessage } from '../lib/backend';
 import { notifyTelegramApplicant } from '../lib/api';
 import { assignUniqueFeaturedImages } from '../lib/featuredImages';
 import { filterAndSortJobs, getPopularJobPriority } from '../lib/jobDatabase';
-import { clampString, makeUniqueId } from '../lib/validation';
+import { clampString } from '../lib/validation';
 import { OpportunityHub } from './OpportunityHub';
 import { JobCard } from './JobCard';
 import { JobDetailModal } from './JobDetailModal';
@@ -96,8 +84,7 @@ export function SeekerDashboard({
   companies = [],
 }: SeekerDashboardProps) {
   const {
-    firebaseUser,
-    isDemoMode,
+    currentUser,
     userRecord,
     seekerProfile,
     platformSettings,
@@ -125,10 +112,10 @@ export function SeekerDashboard({
   const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
-  const profileCompleted = Boolean(userRecord?.profileCompleted || isDemoMode);
+  const profileCompleted = Boolean(userRecord?.profileCompleted);
 
   const feeUsd = platformSettings.feeAmountUsd ?? AGENCY_FEE_USD;
-  // Strict agency gate: matches firestore.rules (premium paid/exempt members only)
+  // Strict agency gate enforced both in UI and on server (/api/applications)
   const canApply =
     userRecord?.paymentStatus === 'paid' ||
     userRecord?.paymentStatus === 'exempt' ||
@@ -215,33 +202,16 @@ export function SeekerDashboard({
   }, [allJobs, allScholarships, profileCompleted, canApply]);
 
   const loadMyData = async () => {
-    if (isDemoMode) {
-      setNotifications((prev) =>
-        prev.length > 0
-          ? prev
-          : [
-              {
-                id: 'demo-welcome-notif',
-                userId: userRecord?.uid || 'demo-seeker-001',
-                title: 'Demo Job Seeker Mode Active',
-                body: 'You are previewing Terralink Careers as Maxx Roy. Profile saves and job applications stay in this demo session.',
-                type: 'account',
-                read: false,
-              },
-            ]
-      );
-      return;
-    }
-    if (!firebaseUser) return;
+    if (!currentUser) return;
     try {
-      const [appSnap, notifSnap, savedSnap] = await Promise.all([
-        getDocs(query(collection(db, 'applications'), where('seekerId', '==', firebaseUser.uid), limit(50))),
-        getDocs(query(collection(db, 'notifications'), where('userId', '==', firebaseUser.uid), limit(30))),
-        getDocs(query(collection(db, 'saved_opportunities'), where('ownerId', '==', firebaseUser.uid), limit(60))),
-      ]);
-      setApplications(appSnap.docs.map((d) => d.data() as ApplicationRecord));
-      setNotifications(notifSnap.docs.map((d) => d.data() as NotificationRecord));
-      setSavedItems(savedSnap.docs.map((d) => d.data() as SavedOpportunityRecord));
+      const data = await apiRequest<{
+        applications: ApplicationRecord[];
+        notifications: NotificationRecord[];
+        savedOpportunities: SavedOpportunityRecord[];
+      }>('/api/me/dashboard');
+      setApplications(data.applications || []);
+      setNotifications(data.notifications || []);
+      setSavedItems(data.savedOpportunities || []);
     } catch (err) {
       console.error('Error loading seeker workspace data:', err);
     }
@@ -249,7 +219,7 @@ export function SeekerDashboard({
 
   useEffect(() => {
     void loadMyData();
-  }, [firebaseUser?.uid, isDemoMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [currentUser?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const topOpportunities = useMemo(() => {
     const sorted = allJobs.slice().sort((a, b) => {
@@ -339,51 +309,41 @@ export function SeekerDashboard({
     url?: string;
     sourceName?: string;
   }) => {
+    if (!currentUser) return;
     const existing = savedItems.find((s) => s.opportunityId === item.opportunityId);
     if (existing) {
-      if (isDemoMode || !firebaseUser) {
-        setSavedItems((prev) => prev.filter((s) => s.opportunityId !== item.opportunityId));
-        setFeedback(`Removed "${item.title}" from saved opportunities.`);
-        return;
-      }
       try {
-        await deleteDoc(doc(db, 'saved_opportunities', existing.id));
+        await apiRequest(`/api/saved-opportunities/${encodeURIComponent(existing.id)}`, {
+          method: 'DELETE',
+        });
         setSavedItems((prev) => prev.filter((s) => s.id !== existing.id));
         setFeedback(`Removed "${item.title}" from saved opportunities.`);
       } catch (err) {
-        setFeedback(extractSafeErrorMessage(err));
+        setFeedback(formatErrorMessage(err));
       }
-      return;
-    }
-
-    const savedId = makeUniqueId('saved');
-    const newRecord: SavedOpportunityRecord = {
-      id: savedId,
-      ownerId: firebaseUser?.uid || userRecord?.uid || 'demo-seeker-001',
-      opportunityId: clampString(item.opportunityId, 160),
-      opportunityType: item.opportunityType,
-      title: clampString(item.title, 180),
-      organization: clampString(item.organization, 140),
-      country: clampString(item.country, 80),
-      url: clampString(item.url || '', 600),
-      sourceName: clampString(item.sourceName || '', 80),
-    };
-
-    if (isDemoMode || !firebaseUser) {
-      setSavedItems((prev) => [newRecord, ...prev]);
-      setFeedback(`Saved "${item.title}" to your saved jobs.`);
       return;
     }
 
     try {
-      await setDoc(doc(db, 'saved_opportunities', savedId), {
-        ...newRecord,
-        createdAt: serverTimestamp(),
-      });
-      setSavedItems((prev) => [newRecord, ...prev]);
+      const res = await apiRequest<{ ok: boolean; item: SavedOpportunityRecord }>(
+        '/api/saved-opportunities',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            opportunityId: clampString(item.opportunityId, 160),
+            opportunityType: item.opportunityType,
+            title: clampString(item.title, 180),
+            organization: clampString(item.organization, 140),
+            country: clampString(item.country, 80),
+            url: clampString(item.url || '', 600),
+            sourceName: clampString(item.sourceName || '', 80),
+          }),
+        }
+      );
+      setSavedItems((prev) => [res.item, ...prev.filter((s) => s.id !== res.item.id)]);
       setFeedback(`Saved "${item.title}" to your saved jobs.`);
     } catch (err) {
-      setFeedback(extractSafeErrorMessage(err));
+      setFeedback(formatErrorMessage(err));
     }
   };
 
@@ -425,7 +385,7 @@ export function SeekerDashboard({
   };
 
   const handleApply = async (job: JobRecord, coverNote: string) => {
-    if (!userRecord) return;
+    if (!userRecord || !currentUser) return;
     if (!canApply) {
       setPendingJob(job);
       setPaymentContextJob(job.title);
@@ -434,64 +394,29 @@ export function SeekerDashboard({
       return;
     }
     const targetEmployerId = !job.isExternal && !job.isSample && job.employerId ? job.employerId : 'terralink-agency';
-    if (isDemoMode) {
-      const demoApp: ApplicationRecord = {
-        id: makeUniqueId('demo-app'),
-        jobId: job.id,
-        jobTitle: clampString(job.title, 140),
-        companyName: clampString(job.companyName, 140),
-        destinationCountry: clampString(job.destinationCountry, 80),
-        employerId: targetEmployerId,
-        seekerId: userRecord.uid,
-        seekerName: clampString(seekerProfile?.fullName || userRecord.fullName, 120),
-        seekerEmail: clampString(userRecord.email, 160),
-        seekerCountry: clampString(seekerProfile?.countryOfResidence || userRecord.country || '', 80),
-        seekerJobTitle: clampString(seekerProfile?.preferredJobTitle || '', 120),
-        yearsExperience: clampString(seekerProfile?.yearsExperience || '', 30),
-        coverNote: clampString(coverNote, 1500),
-        applicationType: 'job',
-        sourceName: 'Terralink Careers',
-        status: 'submitted',
-      };
-      setApplications((prev) => [demoApp, ...prev]);
-      setPendingJob(null);
-      setSelectedJob(null);
-      setFeedback(`Application submitted for ${job.title}.`);
-      setAppFilter('all');
-      setTab('applications');
-      return;
-    }
-    if (!firebaseUser) return;
-    if (!emailVerified) {
-      throw new Error('Please verify your email address before submitting job applications.');
-    }
-    const appId = makeUniqueId('app');
     try {
-      await setDoc(doc(db, 'applications', appId), {
-        id: appId,
-        jobId: job.id,
-        jobTitle: clampString(job.title, 140),
-        companyName: clampString(job.companyName, 140),
-        destinationCountry: clampString(job.destinationCountry, 80),
-        employerId: targetEmployerId,
-        seekerId: firebaseUser.uid,
-        seekerName: clampString(seekerProfile?.fullName || userRecord.fullName, 120),
-        seekerEmail: clampString(userRecord.email, 160),
-        seekerCountry: clampString(seekerProfile?.countryOfResidence || userRecord.country || '', 80),
-        seekerJobTitle: clampString(seekerProfile?.preferredJobTitle || '', 120),
-        yearsExperience: clampString(seekerProfile?.yearsExperience || '', 30),
-        cvFileName: clampString(seekerProfile?.cvFileName || '', 200),
-        cvUrl: clampString(seekerProfile?.cvUrl || '', 600),
-        coverNote: clampString(coverNote, 1500),
-        applicationType: 'job',
-        sourceName: clampString(job.sourceName || 'Terralink Careers', 120),
-        status: 'submitted',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+      const res = await apiRequest<{ ok: boolean; application: ApplicationRecord }>('/api/applications', {
+        method: 'POST',
+        body: JSON.stringify({
+          jobId: job.id,
+          jobTitle: clampString(job.title, 140),
+          companyName: clampString(job.companyName, 140),
+          destinationCountry: clampString(job.destinationCountry, 80),
+          employerId: targetEmployerId,
+          seekerName: clampString(seekerProfile?.fullName || userRecord.fullName, 120),
+          seekerCountry: clampString(seekerProfile?.countryOfResidence || userRecord.country || '', 80),
+          seekerJobTitle: clampString(seekerProfile?.preferredJobTitle || '', 120),
+          yearsExperience: clampString(seekerProfile?.yearsExperience || '', 30),
+          cvFileName: clampString(seekerProfile?.cvFileName || '', 200),
+          cvUrl: clampString(seekerProfile?.cvUrl || '', 600),
+          coverNote: clampString(coverNote, 1500),
+          applicationType: 'job',
+          sourceName: clampString(job.sourceName || 'Terralink Careers', 120),
+        }),
       });
       void notifyTelegramApplicant({
         eventType: 'application_received',
-        applicantId: firebaseUser.uid,
+        applicantId: currentUser.uid,
         fullName: clampString(seekerProfile?.fullName || userRecord.fullName, 120),
         companyName: clampString(job.companyName, 140),
         country: clampString(job.destinationCountry, 80),
@@ -500,7 +425,7 @@ export function SeekerDashboard({
         jobId: job.id,
         jobTitle: clampString(job.title, 140),
         privacyConsent: true,
-        dedupeKey: `application_received:${appId}`,
+        dedupeKey: `application_received:${res.application.id}`,
       });
       await loadMyData();
       setPendingJob(null);
@@ -509,16 +434,12 @@ export function SeekerDashboard({
       setAppFilter('all');
       setTab('applications');
     } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.CREATE, `applications/${appId}`);
-      } catch (wrapped) {
-        throw new Error(extractSafeErrorMessage(wrapped));
-      }
+      throw new Error(formatErrorMessage(err));
     }
   };
 
   const handleApplyScholarship = async (sch: ScholarshipRecord, coverNote: string) => {
-    if (!userRecord) return;
+    if (!userRecord || !currentUser) return;
     if (!canApply) {
       setPendingScholarship(sch);
       setPaymentContextJob(sch.title);
@@ -526,62 +447,29 @@ export function SeekerDashboard({
       setTab('payment');
       return;
     }
-    if (isDemoMode) {
-      const demoApp: ApplicationRecord = {
-        id: makeUniqueId('demo-sch'),
-        jobId: sch.id,
-        jobTitle: clampString(sch.title, 140),
-        companyName: clampString(sch.provider, 140),
-        destinationCountry: clampString(sch.country, 80),
-        employerId: 'terralink-agency',
-        seekerId: userRecord.uid,
-        seekerName: clampString(seekerProfile?.fullName || userRecord.fullName, 120),
-        seekerEmail: clampString(userRecord.email, 160),
-        seekerCountry: clampString(seekerProfile?.countryOfResidence || userRecord.country || '', 80),
-        coverNote: clampString(coverNote, 1500),
-        applicationType: 'scholarship',
-        sourceName: 'Terralink Scholarship Desk',
-        status: 'submitted',
-      };
-      setApplications((prev) => [demoApp, ...prev]);
-      setPendingScholarship(null);
-      setSelectedScholarship(null);
-      setFeedback(`Scholarship application submitted for ${sch.title}.`);
-      setAppFilter('all');
-      setTab('applications');
-      return;
-    }
-    if (!firebaseUser) return;
-    if (!emailVerified) {
-      throw new Error('Please verify your email address before submitting scholarship applications.');
-    }
-    const appId = makeUniqueId('app');
     try {
-      await setDoc(doc(db, 'applications', appId), {
-        id: appId,
-        jobId: sch.id,
-        jobTitle: clampString(sch.title, 140),
-        companyName: clampString(sch.provider, 140),
-        destinationCountry: clampString(sch.country, 80),
-        employerId: 'terralink-agency',
-        seekerId: firebaseUser.uid,
-        seekerName: clampString(seekerProfile?.fullName || userRecord.fullName, 120),
-        seekerEmail: clampString(userRecord.email, 160),
-        seekerCountry: clampString(seekerProfile?.countryOfResidence || userRecord.country || '', 80),
-        seekerJobTitle: clampString(seekerProfile?.preferredJobTitle || '', 120),
-        yearsExperience: clampString(seekerProfile?.yearsExperience || '', 30),
-        cvFileName: clampString(seekerProfile?.cvFileName || '', 200),
-        cvUrl: clampString(seekerProfile?.cvUrl || '', 600),
-        coverNote: clampString(coverNote, 1500),
-        applicationType: 'scholarship',
-        sourceName: 'Terralink Scholarship Desk',
-        status: 'submitted',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+      const res = await apiRequest<{ ok: boolean; application: ApplicationRecord }>('/api/applications', {
+        method: 'POST',
+        body: JSON.stringify({
+          jobId: sch.id,
+          jobTitle: clampString(sch.title, 140),
+          companyName: clampString(sch.provider, 140),
+          destinationCountry: clampString(sch.country, 80),
+          employerId: 'terralink-agency',
+          seekerName: clampString(seekerProfile?.fullName || userRecord.fullName, 120),
+          seekerCountry: clampString(seekerProfile?.countryOfResidence || userRecord.country || '', 80),
+          seekerJobTitle: clampString(seekerProfile?.preferredJobTitle || '', 120),
+          yearsExperience: clampString(seekerProfile?.yearsExperience || '', 30),
+          cvFileName: clampString(seekerProfile?.cvFileName || '', 200),
+          cvUrl: clampString(seekerProfile?.cvUrl || '', 600),
+          coverNote: clampString(coverNote, 1500),
+          applicationType: 'scholarship',
+          sourceName: 'Terralink Scholarship Desk',
+        }),
       });
       void notifyTelegramApplicant({
         eventType: 'application_received',
-        applicantId: firebaseUser.uid,
+        applicantId: currentUser.uid,
         fullName: clampString(seekerProfile?.fullName || userRecord.fullName, 120),
         companyName: clampString(sch.provider, 140),
         country: clampString(sch.country, 80),
@@ -590,7 +478,7 @@ export function SeekerDashboard({
         jobId: sch.id,
         jobTitle: clampString(`[SCHOLARSHIP] ${sch.title}`, 140),
         privacyConsent: true,
-        dedupeKey: `application_received:${appId}`,
+        dedupeKey: `application_received:${res.application.id}`,
       });
       await loadMyData();
       setPendingScholarship(null);
@@ -599,11 +487,7 @@ export function SeekerDashboard({
       setAppFilter('all');
       setTab('applications');
     } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.CREATE, `applications/${appId}`);
-      } catch (wrapped) {
-        throw new Error(extractSafeErrorMessage(wrapped));
-      }
+      throw new Error(formatErrorMessage(err));
     }
   };
 
@@ -658,12 +542,10 @@ export function SeekerDashboard({
 
   const markNotificationRead = async (notif: NotificationRecord) => {
     if (notif.read) return;
-    if (isDemoMode) {
-      setNotifications((prev) => prev.map((n) => (n.id === notif.id ? { ...n, read: true } : n)));
-      return;
-    }
     try {
-      await updateDoc(doc(db, 'notifications', notif.id), { read: true });
+      await apiRequest(`/api/notifications/${encodeURIComponent(notif.id)}/read`, {
+        method: 'PATCH',
+      });
       setNotifications((prev) => prev.map((n) => (n.id === notif.id ? { ...n, read: true } : n)));
     } catch {
       // Non-fatal
@@ -708,11 +590,6 @@ export function SeekerDashboard({
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
-            {isDemoMode && (
-              <span className="hidden lg:inline-flex items-center rounded-full bg-[#F1DCE8] text-[#A94F68] font-semibold text-xs px-3 py-1.5">
-                Demo Mode
-              </span>
-            )}
             <button
               type="button"
               onClick={() => setTab('notifications')}
@@ -1006,7 +883,7 @@ export function SeekerDashboard({
             recommendedCategory={seekerProfile?.jobCategory}
             recommendedCountry={seekerProfile?.preferredDestination}
             savedIds={savedIds}
-            reporterId={firebaseUser?.uid || userRecord?.uid}
+            reporterId={currentUser?.uid || userRecord?.uid}
             reporterEmail={userRecord?.email}
             onSelectJob={setSelectedJob}
             onSelectScholarship={setSelectedScholarship}
@@ -1408,7 +1285,7 @@ export function SeekerDashboard({
       <JobDetailModal
         job={selectedJob}
         canApply={canApply}
-        isSignedIn={Boolean(firebaseUser || isDemoMode)}
+        isSignedIn={Boolean(currentUser)}
         profileCompleted={profileCompleted}
         alreadyApplied={Boolean(selectedJob && appliedJobIds.has(selectedJob.id))}
         isEmployerOrAdmin={false}
@@ -1442,7 +1319,7 @@ export function SeekerDashboard({
       <ScholarshipDetailModal
         scholarship={selectedScholarship}
         canApply={canApply}
-        isSignedIn={Boolean(firebaseUser || isDemoMode)}
+        isSignedIn={Boolean(currentUser)}
         profileCompleted={profileCompleted}
         alreadyApplied={Boolean(selectedScholarship && appliedJobIds.has(selectedScholarship.id))}
         isSaved={Boolean(selectedScholarship && savedIds.has(selectedScholarship.id))}

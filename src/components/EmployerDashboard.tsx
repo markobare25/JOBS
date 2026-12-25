@@ -1,17 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  collection,
-  doc,
-  getDocs,
-  limit,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  where,
-} from 'firebase/firestore';
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
-import {
   AlertCircle,
   Briefcase,
   Building2,
@@ -46,9 +34,9 @@ import {
   MessageRecord,
 } from '../types';
 import { useAuth } from '../context/AuthContext';
-import { db, extractSafeErrorMessage, handleFirestoreError, OperationType, storage } from '../lib/firebase';
+import { apiRequest, formatErrorMessage } from '../lib/backend';
 import { notifyTelegramApplicant } from '../lib/api';
-import { clampString, makeUniqueId } from '../lib/validation';
+import { clampString } from '../lib/validation';
 
 type EmployerTab =
   | 'overview'
@@ -76,7 +64,7 @@ const NAV_ITEMS: { key: EmployerTab; label: string; icon: React.ElementType }[] 
 
 export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Promise<void> }) {
   const {
-    firebaseUser,
+    currentUser,
     userRecord,
     employerProfile,
     emailVerified,
@@ -195,28 +183,20 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
   const firstName = getFirstName(userRecord?.fullName, 'Employer');
 
   const loadEmployerData = useCallback(async () => {
-    if (!firebaseUser) return;
-    const uid = firebaseUser.uid;
+    if (!currentUser) return;
     try {
-      const [jobsSnap, appsSnap, sentSnap, recvSnap, verSnap] = await Promise.all([
-        getDocs(query(collection(db, 'jobs'), where('employerId', '==', uid), limit(50))),
-        getDocs(query(collection(db, 'applications'), where('employerId', '==', uid), limit(100))),
-        getDocs(query(collection(db, 'messages'), where('senderId', '==', uid), limit(40))),
-        getDocs(query(collection(db, 'messages'), where('recipientId', '==', uid), limit(40))),
-        getDocs(query(collection(db, 'company_verifications'), where('employerId', '==', uid), limit(5))),
-      ]);
-      setMyJobs(jobsSnap.docs.map((d) => d.data() as JobRecord));
-      setMyApps(appsSnap.docs.map((d) => d.data() as ApplicationRecord));
+      const data = await apiRequest<{
+        jobs: JobRecord[];
+        applications: ApplicationRecord[];
+        messages: MessageRecord[];
+        verifications: CompanyVerificationRecord[];
+      }>('/api/employer/dashboard');
+      setMyJobs(data.jobs || []);
+      setMyApps(data.applications || []);
+      setMyMessages(data.messages || []);
 
-      const combinedMsgs = [
-        ...sentSnap.docs.map((d) => d.data() as MessageRecord),
-        ...recvSnap.docs.map((d) => d.data() as MessageRecord),
-      ];
-      const uniqueMsgs = Array.from(new Map(combinedMsgs.map((m) => [m.id, m])).values());
-      setMyMessages(uniqueMsgs);
-
-      if (!verSnap.empty) {
-        const latestVer = verSnap.docs[0].data() as CompanyVerificationRecord;
+      if (data.verifications && data.verifications.length > 0) {
+        const latestVer = data.verifications[0];
         setVerification(latestVer);
         setVCompanyName(latestVer.registeredCompanyName);
         setVCountry(latestVer.countryOfRegistration);
@@ -235,7 +215,7 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
     } catch (err) {
       console.error('Error loading employer workspace:', err);
     }
-  }, [firebaseUser]);
+  }, [currentUser]);
 
   useEffect(() => {
     void loadEmployerData();
@@ -257,28 +237,30 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
 
   const handleSaveCompanyProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser) return;
+    if (!currentUser) return;
     setError('');
     setFeedback('');
     setSavingCompany(true);
     try {
-      await updateDoc(doc(db, 'employers', firebaseUser.uid), {
-        companyName: clampString(compName, 140),
-        country: clampString(compCountry, 80),
-        city: clampString(compCity, 80),
-        physicalAddress: clampString(compAddress, 280),
-        industry: clampString(compIndustry, 80),
-        website: clampString(compWebsite, 240),
-        description: clampString(compDescription, 1500),
-        contactName: clampString(compContactName, 120),
-        contactPosition: clampString(compContactPosition, 100),
-        contactPhone: clampString(compContactPhone, 30),
-        updatedAt: serverTimestamp(),
+      await apiRequest('/api/profile/employer', {
+        method: 'PUT',
+        body: JSON.stringify({
+          companyName: clampString(compName, 140),
+          country: clampString(compCountry, 80),
+          city: clampString(compCity, 80),
+          physicalAddress: clampString(compAddress, 280),
+          industry: clampString(compIndustry, 80),
+          website: clampString(compWebsite, 240),
+          description: clampString(compDescription, 1500),
+          contactName: clampString(compContactName, 120),
+          contactPosition: clampString(compContactPosition, 100),
+          contactPhone: clampString(compContactPhone, 30),
+        }),
       });
       await refreshUserState();
       setFeedback('Company profile saved.');
     } catch (err) {
-      setError(extractSafeErrorMessage(err));
+      setError(formatErrorMessage(err));
     } finally {
       setSavingCompany(false);
     }
@@ -288,7 +270,7 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
     file: File | undefined,
     docType: 'company_registration' | 'business_license' | 'business_other'
   ) => {
-    if (!file || !firebaseUser) return;
+    if (!file || !currentUser) return;
     setError('');
     if (file.size > MAX_UPLOAD_BYTES) {
       setError('File exceeds 5 MB limit.');
@@ -300,43 +282,26 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
     }
 
     setUploadingDoc(docType);
-    const docId = makeUniqueId('vdoc');
-    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 140);
-    const storagePath = `employers/${firebaseUser.uid}/verification/${docId}_${safeName}`;
-    let downloadUrl = '';
     try {
-      const storageRef = ref(storage, storagePath);
-      await uploadBytes(storageRef, file, { contentType: file.type || 'application/octet-stream' });
-      downloadUrl = await getDownloadURL(storageRef);
-    } catch {
-      downloadUrl = '';
-    }
-
-    try {
-      await setDoc(doc(db, 'documents', docId), {
-        id: docId,
-        ownerId: firebaseUser.uid,
-        ownerName: clampString(vCompanyName || employerProfile?.companyName || 'Employer', 120),
-        docType,
-        fileName: clampString(file.name, 200),
-        mimeType: clampString(file.type || 'application/octet-stream', 100),
-        sizeBytes: file.size,
-        storagePath: downloadUrl ? storagePath : '',
-        downloadUrl,
-        status: 'uploaded',
-        createdAt: serverTimestamp(),
+      await apiRequest('/api/documents', {
+        method: 'POST',
+        body: JSON.stringify({
+          ownerName: clampString(vCompanyName || employerProfile?.companyName || 'Employer', 120),
+          docType,
+          fileName: clampString(file.name, 200),
+          mimeType: clampString(file.type || 'application/octet-stream', 100),
+          sizeBytes: file.size,
+          storagePath: '',
+          downloadUrl: '',
+        }),
       });
 
-      if (docType === 'company_registration') setRegCertMeta({ name: file.name, url: downloadUrl });
-      if (docType === 'business_license') setLicenseMeta({ name: file.name, url: downloadUrl });
-      if (docType === 'business_other') setOtherDocMeta({ name: file.name, url: downloadUrl });
-      setFeedback(
-        downloadUrl
-          ? `Uploaded verification file: ${file.name}`
-          : `Saved document reference: ${file.name} (enable Firebase Storage to retain binary file).`
-      );
+      if (docType === 'company_registration') setRegCertMeta({ name: file.name, url: '' });
+      if (docType === 'business_license') setLicenseMeta({ name: file.name, url: '' });
+      if (docType === 'business_other') setOtherDocMeta({ name: file.name, url: '' });
+      setFeedback(`Saved verification document reference: ${file.name}.`);
     } catch (err) {
-      setError(extractSafeErrorMessage(err));
+      setError(formatErrorMessage(err));
     } finally {
       setUploadingDoc(null);
     }
@@ -344,7 +309,7 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
 
   const handleSubmitVerification = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser) return;
+    if (!currentUser) return;
     setError('');
     setFeedback('');
 
@@ -364,10 +329,7 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
     }
 
     setSubmittingVerif(true);
-    const verId = verification?.id || `ver_${firebaseUser.uid}`;
     const verPayload = {
-      id: verId,
-      employerId: firebaseUser.uid,
       registeredCompanyName: clampString(vCompanyName, 140),
       countryOfRegistration: clampString(vCountry, 80),
       registrationNumber: clampString(vRegNumber, 80),
@@ -384,57 +346,33 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
       businessLicenseUrl: clampString(licenseMeta.url, 600),
       otherDocFileName: clampString(otherDocMeta.name, 200),
       otherDocUrl: clampString(otherDocMeta.url, 600),
-      status: 'pending' as const,
-      updatedAt: serverTimestamp(),
     };
 
     try {
-      if (verification) {
-        await updateDoc(doc(db, 'company_verifications', verId), {
-          registeredCompanyName: verPayload.registeredCompanyName,
-          countryOfRegistration: verPayload.countryOfRegistration,
-          registrationNumber: verPayload.registrationNumber,
-          businessLicenseNumber: verPayload.businessLicenseNumber,
+      await apiRequest('/api/employer/verifications', {
+        method: 'POST',
+        body: JSON.stringify(verPayload),
+      });
+
+      await apiRequest('/api/profile/employer', {
+        method: 'PUT',
+        body: JSON.stringify({
+          companyName: verPayload.registeredCompanyName,
+          country: verPayload.countryOfRegistration,
           physicalAddress: verPayload.physicalAddress,
           website: verPayload.website,
-          officialBusinessEmail: verPayload.officialBusinessEmail,
-          contactPerson: verPayload.contactPerson,
+          contactName: verPayload.contactPerson,
           contactPosition: verPayload.contactPosition,
-          businessPhone: verPayload.businessPhone,
-          registrationCertFileName: verPayload.registrationCertFileName,
-          registrationCertUrl: verPayload.registrationCertUrl,
-          businessLicenseFileName: verPayload.businessLicenseFileName,
-          businessLicenseUrl: verPayload.businessLicenseUrl,
-          otherDocFileName: verPayload.otherDocFileName,
-          otherDocUrl: verPayload.otherDocUrl,
-          status: 'pending',
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        await setDoc(doc(db, 'company_verifications', verId), {
-          ...verPayload,
-          createdAt: serverTimestamp(),
-        });
-      }
-
-      await updateDoc(doc(db, 'employers', firebaseUser.uid), {
-        companyName: verPayload.registeredCompanyName,
-        country: verPayload.countryOfRegistration,
-        physicalAddress: verPayload.physicalAddress,
-        website: verPayload.website,
-        contactName: verPayload.contactPerson,
-        contactPosition: verPayload.contactPosition,
-        contactEmail: verPayload.officialBusinessEmail,
-        contactPhone: verPayload.businessPhone,
-        registrationNumber: verPayload.registrationNumber,
-        businessLicenseNumber: verPayload.businessLicenseNumber,
-        approvalStatus: 'pending',
-        updatedAt: serverTimestamp(),
+          contactEmail: verPayload.officialBusinessEmail,
+          contactPhone: verPayload.businessPhone,
+          registrationNumber: verPayload.registrationNumber,
+          businessLicenseNumber: verPayload.businessLicenseNumber,
+        }),
       });
 
       void notifyTelegramApplicant({
         eventType: 'company_verification_submitted',
-        applicantId: firebaseUser.uid,
+        applicantId: currentUser.uid,
         fullName: verPayload.contactPerson,
         companyName: verPayload.registeredCompanyName,
         country: verPayload.countryOfRegistration,
@@ -444,18 +382,14 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
         email: verPayload.officialBusinessEmail,
         website: verPayload.website,
         privacyConsent: true,
-        dedupeKey: `company_verification_submitted:${firebaseUser.uid}:${Date.now().toString(36)}`,
+        dedupeKey: `company_verification_submitted:${currentUser.uid}:${Date.now().toString(36)}`,
       });
 
       await refreshUserState();
       await loadEmployerData();
       setVerificationSubmittedScreen(true);
     } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.WRITE, `company_verifications/${verId}`);
-      } catch (wrapped) {
-        setError(extractSafeErrorMessage(wrapped));
-      }
+      setError(formatErrorMessage(err));
     } finally {
       setSubmittingVerif(false);
     }
@@ -463,61 +397,57 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
 
   const handlePostJob = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser || !isApproved) return;
+    if (!currentUser || !isApproved) return;
     setError('');
     setFeedback('');
     setPostingJob(true);
-    const jobId = makeUniqueId('job');
     try {
       const locationStr = jCity.trim() ? `${jCity.trim()}, ${jCountry}` : jCountry;
-      await setDoc(doc(db, 'jobs', jobId), {
-        id: jobId,
-        employerId: firebaseUser.uid,
-        title: clampString(jTitle, 140),
-        companyName: clampString(employerProfile?.companyName || compName, 140),
-        companyDescription: clampString(employerProfile?.description || '', 1200),
-        destinationCountry: clampString(jCountry, 80),
-        location: clampString(locationStr, 120),
-        city: clampString(jCity, 80),
-        category: clampString(jCategory, 80),
-        industry: clampString(jIndustry, 80),
-        workMode: jWorkMode,
-        salaryLabel: clampString(jSalaryLabel || '', 80),
-        currency: clampString(jCurrency || 'USD', 10),
-        employmentType: clampString(jEmpType, 40),
-        vacancies: Math.max(1, Math.min(500, Number(jVacancies) || 1)),
-        experienceLevel: clampString(jExpLevel, 60),
-        qualifications: clampString(jQuals, 1200),
-        requiredDocuments: clampString(jReqDocs, 600),
-        shortDescription: clampString(jDescription.slice(0, 220), 280),
-        description: clampString(jDescription, 3000),
-        responsibilities: clampString(jResponsibilities, 2000),
-        benefits: clampString(jBenefits, 1500),
-        deadline: clampString(jDeadline || 'Open until filled', 30),
-        visaSponsorship: jVisa,
-        relocationAssistance: jRelocation,
-        verifiedEmployer: true,
-        isSample: false,
-        isExternal: false,
-        sourceName: 'Verified Employer',
-        featured: false,
-        approvalStatus: 'pending',
-        tintKey: 'sage',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+      const res = await apiRequest<{ ok: boolean; job: JobRecord }>('/api/employer/jobs', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: clampString(jTitle, 140),
+          companyName: clampString(employerProfile?.companyName || compName, 140),
+          companyDescription: clampString(employerProfile?.description || '', 1200),
+          destinationCountry: clampString(jCountry, 80),
+          location: clampString(locationStr, 120),
+          city: clampString(jCity, 80),
+          category: clampString(jCategory, 80),
+          industry: clampString(jIndustry, 80),
+          workMode: jWorkMode,
+          salaryLabel: clampString(jSalaryLabel || '', 80),
+          currency: clampString(jCurrency || 'USD', 10),
+          employmentType: clampString(jEmpType, 40),
+          vacancies: Math.max(1, Math.min(500, Number(jVacancies) || 1)),
+          experienceLevel: clampString(jExpLevel, 60),
+          qualifications: clampString(jQuals, 1200),
+          requiredDocuments: clampString(jReqDocs, 600),
+          shortDescription: clampString(jDescription.slice(0, 220), 280),
+          description: clampString(jDescription, 3000),
+          responsibilities: clampString(jResponsibilities, 2000),
+          benefits: clampString(jBenefits, 1500),
+          deadline: clampString(jDeadline || 'Open until filled', 30),
+          visaSponsorship: jVisa,
+          relocationAssistance: jRelocation,
+          verifiedEmployer: true,
+          isSample: false,
+          isExternal: false,
+          sourceName: 'Verified Employer',
+          tintKey: 'sage',
+        }),
       });
 
       void notifyTelegramApplicant({
         eventType: 'job_submitted',
-        applicantId: firebaseUser.uid,
+        applicantId: currentUser.uid,
         fullName: employerProfile?.contactName || userRecord?.fullName || 'Employer',
         companyName: employerProfile?.companyName || compName,
         country: jCountry,
         email: employerProfile?.contactEmail || userRecord?.email || '',
-        jobId,
+        jobId: res.job.id,
         jobTitle: clampString(jTitle, 140),
         privacyConsent: true,
-        dedupeKey: `job_submitted:${jobId}`,
+        dedupeKey: `job_submitted:${res.job.id}`,
       });
 
       setJTitle('');
@@ -533,11 +463,7 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
       setFeedback('Vacancy submitted for review! It will be published publicly after owner approval.');
       setTab('listings');
     } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.CREATE, `jobs/${jobId}`);
-      } catch (wrapped) {
-        setError(extractSafeErrorMessage(wrapped));
-      }
+      setError(formatErrorMessage(err));
     } finally {
       setPostingJob(false);
     }
@@ -570,7 +496,7 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
 
   const handleSaveEditedJob = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser || !isApproved || !editingJob) return;
+    if (!currentUser || !isApproved || !editingJob) return;
     if (eTitle.trim().length < 3) {
       setError('Job title must be at least 3 characters.');
       return;
@@ -579,40 +505,38 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
     setError('');
     try {
       const locationStr = eCity.trim() ? `${eCity.trim()}, ${eCountry}` : eCountry;
-      await updateDoc(doc(db, 'jobs', editingJob.id), {
-        title: clampString(eTitle, 140),
-        destinationCountry: clampString(eCountry, 80),
-        location: clampString(locationStr, 120),
-        city: clampString(eCity, 80),
-        category: clampString(eCategory, 80),
-        industry: clampString(eIndustry, 80),
-        workMode: eWorkMode,
-        salaryLabel: clampString(eSalaryLabel || '', 80),
-        currency: clampString(eCurrency || 'USD', 10),
-        employmentType: clampString(eEmpType, 40),
-        vacancies: Math.max(1, Math.min(500, Number(eVacancies) || 1)),
-        experienceLevel: clampString(eExpLevel, 60),
-        qualifications: clampString(eQuals, 1200),
-        requiredDocuments: clampString(eReqDocs, 600),
-        shortDescription: clampString(eDescription.slice(0, 220), 280),
-        description: clampString(eDescription, 3000),
-        responsibilities: clampString(eResponsibilities, 2000),
-        benefits: clampString(eBenefits, 1500),
-        deadline: clampString(eDeadline || 'Open until filled', 30),
-        visaSponsorship: eVisa,
-        relocationAssistance: eRelocation,
-        updatedAt: serverTimestamp(),
+      await apiRequest(`/api/employer/jobs/${encodeURIComponent(editingJob.id)}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          title: clampString(eTitle, 140),
+          destinationCountry: clampString(eCountry, 80),
+          location: clampString(locationStr, 120),
+          city: clampString(eCity, 80),
+          category: clampString(eCategory, 80),
+          industry: clampString(eIndustry, 80),
+          workMode: eWorkMode,
+          salaryLabel: clampString(eSalaryLabel || '', 80),
+          currency: clampString(eCurrency || 'USD', 10),
+          employmentType: clampString(eEmpType, 40),
+          vacancies: Math.max(1, Math.min(500, Number(eVacancies) || 1)),
+          experienceLevel: clampString(eExpLevel, 60),
+          qualifications: clampString(eQuals, 1200),
+          requiredDocuments: clampString(eReqDocs, 600),
+          shortDescription: clampString(eDescription.slice(0, 220), 280),
+          description: clampString(eDescription, 3000),
+          responsibilities: clampString(eResponsibilities, 2000),
+          benefits: clampString(eBenefits, 1500),
+          deadline: clampString(eDeadline || 'Open until filled', 30),
+          visaSponsorship: eVisa,
+          relocationAssistance: eRelocation,
+        }),
       });
       setEditingJob(null);
       await loadEmployerData();
       if (onJobsChanged) await onJobsChanged();
       setFeedback('Job listing updated.');
     } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.UPDATE, `jobs/${editingJob.id}`);
-      } catch (wrapped) {
-        setError(extractSafeErrorMessage(wrapped));
-      }
+      setError(formatErrorMessage(err));
     } finally {
       setSavingEditJob(false);
     }
@@ -621,30 +545,32 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
   const handleCloseJob = async (jobId: string) => {
     setError('');
     try {
-      await updateDoc(doc(db, 'jobs', jobId), {
-        approvalStatus: 'closed',
-        updatedAt: serverTimestamp(),
+      await apiRequest(`/api/employer/jobs/${encodeURIComponent(jobId)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ approvalStatus: 'closed' }),
       });
       await loadEmployerData();
       if (onJobsChanged) await onJobsChanged();
       setFeedback('Job listing closed.');
     } catch (err) {
-      setError(extractSafeErrorMessage(err));
+      setError(formatErrorMessage(err));
     }
   };
 
   const handleUpdateApplicationStatus = async (app: ApplicationRecord, status: ApplicationStatus, note?: string) => {
     setError('');
     try {
-      await updateDoc(doc(db, 'applications', app.id), {
-        status,
-        employerNotes: clampString(note !== undefined ? note : app.employerNotes || '', 1000),
-        updatedAt: serverTimestamp(),
+      await apiRequest(`/api/employer/applications/${encodeURIComponent(app.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          status,
+          employerNotes: clampString(note !== undefined ? note : app.employerNotes || '', 1000),
+        }),
       });
       await loadEmployerData();
       setFeedback(`Updated ${app.seekerName}'s status to ${formatApplicationStatus(status)}.`);
     } catch (err) {
-      setError(extractSafeErrorMessage(err));
+      setError(formatErrorMessage(err));
     }
   };
 
@@ -667,12 +593,14 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
         draftInterviewDate.trim() && (app.status === 'submitted' || app.status === 'under_review' || app.status === 'shortlisted')
           ? 'interview_scheduled'
           : app.status;
-      await updateDoc(doc(db, 'applications', app.id), {
-        status: nextStatus,
-        interviewDate: clampString(draftInterviewDate, 80),
-        interviewNotes: clampString(draftInterviewNotes, 600),
-        employerNotes: clampString(draftEmployerNotes, 1000),
-        updatedAt: serverTimestamp(),
+      await apiRequest(`/api/employer/applications/${encodeURIComponent(app.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          status: nextStatus,
+          interviewDate: clampString(draftInterviewDate, 80),
+          interviewNotes: clampString(draftInterviewNotes, 600),
+          employerNotes: clampString(draftEmployerNotes, 1000),
+        }),
       });
       setEditingAppId(null);
       await loadEmployerData();
@@ -682,7 +610,7 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
           : `Notes saved for ${app.seekerName}.`
       );
     } catch (err) {
-      setError(extractSafeErrorMessage(err));
+      setError(formatErrorMessage(err));
     } finally {
       setSavingAppDetails(false);
     }
@@ -697,29 +625,23 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
 
   const handleSendApplicantMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser || !userRecord || !msgTargetApp) return;
+    if (!currentUser || !userRecord || !msgTargetApp) return;
     if (appMsgSubject.trim().length < 2 || appMsgBody.trim().length < 2) {
       setError('Please enter a subject and message.');
       return;
     }
     setSendingAppMsg(true);
     setError('');
-    const msgId = makeUniqueId('msg');
     try {
-      await setDoc(doc(db, 'messages', msgId), {
-        id: msgId,
-        senderId: firebaseUser.uid,
-        senderName: clampString(employerProfile?.companyName || userRecord.fullName, 120),
-        senderEmail: clampString(userRecord.email, 160),
-        senderPhone: clampString(employerProfile?.contactPhone || '', 30),
-        senderRole: 'employer',
-        recipientId: msgTargetApp.seekerId,
-        subject: clampString(appMsgSubject, 180),
-        body: clampString(appMsgBody, 3000),
-        read: false,
-        status: 'open',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+      await apiRequest('/api/employer/messages', {
+        method: 'POST',
+        body: JSON.stringify({
+          senderName: clampString(employerProfile?.companyName || userRecord.fullName, 120),
+          senderPhone: clampString(employerProfile?.contactPhone || '', 30),
+          recipientId: msgTargetApp.seekerId,
+          subject: clampString(appMsgSubject, 180),
+          body: clampString(appMsgBody, 3000),
+        }),
       });
       const targetName = msgTargetApp.seekerName;
       setMsgTargetApp(null);
@@ -728,7 +650,7 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
       await loadEmployerData();
       setFeedback(`Message sent to ${targetName}.`);
     } catch (err) {
-      setError(extractSafeErrorMessage(err));
+      setError(formatErrorMessage(err));
     } finally {
       setSendingAppMsg(false);
     }
@@ -736,32 +658,26 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
 
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser || !userRecord || !msgSubject.trim() || !msgBody.trim()) return;
+    if (!currentUser || !userRecord || !msgSubject.trim() || !msgBody.trim()) return;
     setSendingMsg(true);
     setError('');
-    const msgId = makeUniqueId('msg');
     try {
-      await setDoc(doc(db, 'messages', msgId), {
-        id: msgId,
-        senderId: firebaseUser.uid,
-        senderName: clampString(employerProfile?.companyName || userRecord.fullName, 120),
-        senderEmail: clampString(userRecord.email, 160),
-        senderPhone: clampString(employerProfile?.contactPhone || '', 30),
-        senderRole: 'employer',
-        recipientId: 'admin',
-        subject: clampString(msgSubject, 180),
-        body: clampString(msgBody, 3000),
-        read: false,
-        status: 'open',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+      await apiRequest('/api/employer/messages', {
+        method: 'POST',
+        body: JSON.stringify({
+          senderName: clampString(employerProfile?.companyName || userRecord.fullName, 120),
+          senderPhone: clampString(employerProfile?.contactPhone || '', 30),
+          recipientId: 'admin',
+          subject: clampString(msgSubject, 180),
+          body: clampString(msgBody, 3000),
+        }),
       });
       setMsgSubject('');
       setMsgBody('');
       await loadEmployerData();
       setFeedback('Message sent to the Terralink Careers verification desk.');
     } catch (err) {
-      setError(extractSafeErrorMessage(err));
+      setError(formatErrorMessage(err));
     } finally {
       setSendingMsg(false);
     }
@@ -1474,7 +1390,7 @@ export function EmployerDashboard({ onJobsChanged }: { onJobsChanged?: () => Pro
                   <p className="text-sm text-[#777078]">No messages yet.</p>
                 ) : (
                   myMessages.map((m) => {
-                    const isIncoming = m.recipientId === firebaseUser?.uid;
+                    const isIncoming = m.recipientId === currentUser?.uid;
                     return (
                       <div
                         key={m.id}

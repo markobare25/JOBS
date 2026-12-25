@@ -1,6 +1,4 @@
-import { doc, getDoc } from 'firebase/firestore';
 import type { CompanyDirectoryRecord, JobRecord } from '../types';
-import { db } from './firebase';
 import {
   convertUsdAmount,
   DEFAULT_FALLBACK_RATES,
@@ -302,49 +300,10 @@ export async function fetchExchangeRates(
     );
   }
 
-  // Tier 2: Firestore cached or admin-maintained rates (exchange_rates/latest)
-  try {
-    const snap = await getDoc(doc(db, 'exchange_rates', 'latest'));
-    if (snap.exists()) {
-      const data = snap.data() as { rates?: Record<string, number>; provider?: string; updatedAt?: string };
-      if (data.rates && typeof data.rates === 'object') {
-        const updatedAt = data.updatedAt || new Date().toISOString();
-        saveCachedFxToStorage({
-          base: 'USD',
-          provider: data.provider || 'Firestore Cache',
-          source: 'firestore',
-          updatedAt,
-          rates: data.rates,
-        });
-        return buildResponse(data.rates, data.provider || 'Firestore Cache', 'firestore', updatedAt);
-      }
-    }
-  } catch {
-    // Continue to browser cache & fallback
-  }
-
-  // Tier 3: Browser localStorage last retrieved rates
+  // Tier 2: Browser localStorage last retrieved rates
   const cached = loadCachedFxFromStorage();
   if (cached && cached.rates && Object.keys(cached.rates).length > 0) {
     return buildResponse(cached.rates, cached.provider, 'cached', cached.updatedAt);
-  }
-
-  // Tier 4: Admin fallback doc in Firestore, then baseline fallback table
-  try {
-    const fallbackSnap = await getDoc(doc(db, 'exchange_rates', 'fallback'));
-    if (fallbackSnap.exists()) {
-      const data = fallbackSnap.data() as { rates?: Record<string, number>; updatedAt?: string };
-      if (data.rates && typeof data.rates === 'object') {
-        return buildResponse(
-          { ...DEFAULT_FALLBACK_RATES, ...data.rates },
-          'Admin Fallback Table',
-          'fallback',
-          data.updatedAt || new Date().toISOString()
-        );
-      }
-    }
-  } catch {
-    // Fall through to baseline constants
   }
 
   return buildResponse(

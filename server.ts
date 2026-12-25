@@ -5,6 +5,7 @@ import express, { NextFunction, Request, Response } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
+import { registerAuthAndDbRoutes } from './server/authDb.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1802,6 +1803,7 @@ async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '1mb' }));
+  registerAuthAndDbRoutes(app);
   if (!externalCache) {
     externalCache = loadSeedCacheFromDisk();
     if (externalCache) {

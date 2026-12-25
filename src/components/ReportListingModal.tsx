@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
 import { Flag, Loader2, ShieldAlert, X } from 'lucide-react';
-import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { reportSuspiciousListing } from '../lib/api';
-import { db } from '../lib/firebase';
-import { clampString, makeUniqueId } from '../lib/validation';
+import { apiRequest } from '../lib/backend';
+import { clampString } from '../lib/validation';
 
 interface ReportListingModalProps {
   open: boolean;
@@ -57,17 +56,15 @@ export function ReportListingModal({
 
       if (reporterId) {
         try {
-          const reportId = makeUniqueId('rpt');
-          await setDoc(doc(db, 'listing_reports', reportId), {
-            id: reportId,
-            reporterId,
-            opportunityId: clampString(opportunityId, 160),
-            opportunityTitle: clampString(opportunityTitle, 180),
-            sourceName: clampString(sourceName || 'Platform', 80),
-            reason: clampString(reason, 120),
-            details: clampString(details, 1000),
-            status: 'open',
-            createdAt: serverTimestamp(),
+          await apiRequest('/api/listing-reports', {
+            method: 'POST',
+            body: JSON.stringify({
+              opportunityId: clampString(opportunityId, 160),
+              opportunityTitle: clampString(opportunityTitle, 180),
+              sourceName: clampString(sourceName || 'Platform', 80),
+              reason: clampString(reason, 120),
+              details: clampString(details, 1000),
+            }),
           });
         } catch {
           // Server Telegram report already recorded

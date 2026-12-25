@@ -1,6 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { CheckCircle2, FileUp, Loader2, Lock, ShieldCheck } from 'lucide-react';
 import {
   AFRICAN_COUNTRIES,
@@ -9,8 +7,8 @@ import {
   JobSeekerProfile,
 } from '../types';
 import { useAuth } from '../context/AuthContext';
-import { db, extractSafeErrorMessage, handleFirestoreError, OperationType, storage } from '../lib/firebase';
-import { clampString, makeUniqueId } from '../lib/validation';
+import { apiRequest, formatErrorMessage } from '../lib/backend';
+import { clampString } from '../lib/validation';
 import { notifyTelegramApplicant } from '../lib/api';
 
 interface SeekerProfileFormProps {
@@ -28,7 +26,7 @@ const ALLOWED_MIME_TYPES = [
 ];
 
 export function SeekerProfileForm({ onSubmitted, pendingJobTitle }: SeekerProfileFormProps) {
-  const { firebaseUser, isDemoMode, userRecord, seekerProfile, setLocalSeekerProfile, updateDemoUserRecord, refreshUserState } = useAuth();
+  const { currentUser, userRecord, seekerProfile, setLocalSeekerProfile, refreshUserState } = useAuth();
 
   const [fullName, setFullName] = useState(seekerProfile?.fullName || '');
   const [dateOfBirth, setDateOfBirth] = useState(seekerProfile?.dateOfBirth || '');
@@ -106,7 +104,7 @@ export function SeekerProfileForm({ onSubmitted, pendingJobTitle }: SeekerProfil
     file: File | undefined,
     docType: 'cv' | 'certificate' | 'license' | 'passport'
   ) => {
-    if (!file || (!firebaseUser && !isDemoMode)) return;
+    if (!file || !currentUser) return;
     setError('');
 
     if (file.size > MAX_UPLOAD_BYTES) {
@@ -118,47 +116,17 @@ export function SeekerProfileForm({ onSubmitted, pendingJobTitle }: SeekerProfil
       return;
     }
 
-    if (isDemoMode) {
-      if (docType === 'cv') {
-        setCvFileName(file.name);
-        setCvUrl('');
-      }
-      setUploadedStatus((prev) => ({
-        ...prev,
-        [docType]: `Demo reference saved: ${file.name}`,
-      }));
-      return;
-    }
-    if (!firebaseUser) return;
-
     setUploadingDoc(docType);
-    const docId = makeUniqueId(docType);
-    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 140);
-    const storagePath = `users/${firebaseUser.uid}/documents/${docId}_${safeName}`;
-    let downloadUrl = '';
-
     try {
-      const storageRef = ref(storage, storagePath);
-      await uploadBytes(storageRef, file, { contentType: file.type || 'application/octet-stream' });
-      downloadUrl = await getDownloadURL(storageRef);
-    } catch {
-      // Storage bucket may require manual setup; still record document metadata securely
-      downloadUrl = '';
-    }
-
-    try {
-      await setDoc(doc(db, 'documents', docId), {
-        id: docId,
-        ownerId: firebaseUser.uid,
-        ownerName: clampString(fullName || userRecord?.fullName || 'Candidate', 120),
-        docType,
-        fileName: clampString(file.name, 200),
-        mimeType: clampString(file.type || 'application/octet-stream', 100),
-        sizeBytes: file.size,
-        storagePath: downloadUrl ? storagePath : '',
-        downloadUrl,
-        status: 'uploaded',
-        createdAt: serverTimestamp(),
+      await apiRequest('/api/documents', {
+        method: 'POST',
+        body: JSON.stringify({
+          ownerName: clampString(fullName || userRecord?.fullName || 'Candidate', 120),
+          docType,
+          fileName: clampString(file.name, 200),
+          mimeType: clampString(file.type || 'application/octet-stream', 100),
+          sizeBytes: file.size,
+        }),
       });
 
       if (docType === 'certificate') {
@@ -169,10 +137,10 @@ export function SeekerProfileForm({ onSubmitted, pendingJobTitle }: SeekerProfil
       }
       if (docType === 'cv') {
         setCvFileName(file.name);
-        setCvUrl(downloadUrl);
+        setCvUrl('');
         void notifyTelegramApplicant({
           eventType: 'cv_uploaded',
-          applicantId: firebaseUser.uid,
+          applicantId: currentUser.uid,
           fullName: clampString(fullName || userRecord?.fullName || 'Candidate', 120),
           country: clampString(countryOfResidence || '', 80),
           phone: clampString(phone, 30),
@@ -180,18 +148,16 @@ export function SeekerProfileForm({ onSubmitted, pendingJobTitle }: SeekerProfil
           preferredJob: clampString(preferredJobTitle, 120),
           cvUpdated: true,
           privacyConsent: true,
-          dedupeKey: `cv_uploaded:${firebaseUser.uid}:${Date.now().toString(36)}`,
+          dedupeKey: `cv_uploaded:${currentUser.uid}:${Date.now().toString(36)}`,
         });
       }
 
       setUploadedStatus((prev) => ({
         ...prev,
-        [docType]: downloadUrl
-          ? `Uploaded: ${file.name}`
-          : `Saved reference: ${file.name} (enable Firebase Storage to store binary file)`,
+        [docType]: `Saved reference: ${file.name}`,
       }));
     } catch (err) {
-      setError(extractSafeErrorMessage(err));
+      setError(formatErrorMessage(err));
     } finally {
       setUploadingDoc(null);
     }
@@ -199,7 +165,7 @@ export function SeekerProfileForm({ onSubmitted, pendingJobTitle }: SeekerProfil
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser && !isDemoMode) return;
+    if (!currentUser) return;
     setError('');
     setSuccess('');
 
@@ -225,9 +191,7 @@ export function SeekerProfileForm({ onSubmitted, pendingJobTitle }: SeekerProfil
     }
 
     setSaving(true);
-    const activeUid = firebaseUser?.uid || userRecord?.uid || 'demo-seeker-001';
     const payload = {
-      uid: activeUid,
       fullName: clampString(fullName, 120),
       dateOfBirth: clampString(dateOfBirth, 20),
       gender: clampString(gender, 32),
@@ -256,54 +220,19 @@ export function SeekerProfileForm({ onSubmitted, pendingJobTitle }: SeekerProfil
       academicCertificatesFileName: clampString(academicCertName, 200),
       professionalCertificatesFileName: clampString(professionalCertName, 200),
       passportNoticeAccepted,
-      createdAt: seekerProfile?.createdAt || serverTimestamp(),
-      updatedAt: serverTimestamp(),
     };
 
-    if (isDemoMode) {
-      setLocalSeekerProfile(payload as unknown as JobSeekerProfile);
-      updateDemoUserRecord({
-        fullName: clampString(fullName, 120),
-        country: clampString(countryOfResidence, 80),
-        profileCompleted: true,
-      });
-      setSaving(false);
-      setSuccess('Profile saved in Demo Mode! Redirecting to fee preview...');
-      setTimeout(() => onSubmitted(), 600);
-      return;
-    }
-    if (!firebaseUser) {
-      setSaving(false);
-      return;
-    }
-
     try {
-      await setDoc(doc(db, 'job_seekers', firebaseUser.uid), payload);
-      await updateDoc(doc(db, 'users', firebaseUser.uid), {
-        fullName: clampString(fullName, 120),
-        country: clampString(countryOfResidence, 80),
-        profileCompleted: true,
-        updatedAt: serverTimestamp(),
+      const res = await apiRequest<{ ok: boolean; seekerProfile: JobSeekerProfile }>('/api/profile/seeker', {
+        method: 'PUT',
+        body: JSON.stringify(payload),
       });
+      setLocalSeekerProfile(res.seekerProfile);
 
-      const notifId = makeUniqueId('notif');
-      await setDoc(doc(db, 'notifications', notifId), {
-        id: notifId,
-        userId: firebaseUser.uid,
-        title: 'Employment profile submitted',
-        body: 'Your profile is saved. Complete your registration fee step (where applicable) to unlock job applications.',
-        type: 'profile',
-        read: false,
-        createdAt: serverTimestamp(),
-      });
-
-      setLocalSeekerProfile(payload as unknown as JobSeekerProfile);
-
-      // Notify recruitment owner via server-side Telegram bot (never sends passwords or passport files)
       const isUpdate = Boolean(seekerProfile);
       void notifyTelegramApplicant({
         eventType: isUpdate ? 'profile_updated' : 'profile_completed',
-        applicantId: firebaseUser.uid,
+        applicantId: currentUser.uid,
         fullName: payload.fullName,
         country: payload.countryOfResidence,
         phone: payload.phone,
@@ -316,19 +245,15 @@ export function SeekerProfileForm({ onSubmitted, pendingJobTitle }: SeekerProfil
         cvUpdated: Boolean(cvFileName && cvFileName !== seekerProfile?.cvFileName),
         privacyConsent: true,
         dedupeKey: isUpdate
-          ? `profile_updated:${firebaseUser.uid}:${Date.now().toString(36)}`
-          : `profile_completed:${firebaseUser.uid}`,
+          ? `profile_updated:${currentUser.uid}:${Date.now().toString(36)}`
+          : `profile_completed:${currentUser.uid}`,
       });
 
       await refreshUserState();
       setSuccess('Profile saved! Redirecting you to registration fee activation...');
       setTimeout(() => onSubmitted(), 650);
     } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.WRITE, `job_seekers/${firebaseUser.uid}`);
-      } catch (wrapped) {
-        setError(extractSafeErrorMessage(wrapped));
-      }
+      setError(formatErrorMessage(err));
     } finally {
       setSaving(false);
     }

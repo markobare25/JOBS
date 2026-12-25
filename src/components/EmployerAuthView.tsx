@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ArrowLeft, Briefcase, Eye, EyeOff, Loader2, ShieldCheck } from 'lucide-react';
 import { AFRICAN_COUNTRIES, INTERNATIONAL_COUNTRIES } from '../types';
 import { useAuth } from '../context/AuthContext';
-import { extractSafeErrorMessage } from '../lib/firebase';
+import { formatErrorMessage } from '../lib/backend';
 import { isSafeHttpUrl, isValidEmail, isValidPassword, isValidPhone } from '../lib/validation';
 
 interface EmployerAuthViewProps {
@@ -63,10 +63,10 @@ export function EmployerAuthView({
       }
       setSubmitting(true);
       try {
-        await sendResetEmail(email.trim());
-        setMessage('Password reset email sent. Check your inbox.');
+        const res = await sendResetEmail(email.trim());
+        setMessage(res.message || 'Password reset request received. Please check your inbox or contact an administrator for a reset code.');
       } catch (err) {
-        setError(extractSafeErrorMessage(err));
+        setError(formatErrorMessage(err));
       } finally {
         setSubmitting(false);
       }
@@ -83,7 +83,7 @@ export function EmployerAuthView({
         await loginWithEmail(email.trim(), password);
         onSuccess();
       } catch (err) {
-        setError(extractSafeErrorMessage(err));
+        setError(formatErrorMessage(err));
       } finally {
         setSubmitting(false);
       }
@@ -152,7 +152,7 @@ export function EmployerAuthView({
       });
       onSuccess();
     } catch (err) {
-      setError(extractSafeErrorMessage(err));
+      setError(formatErrorMessage(err));
     } finally {
       setSubmitting(false);
     }

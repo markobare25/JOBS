@@ -1,4 +1,4 @@
-import type { Timestamp } from 'firebase/firestore';
+export type DateValue = string | { toDate?: () => Date; toMillis?: () => number } | null;
 
 export type UserRole = 'job_seeker' | 'employer' | 'admin';
 export type AccountStatus = 'active' | 'suspended' | 'pending_review';
@@ -29,10 +29,11 @@ export interface UserRecord {
   accountStatus: AccountStatus;
   profileCompleted: boolean;
   paymentStatus: PaymentStatus;
+  emailVerified?: boolean;
   suspendedReason?: string;
-  lastLoginAt?: Timestamp;
-  createdAt?: Timestamp;
-  updatedAt?: Timestamp;
+  lastLoginAt?: DateValue;
+  createdAt?: DateValue;
+  updatedAt?: DateValue;
 }
 
 export interface AdminRoleRecord {
@@ -43,46 +44,8 @@ export interface AdminRoleRecord {
   active: boolean;
   grantedByUid?: string;
   grantedByEmail?: string;
-  grantedAt?: Timestamp;
+  grantedAt?: DateValue;
 }
-
-export type DemoRole = 'job_seeker' | 'hirer';
-
-export interface DemoUserProfile {
-  id: string;
-  fullName: string;
-  company?: string;
-  email: string;
-  country: string;
-  phoneCode: string;
-  phoneNumber: string;
-  role: DemoRole;
-  isDemo: true;
-}
-
-export const DEMO_USERS: Record<DemoRole, DemoUserProfile> = {
-  job_seeker: {
-    id: 'demo-seeker-001',
-    fullName: 'Maxx Roy',
-    email: 'seeker@terralinkdemo.com',
-    country: 'Kenya',
-    phoneCode: '+254',
-    phoneNumber: '7316464646',
-    role: 'job_seeker',
-    isDemo: true,
-  },
-  hirer: {
-    id: 'demo-hirer-001',
-    fullName: 'Terralink Hiring Team',
-    company: 'Terralink Careers',
-    email: 'hirer@terralinkdemo.com',
-    country: 'Kenya',
-    phoneCode: '+254',
-    phoneNumber: '700000000',
-    role: 'hirer',
-    isDemo: true,
-  },
-};
 
 export interface JobSeekerProfile {
   uid: string;
@@ -114,8 +77,8 @@ export interface JobSeekerProfile {
   academicCertificatesFileName?: string;
   professionalCertificatesFileName?: string;
   passportNoticeAccepted?: boolean;
-  createdAt?: Timestamp;
-  updatedAt?: Timestamp;
+  createdAt?: DateValue;
+  updatedAt?: DateValue;
 }
 
 export interface EmployerProfile {
@@ -137,8 +100,8 @@ export interface EmployerProfile {
   verified: boolean;
   approvalStatus: EmployerApprovalStatus;
   verificationNotes?: string;
-  createdAt?: Timestamp;
-  updatedAt?: Timestamp;
+  createdAt?: DateValue;
+  updatedAt?: DateValue;
 }
 
 export interface CompanyVerificationRecord {
@@ -162,8 +125,8 @@ export interface CompanyVerificationRecord {
   otherDocUrl?: string;
   status: 'pending' | 'approved' | 'rejected';
   reviewerNotes?: string;
-  createdAt?: Timestamp | string;
-  updatedAt?: Timestamp | string;
+  createdAt?: DateValue | string;
+  updatedAt?: DateValue | string;
 }
 
 export interface JobRecord {
@@ -209,8 +172,8 @@ export interface JobRecord {
   approvalStatus: ApprovalStatus;
   tintKey?: TintKey;
   imageKey?: string;
-  createdAt?: Timestamp | string;
-  updatedAt?: Timestamp | string;
+  createdAt?: DateValue | string;
+  updatedAt?: DateValue | string;
 }
 
 export interface CourseRecord {
@@ -229,7 +192,7 @@ export interface CourseRecord {
   lastVerifiedAt?: string;
   isPortal?: boolean;
   active: boolean;
-  createdAt?: Timestamp | string;
+  createdAt?: DateValue | string;
 }
 
 export interface ScholarshipRecord {
@@ -248,7 +211,7 @@ export interface ScholarshipRecord {
   scholarshipType?: 'Government' | 'Foundation / International' | 'University';
   isPortal?: boolean;
   active: boolean;
-  createdAt?: Timestamp | string;
+  createdAt?: DateValue | string;
 }
 
 export interface CompanyDirectoryRecord {
@@ -265,7 +228,7 @@ export interface CompanyDirectoryRecord {
   verified: boolean;
   isExternal?: boolean;
   sourceName?: string;
-  updatedAt?: Timestamp | string;
+  updatedAt?: DateValue | string;
 }
 
 export interface SavedOpportunityRecord {
@@ -278,7 +241,7 @@ export interface SavedOpportunityRecord {
   country: string;
   url?: string;
   sourceName?: string;
-  createdAt?: Timestamp | string;
+  createdAt?: DateValue | string;
 }
 
 export interface ListingReportRecord {
@@ -290,7 +253,7 @@ export interface ListingReportRecord {
   reason: string;
   details?: string;
   status: 'open' | 'reviewed' | 'resolved';
-  createdAt?: Timestamp | string;
+  createdAt?: DateValue | string;
 }
 
 export interface ApplicationRecord {
@@ -315,8 +278,8 @@ export interface ApplicationRecord {
   interviewDate?: string;
   interviewNotes?: string;
   employerNotes?: string;
-  createdAt?: Timestamp;
-  updatedAt?: Timestamp;
+  createdAt?: DateValue;
+  updatedAt?: DateValue;
 }
 
 export interface PaymentRecord {
@@ -341,9 +304,9 @@ export interface PaymentRecord {
   adminNote?: string;
   reviewedByUid?: string;
   reviewedByEmail?: string;
-  reviewedAt?: Timestamp;
-  createdAt?: Timestamp;
-  updatedAt?: Timestamp;
+  reviewedAt?: DateValue;
+  createdAt?: DateValue;
+  updatedAt?: DateValue;
 }
 
 export interface MessageRecord {
@@ -359,8 +322,8 @@ export interface MessageRecord {
   read: boolean;
   status: 'open' | 'replied' | 'resolved' | 'archived';
   adminReply?: string;
-  createdAt?: Timestamp;
-  updatedAt?: Timestamp;
+  createdAt?: DateValue;
+  updatedAt?: DateValue;
 }
 
 export interface NotificationRecord {
@@ -370,7 +333,7 @@ export interface NotificationRecord {
   body: string;
   type: 'account' | 'profile' | 'payment' | 'job' | 'application' | 'interview' | 'message' | 'verification';
   read: boolean;
-  createdAt?: Timestamp;
+  createdAt?: DateValue;
 }
 
 export interface DocumentRecord {
@@ -384,7 +347,7 @@ export interface DocumentRecord {
   storagePath?: string;
   downloadUrl?: string;
   status: 'uploaded' | 'verified' | 'flagged';
-  createdAt?: Timestamp;
+  createdAt?: DateValue;
 }
 
 export interface VisaServiceRecord {
@@ -395,7 +358,7 @@ export interface VisaServiceRecord {
   feeDisclosure: string;
   refundPolicy: string;
   active: boolean;
-  updatedAt?: Timestamp;
+  updatedAt?: DateValue;
 }
 
 export interface PlatformSettings {
@@ -410,7 +373,7 @@ export interface PlatformSettings {
   faqsText?: string;
   termsText?: string;
   privacyText?: string;
-  updatedAt?: Timestamp;
+  updatedAt?: DateValue;
 }
 
 export interface AuditLogRecord {
@@ -421,7 +384,7 @@ export interface AuditLogRecord {
   targetType: string;
   targetId: string;
   details?: string;
-  createdAt?: Timestamp;
+  createdAt?: DateValue;
 }
 
 export interface CountryInfo {

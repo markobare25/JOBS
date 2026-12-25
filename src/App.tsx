@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { collection, getDocs, limit, query, where } from 'firebase/firestore';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -20,9 +19,8 @@ import {
   PENDING_APPLY_SCHOLARSHIP_KEY,
   SeekerDashboard,
 } from './components/SeekerDashboard';
-import { HirerDemoDashboard } from './components/HirerDemoDashboard';
 import { FloatingWhatsApp } from './components/FloatingWhatsApp';
-import { db } from './lib/firebase';
+import { apiRequest } from './lib/backend';
 import {
   buildHomepageSections,
   computeDatabaseStats,
@@ -79,7 +77,7 @@ function pathForRoute(view: PublicView, mode: 'login' | 'register', tab: Discove
 }
 
 function AppContent() {
-  const { firebaseUser, demoUser, userRecord, platformSettings, authReady, profileError, isSuspended, refreshUserState, logout } = useAuth();
+  const { currentUser, userRecord, platformSettings, authReady, profileError, isSuspended, refreshUserState, logout } = useAuth();
   const initialRoute = readRouteFromLocation();
   const [publicView, setPublicView] = useState<PublicView>(initialRoute.view);
   const [authMode, setAuthMode] = useState<'login' | 'register'>(initialRoute.mode);
@@ -96,10 +94,10 @@ function AppContent() {
   // Offline-first pre-populated database + verified Firestore jobs
   const [seededJobs, setSeededJobs] = useState<JobRecord[]>([]);
   const [seedCompanies, setSeedCompanies] = useState<CompanyDirectoryRecord[]>([]);
-  const [firestoreJobs, setFirestoreJobs] = useState<JobRecord[]>([]);
+  const [serverJobs, setServerJobs] = useState<JobRecord[]>([]);
   const [jobsLoading, setJobsLoading] = useState<boolean>(true);
-  const [scholarships, setScholarships] = useState<ScholarshipRecord[]>([]);
-  const [companies, setCompanies] = useState<CompanyDirectoryRecord[]>([]);
+  const [scholarships] = useState<ScholarshipRecord[]>([]);
+  const [companies] = useState<CompanyDirectoryRecord[]>([]);
 
   const navigate = useCallback(
     (view: PublicView, mode: 'login' | 'register' = authMode, tab: DiscoveryTab = opportunityTab) => {
@@ -127,14 +125,15 @@ function AppContent() {
 
   useEffect(() => {
     if (
-      (demoUser || (firebaseUser && userRecord)) &&
+      currentUser &&
+      userRecord &&
       ['/login', '/register', '/employer/login', '/employer/register', '/employer/auth'].includes(
         window.location.pathname.toLowerCase()
       )
     ) {
       window.history.replaceState({}, '', '/');
     }
-  }, [demoUser, firebaseUser, userRecord]);
+  }, [currentUser, userRecord]);
 
   const loadSeedDataset = useCallback(async () => {
     setJobsLoading(true);
@@ -149,37 +148,21 @@ function AppContent() {
 
   const loadApprovedJobs = useCallback(async () => {
     try {
-      const q = query(collection(db, 'jobs'), where('approvalStatus', '==', 'approved'), limit(500));
-      const snap = await getDocs(q);
-      const liveJobs = snap.docs.map((d) => d.data() as JobRecord);
-      setFirestoreJobs(liveJobs);
+      const res = await apiRequest<{ jobs: JobRecord[] }>('/api/public/jobs');
+      setServerJobs(Array.isArray(res.jobs) ? res.jobs : []);
     } catch {
-      // Pre-populated dataset ensures jobs remain available even if Firestore read is offline
-    }
-  }, []);
-
-  const loadPublicCollections = useCallback(async () => {
-    try {
-      const [sSnap, coSnap] = await Promise.all([
-        getDocs(query(collection(db, 'scholarships'), where('active', '==', true), limit(50))).catch(() => null),
-        getDocs(query(collection(db, 'companies'), where('verified', '==', true), limit(50))).catch(() => null),
-      ]);
-      if (sSnap) setScholarships(sSnap.docs.map((d) => d.data() as ScholarshipRecord));
-      if (coSnap) setCompanies(coSnap.docs.map((d) => d.data() as CompanyDirectoryRecord));
-    } catch {
-      // Optional collections fall back to official portals & bundled companies
+      // Pre-populated dataset ensures jobs remain available
     }
   }, []);
 
   useEffect(() => {
     void loadSeedDataset();
     void loadApprovedJobs();
-    void loadPublicCollections();
-  }, [loadSeedDataset, loadApprovedJobs, loadPublicCollections]);
+  }, [loadSeedDataset, loadApprovedJobs]);
 
   const allJobs = useMemo(
-    () => mergeJobDatabases(firestoreJobs, seededJobs),
-    [firestoreJobs, seededJobs]
+    () => mergeJobDatabases(serverJobs, seededJobs),
+    [serverJobs, seededJobs]
   );
 
   const stats = useMemo(
@@ -255,7 +238,7 @@ function AppContent() {
 
   if (
     !authReady ||
-    (firebaseUser &&
+    (currentUser &&
       !userRecord &&
       !profileError &&
       publicView !== 'auth' &&
@@ -269,7 +252,7 @@ function AppContent() {
     );
   }
 
-  if (firebaseUser && !userRecord && profileError) {
+  if (currentUser && !userRecord && profileError) {
     return (
       <div className="min-h-screen bg-[#F7F5F5] flex items-center justify-center p-4">
         <div className="max-w-md w-full bg-white rounded-[28px] border border-[#EBE2E2] p-6 text-center space-y-4">
@@ -297,7 +280,7 @@ function AppContent() {
   }
 
   // Block suspended non-admin accounts from accessing protected dashboards
-  if (firebaseUser && userRecord && isSuspended) {
+  if (currentUser && userRecord && isSuspended) {
     return (
       <SuspendedAccountView
         reason={userRecord.suspendedReason}
@@ -307,7 +290,7 @@ function AppContent() {
   }
 
   // Real authenticated Employer Dashboard (strictly isolated & free)
-  if (firebaseUser && userRecord?.role === 'employer') {
+  if (currentUser && userRecord?.role === 'employer') {
     return (
       <>
         <EmployerDashboard onJobsChanged={loadApprovedJobs} />
@@ -316,18 +299,8 @@ function AppContent() {
     );
   }
 
-  // Demo Hirer Dashboard
-  if (demoUser?.role === 'hirer') {
-    return (
-      <>
-        <HirerDemoDashboard jobs={allJobs} />
-        <FloatingWhatsApp />
-      </>
-    );
-  }
-
-  // Authenticated Job Seeker Dashboard (real Firebase user or Demo Job Seeker)
-  if ((firebaseUser || demoUser?.role === 'job_seeker') && userRecord) {
+  // Real authenticated Job Seeker Dashboard
+  if (currentUser && userRecord) {
     return (
       <>
         <SeekerDashboard
