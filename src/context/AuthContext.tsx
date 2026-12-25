@@ -64,7 +64,6 @@ interface AuthContextValue {
   emailVerified: boolean;
   registerWithEmail: (payload: RegisterPayload) => Promise<void>;
   loginWithEmail: (email: string, password: string) => Promise<void>;
-  setupFirstAdmin: (payload: { fullName: string; email: string; password: string; country?: string }) => Promise<void>;
   logout: (redirectPath?: string) => Promise<void>;
   sendResetEmail: (email: string) => Promise<ForgotPasswordResponse>;
   resetPasswordWithCode: (token: string, newPassword: string) => Promise<string>;
@@ -226,29 +225,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [applySessionPayload]
   );
 
-  const setupFirstAdmin = useCallback(
-    async (payload: { fullName: string; email: string; password: string; country?: string }) => {
-      setProfileError(null);
-      setAdminCheckReady(false);
-      try {
-        const data = await apiRequest<AuthSessionResponse>('/api/admin/setup-first-admin', {
-          method: 'POST',
-          body: JSON.stringify({
-            fullName: clampString(payload.fullName, 120),
-            email: payload.email.trim().toLowerCase(),
-            password: payload.password,
-            country: clampString(payload.country || 'Kenya', 80),
-          }),
-        });
-        applySessionPayload(data);
-      } catch (err) {
-        setAdminCheckReady(true);
-        throw err;
-      }
-    },
-    [applySessionPayload]
-  );
-
   const logout = useCallback(
     async (redirectPath = '/') => {
       await apiRequest('/api/auth/logout', { method: 'POST' }).catch(() => {});
@@ -311,7 +287,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         emailVerified: Boolean(currentUser?.emailVerified ?? true),
         registerWithEmail,
         loginWithEmail,
-        setupFirstAdmin,
         logout,
         sendResetEmail,
         resetPasswordWithCode,

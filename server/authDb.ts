@@ -247,11 +247,6 @@ function isUserAdmin(db: DatabaseSchema, user: StoredUser): boolean {
   return Boolean(roleRec && roleRec.active);
 }
 
-function hasAnyAdmin(db: DatabaseSchema): boolean {
-  if (Object.values(db.users).some((u) => u.role === 'admin')) return true;
-  return Object.values(db.admin_roles).some((r) => r.active);
-}
-
 function ensureEnvAdminSeeded(): void {
   const envEmail = normalizeEmail(process.env.ADMIN_EMAIL);
   const envPassword = typeof process.env.ADMIN_PASSWORD === 'string' ? process.env.ADMIN_PASSWORD : '';
@@ -1252,87 +1247,7 @@ export function registerAuthAndDbRoutes(app: Express): void {
     res.status(201).json({ ok: true, message: msg });
   });
 
-  // --- ADMIN BOOTSTRAP & MANAGEMENT ---
-  app.get('/api/admin/bootstrap-status', (_req: Request, res: Response) => {
-    const db = ensureDbLoaded();
-    res.status(200).json({
-      hasAdmin: hasAnyAdmin(db),
-      configuredViaEnv: Boolean(process.env.ADMIN_EMAIL?.trim() && process.env.ADMIN_PASSWORD?.trim()),
-    });
-  });
-
-  app.post('/api/admin/setup-first-admin', (req: Request, res: Response) => {
-    const db = ensureDbLoaded();
-    if (hasAnyAdmin(db) || (process.env.ADMIN_EMAIL?.trim() && process.env.ADMIN_PASSWORD?.trim())) {
-      res.status(409).json({ error: 'An administrator account has already been configured.' });
-      return;
-    }
-    const body = req.body as Record<string, unknown>;
-    const fullName = clamp(body.fullName, 120);
-    const email = normalizeEmail(body.email);
-    const password = typeof body.password === 'string' ? body.password : '';
-    if (fullName.length < 2) {
-      res.status(400).json({ error: 'Please enter your full name.' });
-      return;
-    }
-    if (!isValidEmail(email)) {
-      res.status(400).json({ error: 'Please enter a valid email address.' });
-      return;
-    }
-    const pwdIssue = validatePassword(password);
-    if (pwdIssue) {
-      res.status(400).json({ error: pwdIssue });
-      return;
-    }
-
-    const now = new Date().toISOString();
-    let user = findUserByEmail(db, email);
-    if (user) {
-      user.role = 'admin';
-      user.accountStatus = 'active';
-      user.paymentStatus = 'exempt';
-      user.emailVerified = true;
-      user.passwordHash = hashPassword(password);
-      user.updatedAt = now;
-    } else {
-      const uid = makeId('adm');
-      user = {
-        uid,
-        fullName,
-        email,
-        passwordHash: hashPassword(password),
-        country: clamp(body.country || 'Kenya', 80),
-        callingCode: '',
-        phone: '',
-        phoneCode: '',
-        phoneNumber: '',
-        role: 'admin',
-        accountStatus: 'active',
-        profileCompleted: true,
-        paymentStatus: 'exempt',
-        emailVerified: true,
-        lastLoginAt: now,
-        createdAt: now,
-        updatedAt: now,
-      };
-      db.users[uid] = user;
-    }
-
-    db.admin_roles[user.uid] = {
-      uid: user.uid,
-      email: user.email,
-      fullName: user.fullName,
-      role: 'super_admin',
-      active: true,
-      grantedByUid: user.uid,
-      grantedByEmail: user.email,
-      grantedAt: now,
-    };
-
-    appendAuditLog(db, user, 'first_admin_created', 'admin_role', user.uid, `Initialized primary administrator ${user.email}`);
-    createSession(db, req, res, user.uid);
-    res.status(201).json(buildUserPayload(db, user));
-  });
+  // --- ADMIN MANAGEMENT ---
 
   app.get('/api/admin/overview', requireAdmin, (_req: Request, res: Response) => {
     const db = ensureDbLoaded();

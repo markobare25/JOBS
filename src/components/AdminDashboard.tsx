@@ -42,18 +42,13 @@ import {
   toMillis,
 } from '../lib/backend';
 import { formatAmountWithCode } from '../lib/exchangeRates';
-import { clampString, isSafeHttpUrl, isValidEmail, isValidPassword } from '../lib/validation';
+import { clampString, isSafeHttpUrl, isValidEmail } from '../lib/validation';
 
 interface AdminDashboardProps {
   onBackHome: () => void;
 }
 
 type AdminTab = 'overview' | 'users' | 'payments' | 'roles' | 'logs';
-
-interface BootstrapStatus {
-  hasAdmin: boolean;
-  configuredViaEnv: boolean;
-}
 
 interface AdminOverviewResponse {
   users: UserRecord[];
@@ -78,20 +73,13 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
     adminCheckReady,
     isAdmin,
     loginWithEmail,
-    setupFirstAdmin,
     sendResetEmail,
     logout,
   } = useAuth();
 
-  // Bootstrap status
-  const [bootstrapLoading, setBootstrapLoading] = useState(true);
-  const [needsFirstAdmin, setNeedsFirstAdmin] = useState(false);
-
-  // Admin login / setup gate state
-  const [setupName, setSetupName] = useState('');
+  // Admin sign-in state
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
-  const [setupConfirmPassword, setSetupConfirmPassword] = useState('');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [loginMode, setLoginMode] = useState<'login' | 'forgot'>('login');
   const [authSubmitting, setAuthSubmitting] = useState(false);
@@ -149,26 +137,6 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
       setToast((prev) => (prev?.text === text ? null : prev));
     }, 4500);
   }, []);
-
-  const checkBootstrapStatus = useCallback(async () => {
-    setBootstrapLoading(true);
-    try {
-      const status = await apiRequest<BootstrapStatus>('/api/admin/bootstrap-status');
-      setNeedsFirstAdmin(!status.hasAdmin && !status.configuredViaEnv);
-    } catch {
-      setNeedsFirstAdmin(false);
-    } finally {
-      setBootstrapLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!currentUser) {
-      void checkBootstrapStatus();
-    } else {
-      setBootstrapLoading(false);
-    }
-  }, [currentUser, checkBootstrapStatus]);
 
   const loadAdminData = useCallback(async () => {
     if (!currentUser || !isAdmin) return;
@@ -430,46 +398,6 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
     }
   };
 
-  const handleFirstAdminSetup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthError('');
-    setAuthInfo('');
-
-    if (setupName.trim().length < 2) {
-      setAuthError('Please enter your full name.');
-      return;
-    }
-    if (!isValidEmail(loginEmail)) {
-      setAuthError('Please enter a valid administrator email address.');
-      return;
-    }
-    const pwdIssue = isValidPassword(loginPassword);
-    if (pwdIssue) {
-      setAuthError(pwdIssue);
-      return;
-    }
-    if (loginPassword !== setupConfirmPassword) {
-      setAuthError('Passwords do not match.');
-      return;
-    }
-
-    setAuthSubmitting(true);
-    try {
-      await setupFirstAdmin({
-        fullName: setupName,
-        email: loginEmail,
-        password: loginPassword,
-      });
-      setLoginPassword('');
-      setSetupConfirmPassword('');
-      setNeedsFirstAdmin(false);
-    } catch (err) {
-      setAuthError(formatErrorMessage(err));
-    } finally {
-      setAuthSubmitting(false);
-    }
-  };
-
   const handleAdminAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError('');
@@ -510,7 +438,7 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
   };
 
   // Loading gate
-  if (!authReady || bootstrapLoading || (currentUser && !adminCheckReady)) {
+  if (!authReady || (currentUser && !adminCheckReady)) {
     return (
       <div className="min-h-screen bg-[#F7F5F5] flex flex-col items-center justify-center gap-3">
         <Loader2 className="w-7 h-7 animate-spin text-[#A94F68]" />
@@ -546,16 +474,10 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
                 <ShieldCheck className="w-6 h-6" />
               </div>
               <h1 className="font-display text-2xl font-bold text-[#242124]">
-                {needsFirstAdmin
-                  ? 'Set Up First Administrator'
-                  : loginMode === 'forgot'
-                  ? 'Reset Admin Password'
-                  : 'Administrator Sign In'}
+                {loginMode === 'forgot' ? 'Reset Admin Password' : 'Administrator Sign In'}
               </h1>
               <p className="text-xs text-[#777078]">
-                {needsFirstAdmin
-                  ? 'No administrator account exists yet. Create the primary owner account below. This setup closes permanently once saved.'
-                  : 'Authorized Terralink Careers administrators only.'}
+                Authorized Terralink Careers administrators only.
               </p>
             </div>
 
@@ -570,44 +492,33 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
               </div>
             )}
 
-            {needsFirstAdmin ? (
-              <form onSubmit={handleFirstAdminSetup} className="space-y-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-[#242124]">Full name</label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={120}
-                    value={setupName}
-                    onChange={(e) => setSetupName(e.target.value)}
-                    placeholder="Enter administrator name"
-                    className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white px-4 text-sm outline-none"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-[#242124]">Admin email address</label>
-                  <input
-                    type="email"
-                    name="email"
-                    autoComplete="email"
-                    required
-                    value={loginEmail}
-                    onChange={(e) => setLoginEmail(e.target.value)}
-                    placeholder="admin@example.com"
-                    className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white px-4 text-sm outline-none"
-                  />
-                </div>
+            <form onSubmit={handleAdminAuthSubmit} className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-[#242124]">Email address</label>
+                <input
+                  type="email"
+                  name="email"
+                  autoComplete="email"
+                  required
+                  value={loginEmail}
+                  onChange={(e) => setLoginEmail(e.target.value)}
+                  placeholder="admin@example.com"
+                  className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white px-4 text-sm outline-none"
+                />
+              </div>
+
+              {loginMode === 'login' && (
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-[#242124]">Password</label>
                   <div className="relative">
                     <input
                       type={showLoginPassword ? 'text' : 'password'}
                       name="password"
-                      autoComplete="new-password"
+                      autoComplete="current-password"
                       required
                       value={loginPassword}
                       onChange={(e) => setLoginPassword(e.target.value)}
-                      placeholder="At least 8 chars with letters & numbers"
+                      placeholder="Enter your password"
                       className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white pl-4 pr-12 text-sm outline-none"
                     />
                     <button
@@ -620,95 +531,31 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
                     </button>
                   </div>
                 </div>
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-[#242124]">Confirm password</label>
-                  <input
-                    type={showLoginPassword ? 'text' : 'password'}
-                    autoComplete="new-password"
-                    required
-                    value={setupConfirmPassword}
-                    onChange={(e) => setSetupConfirmPassword(e.target.value)}
-                    placeholder="Re-enter your password"
-                    className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white px-4 text-sm outline-none"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={authSubmitting}
-                  className="w-full h-12 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-                >
-                  {authSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <span>Create Primary Admin Account</span>
-                </button>
-              </form>
-            ) : (
-              <>
-                <form onSubmit={handleAdminAuthSubmit} className="space-y-4">
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-[#242124]">Email address</label>
-                    <input
-                      type="email"
-                      name="email"
-                      autoComplete="email"
-                      required
-                      value={loginEmail}
-                      onChange={(e) => setLoginEmail(e.target.value)}
-                      placeholder="admin@example.com"
-                      className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white px-4 text-sm outline-none"
-                    />
-                  </div>
+              )}
 
-                  {loginMode === 'login' && (
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-[#242124]">Password</label>
-                      <div className="relative">
-                        <input
-                          type={showLoginPassword ? 'text' : 'password'}
-                          name="password"
-                          autoComplete="current-password"
-                          required
-                          value={loginPassword}
-                          onChange={(e) => setLoginPassword(e.target.value)}
-                          placeholder="Enter your password"
-                          className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white pl-4 pr-12 text-sm outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowLoginPassword((prev) => !prev)}
-                          aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
-                          className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full flex items-center justify-center text-[#777078] hover:text-[#242124] cursor-pointer"
-                        >
-                          {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                        </button>
-                      </div>
-                    </div>
-                  )}
+              <button
+                type="submit"
+                disabled={authSubmitting}
+                className="w-full h-12 rounded-full bg-[#242124] hover:bg-[#3B363B] text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              >
+                {authSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>{loginMode === 'forgot' ? 'Request Reset' : 'Sign In to Admin Portal'}</span>
+              </button>
+            </form>
 
-                  <button
-                    type="submit"
-                    disabled={authSubmitting}
-                    className="w-full h-12 rounded-full bg-[#242124] hover:bg-[#3B363B] text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-                  >
-                    {authSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                    <span>{loginMode === 'forgot' ? 'Request Reset' : 'Sign In to Admin Portal'}</span>
-                  </button>
-                </form>
-
-                <div className="text-center pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLoginMode(loginMode === 'login' ? 'forgot' : 'login');
-                      setAuthError('');
-                      setAuthInfo('');
-                    }}
-                    className="text-xs font-semibold text-[#A94F68] hover:underline cursor-pointer"
-                  >
-                    {loginMode === 'login' ? 'Forgot password?' : 'Back to sign in'}
-                  </button>
-                </div>
-              </>
-            )}
+            <div className="text-center pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginMode(loginMode === 'login' ? 'forgot' : 'login');
+                  setAuthError('');
+                  setAuthInfo('');
+                }}
+                className="text-xs font-semibold text-[#A94F68] hover:underline cursor-pointer"
+              >
+                {loginMode === 'login' ? 'Forgot password?' : 'Back to sign in'}
+              </button>
+            </div>
           </div>
         </main>
       </div>
