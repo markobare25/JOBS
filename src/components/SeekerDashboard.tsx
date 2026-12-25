@@ -902,13 +902,6 @@ export function SeekerDashboard({
                 onClick={() => setTab('profile')}
               />
               <QuickTile
-                title="Payment Status"
-                subtitle={canApply ? 'Access active' : `USD ${feeUsd} fee pending`}
-                tint="bg-[#E9EED8]"
-                icon={<CreditCard className="w-5 h-5 text-[#354624]" />}
-                onClick={() => setTab('payment')}
-              />
-              <QuickTile
                 title="My Applications"
                 subtitle={`${combinedApplications.length} submitted`}
                 tint="bg-[#DDE0F2]"
@@ -921,11 +914,22 @@ export function SeekerDashboard({
               <QuickTile
                 title="Open Jobs"
                 subtitle={
-                  allJobs.length > 0 ? `${allJobs.length.toLocaleString()} live roles` : 'Browse all open roles'
+                  allJobs.length > 0 ? `${allJobs.length.toLocaleString()} available roles` : 'Browse all available roles'
                 }
                 tint="bg-[#ECE3DF]"
                 icon={<Briefcase className="w-5 h-5 text-[#7B4B55]" />}
                 onClick={() => setTab('jobs')}
+              />
+              <QuickTile
+                title="Scholarships"
+                subtitle={
+                  allScholarships.length > 0
+                    ? `${allScholarships.length.toLocaleString()} available awards`
+                    : 'Explore awards'
+                }
+                tint="bg-[#E9EED8]"
+                icon={<GraduationCap className="w-5 h-5 text-[#354624]" />}
+                onClick={() => setTab('scholarships')}
               />
             </section>
 
