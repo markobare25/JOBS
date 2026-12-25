@@ -11,10 +11,12 @@ import {
   verifyPassword,
 } from '../_lib/http.js';
 import {
+  assertPersistentStoreConfigured,
   buildUserPayload,
   createSessionRecord,
   ensureEnvAdminSeeded,
   findUserByEmail,
+  PersistentStoreUnavailableError,
   saveUserRecord,
 } from '../_lib/authStore.js';
 
@@ -27,6 +29,7 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
   }
 
   try {
+    assertPersistentStoreConfigured();
     await ensureEnvAdminSeeded();
     const body = await readJsonBody(req);
     const email = normalizeEmail(body.email);
@@ -57,6 +60,10 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
     const payload = await buildUserPayload(user);
     sendJson(res, 200, payload);
   } catch (err) {
+    if (err instanceof PersistentStoreUnavailableError) {
+      sendJson(res, err.statusCode, { error: err.message });
+      return;
+    }
     console.error('[api/auth/login] Error:', err instanceof Error ? err.message : err);
     sendJson(res, 500, { error: 'Unable to sign in right now. Please try again.' });
   }

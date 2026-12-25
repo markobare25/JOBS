@@ -109,6 +109,22 @@ function getKvConfig(): { url: string; token: string } | null {
   return { url, token };
 }
 
+export class PersistentStoreUnavailableError extends Error {
+  statusCode = 503;
+  constructor() {
+    super(
+      'Persistent user database is not configured on this Vercel deployment. Add KV_REST_API_URL and KV_REST_API_TOKEN (or UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN) in Vercel Environment Variables and redeploy.'
+    );
+    this.name = 'PersistentStoreUnavailableError';
+  }
+}
+
+export function assertPersistentStoreConfigured(): void {
+  if (process.env.VERCEL === '1' && !getKvConfig()) {
+    throw new PersistentStoreUnavailableError();
+  }
+}
+
 async function kvCommand<T = unknown>(args: (string | number)[]): Promise<T> {
   const cfg = getKvConfig();
   if (!cfg) {
@@ -121,6 +137,7 @@ async function kvCommand<T = unknown>(args: (string | number)[]): Promise<T> {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(args),
+    cache: 'no-store',
   });
   if (!res.ok) {
     throw new Error(`Persistent store error (HTTP ${res.status})`);
@@ -215,6 +232,7 @@ export function isPersistentKvConfigured(): boolean {
 }
 
 export async function findUserByEmail(email: string): Promise<StoredUser | null> {
+  assertPersistentStoreConfigured();
   const normalized = normalizeEmail(email);
   if (!normalized) return null;
 
@@ -231,7 +249,7 @@ export async function findUserByEmail(email: string): Promise<StoredUser | null>
   }
 
   const db = readFileDb();
-  const match = Object.values(db.users).find((u) => u.email.toLowerCase() === normalized);
+  const match = Object.values(db.users).find((u) => normalizeEmail(u.email) === normalized);
   return match || null;
 }
 
@@ -256,33 +274,35 @@ export async function claimUserRecordIfNew(
   user: StoredUser,
   options?: { employerProfile?: Record<string, unknown> }
 ): Promise<boolean> {
+  assertPersistentStoreConfigured();
+  const normalized = normalizeEmail(user.email);
+  const normalizedUser: StoredUser = { ...user, email: normalized };
   if (getKvConfig()) {
     const claimed = await kvCommand<string | null>([
       'SET',
-      kvKeyEmail(user.email),
-      user.uid,
+      kvKeyEmail(normalized),
+      normalizedUser.uid,
       'NX',
     ]);
     if (claimed !== 'OK') {
       return false;
     }
-    await kvCommand(['SET', kvKeyUser(user.uid), JSON.stringify(user)]);
-    await kvCommand(['SADD', KV_USERS_SET, user.uid]);
+    await kvCommand(['SET', kvKeyUser(normalizedUser.uid), JSON.stringify(normalizedUser)]);
+    await kvCommand(['SADD', KV_USERS_SET, normalizedUser.uid]);
     if (options?.employerProfile) {
-      await kvCommand(['SET', kvKeyEmployer(user.uid), JSON.stringify(options.employerProfile)]);
+      await kvCommand(['SET', kvKeyEmployer(normalizedUser.uid), JSON.stringify(options.employerProfile)]);
     }
     return true;
   }
 
   const db = readFileDb();
-  const normalized = user.email.toLowerCase();
-  const existing = Object.values(db.users).find((u) => u.email.toLowerCase() === normalized);
+  const existing = Object.values(db.users).find((u) => normalizeEmail(u.email) === normalized);
   if (existing) {
     return false;
   }
-  db.users[user.uid] = user;
+  db.users[normalizedUser.uid] = normalizedUser;
   if (options?.employerProfile) {
-    db.employers[user.uid] = options.employerProfile;
+    db.employers[normalizedUser.uid] = options.employerProfile;
   }
   writeFileDb(db);
   return true;
@@ -292,26 +312,29 @@ export async function saveUserRecord(
   user: StoredUser,
   options?: { employerProfile?: Record<string, unknown>; adminRole?: StoredAdminRole }
 ): Promise<void> {
+  assertPersistentStoreConfigured();
+  const normalized = normalizeEmail(user.email);
+  const normalizedUser: StoredUser = { ...user, email: normalized };
   if (getKvConfig()) {
-    await kvCommand(['SET', kvKeyUser(user.uid), JSON.stringify(user)]);
-    await kvCommand(['SET', kvKeyEmail(user.email), user.uid]);
-    await kvCommand(['SADD', KV_USERS_SET, user.uid]);
+    await kvCommand(['SET', kvKeyUser(normalizedUser.uid), JSON.stringify(normalizedUser)]);
+    await kvCommand(['SET', kvKeyEmail(normalized), normalizedUser.uid]);
+    await kvCommand(['SADD', KV_USERS_SET, normalizedUser.uid]);
     if (options?.employerProfile) {
-      await kvCommand(['SET', kvKeyEmployer(user.uid), JSON.stringify(options.employerProfile)]);
+      await kvCommand(['SET', kvKeyEmployer(normalizedUser.uid), JSON.stringify(options.employerProfile)]);
     }
     if (options?.adminRole) {
-      await kvCommand(['SET', kvKeyAdminRole(user.uid), JSON.stringify(options.adminRole)]);
+      await kvCommand(['SET', kvKeyAdminRole(normalizedUser.uid), JSON.stringify(options.adminRole)]);
     }
     return;
   }
 
   const db = readFileDb();
-  db.users[user.uid] = user;
+  db.users[normalizedUser.uid] = normalizedUser;
   if (options?.employerProfile) {
-    db.employers[user.uid] = options.employerProfile;
+    db.employers[normalizedUser.uid] = options.employerProfile;
   }
   if (options?.adminRole) {
-    db.admin_roles[user.uid] = options.adminRole;
+    db.admin_roles[normalizedUser.uid] = options.adminRole;
   }
   writeFileDb(db);
 }
@@ -398,6 +421,7 @@ export async function isUserAdmin(user: StoredUser): Promise<boolean> {
 }
 
 export async function listAllUsersSanitized() {
+  assertPersistentStoreConfigured();
   if (getKvConfig()) {
     const ids = await kvCommand<string[]>(['SMEMBERS', KV_USERS_SET]);
     if (!Array.isArray(ids) || ids.length === 0) return [];

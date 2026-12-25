@@ -22,6 +22,7 @@ export async function apiRequest<T = unknown>(
       ...options,
       headers,
       credentials: 'include',
+      cache: options.cache ?? 'no-store',
     });
   } catch {
     throw new Error('Unable to reach the server. Please check your internet connection and try again.');

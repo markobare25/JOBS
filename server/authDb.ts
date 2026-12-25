@@ -1,7 +1,18 @@
-import crypto from 'crypto';
-import fs from 'fs';
-import path from 'path';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { Express, NextFunction, Request, Response } from 'express';
+import {
+  clamp,
+  hashPassword,
+  isValidEmail,
+  isValidPhone,
+  makeId,
+  normalizeEmail,
+  sha256,
+  validatePassword,
+  verifyPassword,
+} from '../api/_lib/auth.js';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'terralink-db.json');
@@ -162,58 +173,6 @@ function saveDb(): void {
   fs.renameSync(tmpFile, DB_FILE);
 }
 
-function hashPassword(password: string): string {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
-  return `scrypt:${salt}:${derived}`;
-}
-
-function verifyPassword(password: string, storedHash: string): boolean {
-  const parts = storedHash.split(':');
-  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
-  const [, salt, hex] = parts;
-  const derived = crypto.scryptSync(password, salt, 64);
-  const expected = Buffer.from(hex, 'hex');
-  if (derived.length !== expected.length) return false;
-  return crypto.timingSafeEqual(derived, expected);
-}
-
-function sha256(value: string): string {
-  return crypto.createHash('sha256').update(value).digest('hex');
-}
-
-function makeId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${crypto.randomBytes(6).toString('hex')}`;
-}
-
-function clamp(raw: unknown, maxLen: number): string {
-  if (typeof raw !== 'string') return '';
-  return raw.trim().slice(0, maxLen);
-}
-
-function normalizeEmail(raw: unknown): string {
-  return clamp(raw, 160).toLowerCase();
-}
-
-function isValidEmail(email: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 160;
-}
-
-function isValidPhone(phone: string): boolean {
-  const digits = phone.replace(/[^0-9]/g, '');
-  return digits.length >= 7 && digits.length <= 15 && phone.length <= 30;
-}
-
-function validatePassword(password: string): string | null {
-  if (typeof password !== 'string' || password.length < 8) {
-    return 'Password must be at least 8 characters long.';
-  }
-  if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
-    return 'Password must include both letters and numbers.';
-  }
-  return null;
-}
-
 function sanitizeUser(u: StoredUser) {
   return {
     uid: u.uid,
@@ -256,6 +215,14 @@ function ensureEnvAdminSeeded(): void {
   const existing = findUserByEmail(db, envEmail);
   const now = new Date().toISOString();
   if (existing) {
+    if (
+      existing.role === 'admin' &&
+      existing.accountStatus === 'active' &&
+      db.admin_roles[existing.uid]?.active &&
+      verifyPassword(envPassword, existing.passwordHash)
+    ) {
+      return;
+    }
     existing.role = 'admin';
     existing.accountStatus = 'active';
     existing.paymentStatus = 'exempt';
@@ -547,11 +514,12 @@ export function registerAuthAndDbRoutes(app: Express): void {
     const body = req.body as Record<string, unknown>;
     const fullName = clamp(body.fullName, 120);
     const country = clamp(body.country, 80);
-    const callingCode = clamp(body.callingCode, 10);
-    const phone = clamp(body.phone, 30);
+    const callingCode = clamp(body.callingCode ?? body.phoneCode, 10);
+    const phone = clamp(body.phone ?? body.phoneNumber, 30);
     const email = normalizeEmail(body.email);
     const password = typeof body.password === 'string' ? body.password : '';
-    const role: Role = body.role === 'employer' ? 'employer' : 'job_seeker';
+    const rawRole = typeof body.role === 'string' ? body.role.trim().toLowerCase() : 'job_seeker';
+    const role: Role = rawRole === 'employer' || rawRole === 'hirer' ? 'employer' : 'job_seeker';
 
     if (fullName.length < 2) {
       res.status(400).json({ error: 'Please enter your full name.' });
@@ -641,6 +609,7 @@ export function registerAuthAndDbRoutes(app: Express): void {
   });
 
   app.post('/api/auth/login', (req: Request, res: Response) => {
+    ensureEnvAdminSeeded();
     const db = ensureDbLoaded();
     const body = req.body as Record<string, unknown>;
     const email = normalizeEmail(body.email);

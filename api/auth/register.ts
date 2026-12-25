@@ -15,11 +15,13 @@ import {
   validatePassword,
 } from '../_lib/http.js';
 import {
+  assertPersistentStoreConfigured,
   buildUserPayload,
   claimUserRecordIfNew,
   createSessionRecord,
   ensureEnvAdminSeeded,
   findUserByEmail,
+  PersistentStoreUnavailableError,
   type Role,
   type StoredUser,
 } from '../_lib/authStore.js';
@@ -33,6 +35,7 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
   }
 
   try {
+    assertPersistentStoreConfigured();
     await ensureEnvAdminSeeded();
     const body = await readJsonBody(req);
 
@@ -138,6 +141,10 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
     const payload = await buildUserPayload(user);
     sendJson(res, 201, payload);
   } catch (err) {
+    if (err instanceof PersistentStoreUnavailableError) {
+      sendJson(res, err.statusCode, { error: err.message });
+      return;
+    }
     console.error('[api/auth/register] Error:', err instanceof Error ? err.message : err);
     sendJson(res, 500, { error: 'Unable to create account right now. Please try again.' });
   }

@@ -821,6 +821,15 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
                   Showing {filteredUsers.length} of {users.length} accounts.
                 </p>
               </div>
+              <button
+                type="button"
+                onClick={() => void loadAdminData()}
+                disabled={dataLoading}
+                className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-2xl border border-[#EBE2E2] bg-[#FAF8F8] hover:bg-[#F3ECEC] text-xs font-semibold text-[#181718] transition-colors disabled:opacity-60 cursor-pointer self-start sm:self-auto"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${dataLoading ? 'animate-spin' : ''}`} />
+                {dataLoading ? 'Refreshing...' : 'Refresh Users'}
+              </button>
             </div>
 
             <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
