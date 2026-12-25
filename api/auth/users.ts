@@ -1,13 +1,13 @@
 import type { VercelLikeRequest, VercelLikeResponse } from '../_lib/http.js';
 import {
-  getSessionTokenFromRequest,
+  getSessionFromRequest,
   handleOptions,
   requireMethod,
   sendJson,
 } from '../_lib/http.js';
 import {
   assertPersistentStoreConfigured,
-  getAuthenticatedUserFromToken,
+  findUserByEmail,
   isUserAdmin,
   listAllUsersSanitized,
   PersistentStoreUnavailableError,
@@ -18,19 +18,24 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
   if (!requireMethod(req, res, 'GET')) return;
 
   try {
-    assertPersistentStoreConfigured();
-    const rawToken = getSessionTokenFromRequest(req);
-    const auth = await getAuthenticatedUserFromToken(rawToken);
-    if (!auth) {
+    const session = getSessionFromRequest(req);
+    if (!session) {
       sendJson(res, 401, { error: 'Administrator sign-in required.' });
       return;
     }
-    const allowed = await isUserAdmin(auth.user);
+
+    let allowed = session.role === 'admin';
+    if (!allowed) {
+      assertPersistentStoreConfigured();
+      const user = await findUserByEmail(session.email);
+      allowed = Boolean(user && (await isUserAdmin(user)));
+    }
     if (!allowed) {
       sendJson(res, 403, { error: 'Administrator permissions required.' });
       return;
     }
 
+    assertPersistentStoreConfigured();
     const users = await listAllUsersSanitized();
     sendJson(res, 200, { users });
   } catch (err) {

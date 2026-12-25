@@ -2,17 +2,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  hashPassword,
-  isValidEmail,
-  makeId,
+  getRedisConfig,
   normalizeEmail,
-  SESSION_TTL_MS,
-  SESSION_TTL_SECONDS,
-  sha256,
-  verifyPassword,
-} from './http.js';
+  parseHashEntries,
+  redisCommand,
+  USERS_HASH_KEY,
+} from './auth.js';
 
-export type Role = 'job_seeker' | 'employer' | 'admin';
+export type Role = 'job_seeker' | 'employer' | 'hirer' | 'admin';
 export type AccountStatus = 'active' | 'suspended' | 'pending_review';
 export type PaymentStatus = 'unpaid' | 'pending' | 'paid' | 'exempt';
 
@@ -21,6 +18,7 @@ export interface StoredUser {
   fullName: string;
   email: string;
   passwordHash: string;
+  companyName?: string;
   country: string;
   callingCode: string;
   phone: string;
@@ -35,14 +33,6 @@ export interface StoredUser {
   lastLoginAt?: string;
   createdAt: string;
   updatedAt: string;
-}
-
-export interface StoredSession {
-  tokenHash: string;
-  uid: string;
-  createdAt: string;
-  expiresAt: string;
-  userAgent?: string;
 }
 
 export interface StoredAdminRole {
@@ -61,7 +51,7 @@ export interface AuthDatabaseSchema {
   job_seekers: Record<string, Record<string, unknown>>;
   employers: Record<string, Record<string, unknown>>;
   admin_roles: Record<string, StoredAdminRole>;
-  sessions: Record<string, StoredSession>;
+  sessions: Record<string, Record<string, unknown>>;
 }
 
 const EMPTY_DB: AuthDatabaseSchema = {
@@ -76,13 +66,14 @@ export function sanitizeUser(u: StoredUser) {
   return {
     uid: u.uid,
     fullName: u.fullName,
-    email: u.email,
+    email: normalizeEmail(u.email),
+    companyName: u.companyName || undefined,
     country: u.country,
     callingCode: u.callingCode,
     phone: u.phone,
     phoneCode: u.phoneCode,
     phoneNumber: u.phoneNumber,
-    role: u.role,
+    role: u.role === 'hirer' ? 'employer' : u.role,
     accountStatus: u.accountStatus,
     profileCompleted: u.profileCompleted,
     paymentStatus: u.paymentStatus,
@@ -92,21 +83,6 @@ export function sanitizeUser(u: StoredUser) {
     createdAt: u.createdAt,
     updatedAt: u.updatedAt,
   };
-}
-
-function getKvConfig(): { url: string; token: string } | null {
-  const url = (
-    process.env.KV_REST_API_URL ||
-    process.env.UPSTASH_REDIS_REST_URL ||
-    ''
-  ).trim().replace(/\/+$/, '');
-  const token = (
-    process.env.KV_REST_API_TOKEN ||
-    process.env.UPSTASH_REDIS_REST_TOKEN ||
-    ''
-  ).trim();
-  if (!url || !token) return null;
-  return { url, token };
 }
 
 export class PersistentStoreUnavailableError extends Error {
@@ -120,33 +96,9 @@ export class PersistentStoreUnavailableError extends Error {
 }
 
 export function assertPersistentStoreConfigured(): void {
-  if (process.env.VERCEL === '1' && !getKvConfig()) {
+  if (process.env.VERCEL === '1' && !getRedisConfig()) {
     throw new PersistentStoreUnavailableError();
   }
-}
-
-async function kvCommand<T = unknown>(args: (string | number)[]): Promise<T> {
-  const cfg = getKvConfig();
-  if (!cfg) {
-    throw new Error('KV store not configured');
-  }
-  const res = await fetch(cfg.url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${cfg.token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(args),
-    cache: 'no-store',
-  });
-  if (!res.ok) {
-    throw new Error(`Persistent store error (HTTP ${res.status})`);
-  }
-  const json = (await res.json()) as { result: T; error?: string };
-  if (json.error) {
-    throw new Error(`Persistent store error: ${json.error}`);
-  }
-  return json.result;
 }
 
 const DB_FILE =
@@ -207,15 +159,6 @@ function writeFileDb(next: AuthDatabaseSchema): void {
   }
 }
 
-function kvKeyUser(uid: string): string {
-  return `terralink:user:${uid}`;
-}
-function kvKeyEmail(email: string): string {
-  return `terralink:user_email:${email.toLowerCase()}`;
-}
-function kvKeySession(tokenHash: string): string {
-  return `terralink:session:${tokenHash}`;
-}
 function kvKeyAdminRole(uid: string): string {
   return `terralink:admin_role:${uid}`;
 }
@@ -225,21 +168,21 @@ function kvKeySeeker(uid: string): string {
 function kvKeyEmployer(uid: string): string {
   return `terralink:employer:${uid}`;
 }
-const KV_USERS_SET = 'terralink:users:ids';
 
 export function isPersistentKvConfigured(): boolean {
-  return Boolean(getKvConfig());
+  return Boolean(getRedisConfig());
 }
 
+/**
+ * Reads a user permanently stored in the Redis hash `terralink:users` (field = normalized email).
+ */
 export async function findUserByEmail(email: string): Promise<StoredUser | null> {
   assertPersistentStoreConfigured();
   const normalized = normalizeEmail(email);
   if (!normalized) return null;
 
-  if (getKvConfig()) {
-    const uid = await kvCommand<string | null>(['GET', kvKeyEmail(normalized)]);
-    if (!uid) return null;
-    const raw = await kvCommand<string | null>(['GET', kvKeyUser(uid)]);
+  if (getRedisConfig()) {
+    const raw = await redisCommand<string | null>(['HGET', USERS_HASH_KEY, normalized]);
     if (!raw) return null;
     try {
       return JSON.parse(raw) as StoredUser;
@@ -253,23 +196,10 @@ export async function findUserByEmail(email: string): Promise<StoredUser | null>
   return match || null;
 }
 
-export async function findUserById(uid: string): Promise<StoredUser | null> {
-  if (!uid) return null;
-
-  if (getKvConfig()) {
-    const raw = await kvCommand<string | null>(['GET', kvKeyUser(uid)]);
-    if (!raw) return null;
-    try {
-      return JSON.parse(raw) as StoredUser;
-    } catch {
-      return null;
-    }
-  }
-
-  const db = readFileDb();
-  return db.users[uid] || null;
-}
-
+/**
+ * Atomically inserts a user into `terralink:users` via HSETNX if the normalized email does not exist yet.
+ * Returns false if the email is already registered (caller should return HTTP 409).
+ */
 export async function claimUserRecordIfNew(
   user: StoredUser,
   options?: { employerProfile?: Record<string, unknown> }
@@ -277,20 +207,19 @@ export async function claimUserRecordIfNew(
   assertPersistentStoreConfigured();
   const normalized = normalizeEmail(user.email);
   const normalizedUser: StoredUser = { ...user, email: normalized };
-  if (getKvConfig()) {
-    const claimed = await kvCommand<string | null>([
-      'SET',
-      kvKeyEmail(normalized),
-      normalizedUser.uid,
-      'NX',
+
+  if (getRedisConfig()) {
+    const inserted = await redisCommand<number>([
+      'HSETNX',
+      USERS_HASH_KEY,
+      normalized,
+      JSON.stringify(normalizedUser),
     ]);
-    if (claimed !== 'OK') {
+    if (inserted !== 1) {
       return false;
     }
-    await kvCommand(['SET', kvKeyUser(normalizedUser.uid), JSON.stringify(normalizedUser)]);
-    await kvCommand(['SADD', KV_USERS_SET, normalizedUser.uid]);
     if (options?.employerProfile) {
-      await kvCommand(['SET', kvKeyEmployer(normalizedUser.uid), JSON.stringify(options.employerProfile)]);
+      await redisCommand(['SET', kvKeyEmployer(normalizedUser.uid), JSON.stringify(options.employerProfile)]);
     }
     return true;
   }
@@ -308,6 +237,9 @@ export async function claimUserRecordIfNew(
   return true;
 }
 
+/**
+ * Updates/saves a user record in `terralink:users` via HSET (field = normalized email).
+ */
 export async function saveUserRecord(
   user: StoredUser,
   options?: { employerProfile?: Record<string, unknown>; adminRole?: StoredAdminRole }
@@ -315,15 +247,14 @@ export async function saveUserRecord(
   assertPersistentStoreConfigured();
   const normalized = normalizeEmail(user.email);
   const normalizedUser: StoredUser = { ...user, email: normalized };
-  if (getKvConfig()) {
-    await kvCommand(['SET', kvKeyUser(normalizedUser.uid), JSON.stringify(normalizedUser)]);
-    await kvCommand(['SET', kvKeyEmail(normalized), normalizedUser.uid]);
-    await kvCommand(['SADD', KV_USERS_SET, normalizedUser.uid]);
+
+  if (getRedisConfig()) {
+    await redisCommand(['HSET', USERS_HASH_KEY, normalized, JSON.stringify(normalizedUser)]);
     if (options?.employerProfile) {
-      await kvCommand(['SET', kvKeyEmployer(normalizedUser.uid), JSON.stringify(options.employerProfile)]);
+      await redisCommand(['SET', kvKeyEmployer(normalizedUser.uid), JSON.stringify(options.employerProfile)]);
     }
     if (options?.adminRole) {
-      await kvCommand(['SET', kvKeyAdminRole(normalizedUser.uid), JSON.stringify(options.adminRole)]);
+      await redisCommand(['SET', kvKeyAdminRole(normalizedUser.uid), JSON.stringify(options.adminRole)]);
     }
     return;
   }
@@ -339,68 +270,9 @@ export async function saveUserRecord(
   writeFileDb(db);
 }
 
-export async function ensureEnvAdminSeeded(): Promise<void> {
-  const envEmail = normalizeEmail(process.env.ADMIN_EMAIL);
-  const envPassword = typeof process.env.ADMIN_PASSWORD === 'string' ? process.env.ADMIN_PASSWORD : '';
-  if (!envEmail || !isValidEmail(envEmail) || envPassword.length < 8) return;
-
-  const existing = await findUserByEmail(envEmail);
-  const now = new Date().toISOString();
-  if (existing && existing.role === 'admin' && existing.accountStatus === 'active') {
-    const existingRole = await getAdminRole(existing.uid);
-    if (existingRole?.active && verifyPassword(envPassword, existing.passwordHash)) {
-      return;
-    }
-  }
-
-  const uid = existing ? existing.uid : makeId('adm');
-  const user: StoredUser = existing
-    ? {
-        ...existing,
-        role: 'admin',
-        accountStatus: 'active',
-        paymentStatus: 'exempt',
-        emailVerified: true,
-        passwordHash: hashPassword(envPassword),
-        updatedAt: now,
-      }
-    : {
-        uid,
-        fullName: 'Terralink Administrator',
-        email: envEmail,
-        passwordHash: hashPassword(envPassword),
-        country: 'Kenya',
-        callingCode: '+254',
-        phone: '',
-        phoneCode: '+254',
-        phoneNumber: '',
-        role: 'admin',
-        accountStatus: 'active',
-        profileCompleted: true,
-        paymentStatus: 'exempt',
-        emailVerified: true,
-        lastLoginAt: now,
-        createdAt: now,
-        updatedAt: now,
-      };
-
-  const adminRole: StoredAdminRole = {
-    uid: user.uid,
-    email: user.email,
-    fullName: user.fullName,
-    role: 'super_admin',
-    active: true,
-    grantedByUid: 'system',
-    grantedByEmail: 'env',
-    grantedAt: now,
-  };
-
-  await saveUserRecord(user, { adminRole });
-}
-
 export async function getAdminRole(uid: string): Promise<StoredAdminRole | null> {
-  if (getKvConfig()) {
-    const raw = await kvCommand<string | null>(['GET', kvKeyAdminRole(uid)]);
+  if (getRedisConfig()) {
+    const raw = await redisCommand<string | null>(['GET', kvKeyAdminRole(uid)]);
     if (!raw) return null;
     try {
       const parsed = JSON.parse(raw) as StoredAdminRole;
@@ -420,18 +292,21 @@ export async function isUserAdmin(user: StoredUser): Promise<boolean> {
   return Boolean(role && role.active);
 }
 
+/**
+ * Reads all permanently registered users from `HGETALL terralink:users`, stripping passwordHash from every record.
+ */
 export async function listAllUsersSanitized() {
   assertPersistentStoreConfigured();
-  if (getKvConfig()) {
-    const ids = await kvCommand<string[]>(['SMEMBERS', KV_USERS_SET]);
-    if (!Array.isArray(ids) || ids.length === 0) return [];
-    const keys = ids.map((id) => kvKeyUser(id));
-    const raws = await kvCommand<(string | null)[]>(['MGET', ...keys]);
+  if (getRedisConfig()) {
+    const raw = await redisCommand<unknown>(['HGETALL', USERS_HASH_KEY]);
+    const entries = parseHashEntries(raw);
     const users: ReturnType<typeof sanitizeUser>[] = [];
-    for (const raw of raws || []) {
-      if (!raw) continue;
+    for (const [, value] of entries) {
       try {
-        users.push(sanitizeUser(JSON.parse(raw) as StoredUser));
+        const parsed = JSON.parse(value) as StoredUser;
+        if (parsed && parsed.email) {
+          users.push(sanitizeUser(parsed));
+        }
       } catch {
         // Skip malformed entry
       }
@@ -445,103 +320,16 @@ export async function listAllUsersSanitized() {
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 }
 
-export async function createSessionRecord(uid: string, userAgent?: string): Promise<string> {
-  const now = Date.now();
-  const rawToken = crypto.randomBytes(32).toString('hex');
-  const tokenHash = sha256(rawToken);
-  const session: StoredSession = {
-    tokenHash,
-    uid,
-    createdAt: new Date(now).toISOString(),
-    expiresAt: new Date(now + SESSION_TTL_MS).toISOString(),
-    userAgent: userAgent ? userAgent.trim().slice(0, 160) : undefined,
-  };
-
-  if (getKvConfig()) {
-    await kvCommand(['SET', kvKeySession(tokenHash), JSON.stringify(session), 'EX', SESSION_TTL_SECONDS]);
-    return rawToken;
-  }
-
-  const db = readFileDb();
-  for (const [key, sess] of Object.entries(db.sessions)) {
-    if (Date.parse(sess.expiresAt) < now) {
-      delete db.sessions[key];
-    }
-  }
-  db.sessions[tokenHash] = session;
-  writeFileDb(db);
-  return rawToken;
-}
-
-export async function deleteSessionByToken(rawToken: string | null): Promise<void> {
-  if (!rawToken) return;
-  const tokenHash = sha256(rawToken);
-
-  if (getKvConfig()) {
-    await kvCommand(['DEL', kvKeySession(tokenHash)]);
-    return;
-  }
-
-  const db = readFileDb();
-  if (db.sessions[tokenHash]) {
-    delete db.sessions[tokenHash];
-    writeFileDb(db);
-  }
-}
-
-export async function getAuthenticatedUserFromToken(
-  rawToken: string | null
-): Promise<{ user: StoredUser; sessionHash: string } | null> {
-  if (!rawToken || rawToken.length < 32) return null;
-  const tokenHash = sha256(rawToken);
-
-  if (getKvConfig()) {
-    const rawSess = await kvCommand<string | null>(['GET', kvKeySession(tokenHash)]);
-    if (!rawSess) return null;
-    let session: StoredSession;
-    try {
-      session = JSON.parse(rawSess) as StoredSession;
-    } catch {
-      return null;
-    }
-    if (Date.parse(session.expiresAt) < Date.now()) {
-      await kvCommand(['DEL', kvKeySession(tokenHash)]);
-      return null;
-    }
-    const user = await findUserById(session.uid);
-    if (!user) {
-      await kvCommand(['DEL', kvKeySession(tokenHash)]);
-      return null;
-    }
-    return { user, sessionHash: tokenHash };
-  }
-
-  const db = readFileDb();
-  const session = db.sessions[tokenHash];
-  if (!session) return null;
-  if (Date.parse(session.expiresAt) < Date.now()) {
-    delete db.sessions[tokenHash];
-    writeFileDb(db);
-    return null;
-  }
-  const user = db.users[session.uid];
-  if (!user) {
-    delete db.sessions[tokenHash];
-    writeFileDb(db);
-    return null;
-  }
-  return { user, sessionHash: tokenHash };
-}
-
 export async function buildUserPayload(user: StoredUser) {
   const adminRole = await getAdminRole(user.uid);
   const isAdmin = user.role === 'admin' || Boolean(adminRole?.active);
+  const isEmployer = user.role === 'employer' || user.role === 'hirer';
   let seekerProfile: Record<string, unknown> | null = null;
   let employerProfile: Record<string, unknown> | null = null;
 
-  if (getKvConfig()) {
+  if (getRedisConfig()) {
     if (user.role === 'job_seeker') {
-      const raw = await kvCommand<string | null>(['GET', kvKeySeeker(user.uid)]);
+      const raw = await redisCommand<string | null>(['GET', kvKeySeeker(user.uid)]);
       if (raw) {
         try {
           seekerProfile = JSON.parse(raw) as Record<string, unknown>;
@@ -549,8 +337,8 @@ export async function buildUserPayload(user: StoredUser) {
           seekerProfile = null;
         }
       }
-    } else if (user.role === 'employer') {
-      const raw = await kvCommand<string | null>(['GET', kvKeyEmployer(user.uid)]);
+    } else if (isEmployer) {
+      const raw = await redisCommand<string | null>(['GET', kvKeyEmployer(user.uid)]);
       if (raw) {
         try {
           employerProfile = JSON.parse(raw) as Record<string, unknown>;
@@ -558,11 +346,25 @@ export async function buildUserPayload(user: StoredUser) {
           employerProfile = null;
         }
       }
+      if (!employerProfile && user.companyName) {
+        employerProfile = {
+          uid: user.uid,
+          companyName: user.companyName,
+          country: user.country,
+          contactName: user.fullName,
+          contactEmail: user.email,
+          contactPhone: `${user.phoneCode} ${user.phoneNumber}`.trim(),
+          verified: false,
+          approvalStatus: 'not_submitted',
+          createdAt: user.createdAt,
+          updatedAt: user.updatedAt,
+        };
+      }
     }
   } else {
     const db = readFileDb();
     seekerProfile = user.role === 'job_seeker' ? db.job_seekers[user.uid] || null : null;
-    employerProfile = user.role === 'employer' ? db.employers[user.uid] || null : null;
+    employerProfile = isEmployer ? db.employers[user.uid] || null : null;
   }
 
   return {

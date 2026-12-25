@@ -1,5 +1,6 @@
 import type { VercelLikeRequest, VercelLikeResponse } from '../_lib/http.js';
 import {
+  buildEnvAdminSessionPayload,
   handleOptions,
   isSafeCsrfRequest,
   isValidEmail,
@@ -8,13 +9,13 @@ import {
   requireMethod,
   sendJson,
   setSessionCookie,
+  signSessionToken,
   verifyPassword,
+  verifyPrimaryAdminCredentials,
 } from '../_lib/http.js';
 import {
   assertPersistentStoreConfigured,
   buildUserPayload,
-  createSessionRecord,
-  ensureEnvAdminSeeded,
   findUserByEmail,
   PersistentStoreUnavailableError,
   saveUserRecord,
@@ -29,8 +30,6 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
   }
 
   try {
-    assertPersistentStoreConfigured();
-    await ensureEnvAdminSeeded();
     const body = await readJsonBody(req);
     const email = normalizeEmail(body.email);
     const password = typeof body.password === 'string' ? body.password : '';
@@ -40,6 +39,20 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
       return;
     }
 
+    // 1. Primary administrator login verified strictly against env ADMIN_EMAIL / ADMIN_PASSWORD
+    if (verifyPrimaryAdminCredentials(email, password)) {
+      const adminToken = signSessionToken({
+        uid: 'env-admin',
+        email,
+        role: 'admin',
+      });
+      setSessionCookie(req, res, adminToken);
+      sendJson(res, 200, buildEnvAdminSessionPayload(email));
+      return;
+    }
+
+    // 2. Registered Job Seeker / Hirer login from persistent Redis hash `terralink:users`
+    assertPersistentStoreConfigured();
     const user = await findUserByEmail(email);
     if (!user || !verifyPassword(password, user.passwordHash)) {
       sendJson(res, 401, { error: 'Incorrect email or password.' });
@@ -53,9 +66,12 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
       await saveUserRecord(user);
     }
 
-    const userAgent = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined;
-    const rawToken = await createSessionRecord(user.uid, userAgent);
-    setSessionCookie(req, res, rawToken);
+    const sessionToken = signSessionToken({
+      uid: user.uid,
+      email: user.email,
+      role: user.role,
+    });
+    setSessionCookie(req, res, sessionToken);
 
     const payload = await buildUserPayload(user);
     sendJson(res, 200, payload);

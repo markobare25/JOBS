@@ -1,4 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import {
+  SESSION_COOKIE,
+  SESSION_TTL_SECONDS,
+  verifySessionToken,
+  type SessionPayload,
+} from './auth.js';
 
 export interface VercelLikeRequest extends IncomingMessage {
   body?: unknown;
@@ -11,9 +17,7 @@ export interface VercelLikeResponse extends ServerResponse {
   json?: (body: unknown) => void;
 }
 
-export const SESSION_COOKIE = 'terralink_session';
-export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
-export const SESSION_TTL_MS = SESSION_TTL_SECONDS * 1000;
+export { SESSION_COOKIE, SESSION_TTL_MS, SESSION_TTL_SECONDS } from './auth.js';
 
 export function sendJson(res: VercelLikeResponse, statusCode: number, payload: unknown): void {
   res.statusCode = statusCode;
@@ -93,10 +97,16 @@ export function parseCookies(cookieHeader: string | undefined): Record<string, s
 export function getSessionTokenFromRequest(req: VercelLikeRequest): string | null {
   const cookies = req.cookies ?? parseCookies(req.headers.cookie);
   const token = cookies[SESSION_COOKIE];
-  if (typeof token === 'string' && token.length >= 32) {
-    return token;
+  if (typeof token === 'string' && token.trim().length > 0) {
+    return token.trim();
   }
   return null;
+}
+
+export function getSessionFromRequest(req: VercelLikeRequest): SessionPayload | null {
+  const rawToken = getSessionTokenFromRequest(req);
+  if (!rawToken) return null;
+  return verifySessionToken(rawToken);
 }
 
 export function isHttpsRequest(req: VercelLikeRequest): boolean {
@@ -151,15 +161,24 @@ export function isSafeCsrfRequest(req: VercelLikeRequest): boolean {
 }
 
 export {
+  buildEnvAdminSessionPayload,
   clamp,
+  getPrimaryAdminCredentials,
+  getRedisConfig,
   hashPassword,
   isValidEmail,
   isValidPhone,
   makeId,
   normalizeEmail,
+  parseHashEntries,
+  redisCommand,
   sha256,
+  signSessionToken,
+  USERS_HASH_KEY,
   validatePassword,
   verifyPassword,
+  verifyPrimaryAdminCredentials,
+  verifySessionToken,
 } from './auth.js';
 
 export function handleOptions(req: VercelLikeRequest, res: VercelLikeResponse): boolean {

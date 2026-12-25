@@ -12,14 +12,13 @@ import {
   requireMethod,
   sendJson,
   setSessionCookie,
+  signSessionToken,
   validatePassword,
 } from '../_lib/http.js';
 import {
   assertPersistentStoreConfigured,
   buildUserPayload,
   claimUserRecordIfNew,
-  createSessionRecord,
-  ensureEnvAdminSeeded,
   findUserByEmail,
   PersistentStoreUnavailableError,
   type Role,
@@ -36,18 +35,19 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
 
   try {
     assertPersistentStoreConfigured();
-    await ensureEnvAdminSeeded();
     const body = await readJsonBody(req);
 
     const fullName = clamp(body.fullName, 120);
     const country = clamp(body.country, 80);
-    const callingCodeRaw = clamp(body.callingCode ?? body.phoneCode, 10);
-    const phoneRaw = clamp(body.phone ?? body.phoneNumber, 30);
+    const callingCodeRaw = clamp(body.phoneCode ?? body.callingCode, 10);
+    const phoneRaw = clamp(body.phoneNumber ?? body.phone, 30);
+    const companyName = clamp(body.companyName, 140);
     const email = normalizeEmail(body.email);
     const password = typeof body.password === 'string' ? body.password : '';
     const rawRole = typeof body.role === 'string' ? body.role.trim().toLowerCase() : 'job_seeker';
-    // Prevent self-assigning admin role
-    const role: Role = rawRole === 'employer' || rawRole === 'hirer' ? 'employer' : 'job_seeker';
+    // Accept 'hirer' or 'employer'; never allow self-assigning 'admin'
+    const isHirer = rawRole === 'hirer' || rawRole === 'employer';
+    const role: Role = isHirer ? 'employer' : 'job_seeker';
 
     if (fullName.length < 2) {
       sendJson(res, 400, { error: 'Please enter your full name.' });
@@ -80,7 +80,7 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
     }
 
     const now = new Date().toISOString();
-    const uid = makeId(role === 'employer' ? 'emp' : 'usr');
+    const uid = makeId(isHirer ? 'emp' : 'usr');
     const cleanCode = callingCodeRaw
       ? callingCodeRaw.startsWith('+')
         ? callingCodeRaw
@@ -92,6 +92,7 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
       fullName,
       email,
       passwordHash: hashPassword(password),
+      ...(isHirer ? { companyName: companyName || `${fullName} Company` } : {}),
       country,
       callingCode: cleanCode,
       phone: phoneRaw,
@@ -100,31 +101,30 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
       role,
       accountStatus: 'active',
       profileCompleted: false,
-      paymentStatus: role === 'employer' ? 'exempt' : 'unpaid',
+      paymentStatus: isHirer ? 'exempt' : 'unpaid',
       emailVerified: true,
       lastLoginAt: now,
       createdAt: now,
       updatedAt: now,
     };
 
-    const employerProfile =
-      role === 'employer'
-        ? {
-            uid,
-            companyName: clamp(body.companyName || `${fullName} Company`, 140),
-            country,
-            physicalAddress: clamp(body.physicalAddress, 280),
-            industry: clamp(body.industry || 'General Recruitment', 80),
-            website: clamp(body.website, 240),
-            contactName: fullName,
-            contactEmail: email,
-            contactPhone: `${cleanCode} ${phoneRaw}`.trim().slice(0, 30),
-            verified: false,
-            approvalStatus: 'not_submitted',
-            createdAt: now,
-            updatedAt: now,
-          }
-        : undefined;
+    const employerProfile = isHirer
+      ? {
+          uid,
+          companyName: companyName || `${fullName} Company`,
+          country,
+          physicalAddress: clamp(body.physicalAddress, 280),
+          industry: clamp(body.industry || 'General Recruitment', 80),
+          website: clamp(body.website, 240),
+          contactName: fullName,
+          contactEmail: email,
+          contactPhone: `${cleanCode} ${phoneRaw}`.trim().slice(0, 30),
+          verified: false,
+          approvalStatus: 'not_submitted',
+          createdAt: now,
+          updatedAt: now,
+        }
+      : undefined;
 
     const created = await claimUserRecordIfNew(user, { employerProfile });
     if (!created) {
@@ -134,9 +134,12 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
       return;
     }
 
-    const userAgent = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined;
-    const rawToken = await createSessionRecord(uid, userAgent);
-    setSessionCookie(req, res, rawToken);
+    const sessionToken = signSessionToken({
+      uid: user.uid,
+      email: user.email,
+      role: user.role,
+    });
+    setSessionCookie(req, res, sessionToken);
 
     const payload = await buildUserPayload(user);
     sendJson(res, 201, payload);

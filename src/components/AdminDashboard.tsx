@@ -206,7 +206,10 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
     const q = userSearch.trim().toLowerCase();
     return users.filter((u) => {
       if (userCountryFilter !== 'all' && (u.country || '') !== userCountryFilter) return false;
-      if (userRoleFilter !== 'all' && u.role !== userRoleFilter) return false;
+      if (userRoleFilter !== 'all') {
+        const normalizedRole = (u.role as string) === 'hirer' ? 'employer' : u.role;
+        if (normalizedRole !== userRoleFilter) return false;
+      }
       if (userStatusFilter !== 'all' && u.accountStatus !== userStatusFilter) return false;
       if (userPaymentFilter !== 'all' && u.paymentStatus !== userPaymentFilter) return false;
       if (!q) return true;
@@ -795,12 +798,12 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
                         </div>
                         <span
                           className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full shrink-0 ${
-                            u.role === 'employer'
+                            u.role === 'employer' || (u.role as string) === 'hirer'
                               ? 'bg-[#DDE0F2] text-[#2F3559]'
                               : 'bg-[#F1DCE8] text-[#8D3E54]'
                           }`}
                         >
-                          {u.role === 'employer' ? 'Hirer' : u.role === 'admin' ? 'Admin' : 'Seeker'}
+                          {u.role === 'employer' || (u.role as string) === 'hirer' ? 'Hirer' : u.role === 'admin' ? 'Admin' : 'Seeker'}
                         </span>
                       </button>
                     ))}
@@ -922,12 +925,12 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
                           <td className="py-3 pr-4">
                             <span
                               className={`inline-block rounded-full px-2.5 py-0.5 font-semibold ${
-                                u.role === 'employer'
+                                u.role === 'employer' || (u.role as string) === 'hirer'
                                   ? 'bg-[#DDE0F2] text-[#2F3559]'
                                   : 'bg-[#F1DCE8] text-[#8D3E54]'
                               }`}
                             >
-                              {u.role === 'employer' ? 'Hirer' : u.role === 'admin' ? 'Admin' : 'Job Seeker'}
+                              {u.role === 'employer' || (u.role as string) === 'hirer' ? 'Hirer' : u.role === 'admin' ? 'Admin' : 'Job Seeker'}
                             </span>
                           </td>
                           <td className="py-3 pr-4">

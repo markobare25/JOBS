@@ -3,25 +3,30 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Express, NextFunction, Request, Response } from 'express';
 import {
+  buildEnvAdminSessionPayload,
   clamp,
+  getPrimaryAdminCredentials,
   hashPassword,
   isValidEmail,
   isValidPhone,
   makeId,
   normalizeEmail,
+  SESSION_COOKIE,
+  SESSION_TTL_MS,
   sha256,
+  signSessionToken,
   validatePassword,
   verifyPassword,
+  verifyPrimaryAdminCredentials,
+  verifySessionToken,
 } from '../api/_lib/auth.js';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'terralink-db.json');
-const SESSION_COOKIE = 'terralink_session';
-const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const RESET_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const DEFAULT_FEE_USD = 10;
 
-export type Role = 'job_seeker' | 'employer' | 'admin';
+export type Role = 'job_seeker' | 'employer' | 'hirer' | 'admin';
 export type AccountStatus = 'active' | 'suspended' | 'pending_review';
 export type PaymentStatus = 'unpaid' | 'pending' | 'paid' | 'exempt';
 
@@ -318,48 +323,40 @@ function clearSessionCookie(req: Request, res: Response): void {
   res.setHeader('Set-Cookie', parts.join('; '));
 }
 
-function createSession(db: DatabaseSchema, req: Request, res: Response, uid: string): void {
-  const now = Date.now();
-  // Clean expired sessions opportunistically
-  for (const [key, sess] of Object.entries(db.sessions)) {
-    if (Date.parse(sess.expiresAt) < now) {
-      delete db.sessions[key];
-    }
-  }
-  const rawToken = crypto.randomBytes(32).toString('hex');
-  const tokenHash = sha256(rawToken);
-  db.sessions[tokenHash] = {
-    tokenHash,
-    uid,
-    createdAt: new Date(now).toISOString(),
-    expiresAt: new Date(now + SESSION_TTL_MS).toISOString(),
-    userAgent: clamp(req.headers['user-agent'], 160),
-  };
-  saveDb();
-  setSessionCookie(req, res, rawToken);
+function issueSessionCookie(req: Request, res: Response, user: Pick<StoredUser, 'uid' | 'email' | 'role'>): void {
+  const token = signSessionToken({
+    uid: user.uid,
+    email: normalizeEmail(user.email),
+    role: user.role,
+  });
+  setSessionCookie(req, res, token);
 }
 
 function getAuthenticatedUser(req: Request): { user: StoredUser; sessionHash: string } | null {
   const cookies = parseCookies(req.headers.cookie);
   const rawToken = cookies[SESSION_COOKIE];
-  if (!rawToken || rawToken.length < 32) return null;
+  if (!rawToken) return null;
+
+  const session = verifySessionToken(rawToken);
+  if (!session) return null;
+
+  if (session.role === 'admin' && session.uid === 'env-admin') {
+    const envAdmin = getPrimaryAdminCredentials();
+    if (!envAdmin || envAdmin.email !== session.email) return null;
+    const adminPayload = buildEnvAdminSessionPayload(envAdmin.email);
+    return {
+      user: {
+        ...adminPayload.user,
+        passwordHash: '',
+      },
+      sessionHash: sha256(rawToken),
+    };
+  }
 
   const db = ensureDbLoaded();
-  const tokenHash = sha256(rawToken);
-  const session = db.sessions[tokenHash];
-  if (!session) return null;
-  if (Date.parse(session.expiresAt) < Date.now()) {
-    delete db.sessions[tokenHash];
-    saveDb();
-    return null;
-  }
-  const user = db.users[session.uid];
-  if (!user) {
-    delete db.sessions[tokenHash];
-    saveDb();
-    return null;
-  }
-  return { user, sessionHash: tokenHash };
+  const user = db.users[session.uid] || findUserByEmail(db, session.email);
+  if (!user) return null;
+  return { user, sessionHash: sha256(rawToken) };
 }
 
 function isSafeCsrfRequest(req: Request): boolean {
@@ -439,7 +436,6 @@ function buildUserPayload(db: DatabaseSchema, user: StoredUser) {
 
 export function registerAuthAndDbRoutes(app: Express): void {
   ensureDbLoaded();
-  ensureEnvAdminSeeded();
 
   // CSRF check middleware for mutating cookie-authenticated requests
   app.use('/api', (req: Request, res: Response, next: NextFunction) => {
@@ -495,6 +491,10 @@ export function registerAuthAndDbRoutes(app: Express): void {
     const auth = getAuthenticatedUser(req);
     if (!auth) {
       res.status(200).json({ user: null, seekerProfile: null, employerProfile: null, isAdmin: false, adminRole: null });
+      return;
+    }
+    if (auth.user.uid === 'env-admin' && auth.user.role === 'admin') {
+      res.status(200).json(buildEnvAdminSessionPayload(auth.user.email));
       return;
     }
     const db = ensureDbLoaded();
@@ -604,13 +604,12 @@ export function registerAuthAndDbRoutes(app: Express): void {
       createdAt: now,
     });
 
-    createSession(db, req, res, uid);
+    saveDb();
+    issueSessionCookie(req, res, user);
     res.status(201).json(buildUserPayload(db, user));
   });
 
   app.post('/api/auth/login', (req: Request, res: Response) => {
-    ensureEnvAdminSeeded();
-    const db = ensureDbLoaded();
     const body = req.body as Record<string, unknown>;
     const email = normalizeEmail(body.email);
     const password = typeof body.password === 'string' ? body.password : '';
@@ -620,6 +619,13 @@ export function registerAuthAndDbRoutes(app: Express): void {
       return;
     }
 
+    if (verifyPrimaryAdminCredentials(email, password)) {
+      issueSessionCookie(req, res, { uid: 'env-admin', email, role: 'admin' });
+      res.status(200).json(buildEnvAdminSessionPayload(email));
+      return;
+    }
+
+    const db = ensureDbLoaded();
     const user = findUserByEmail(db, email);
     if (!user || !verifyPassword(password, user.passwordHash)) {
       res.status(401).json({ error: 'Incorrect email or password.' });
@@ -629,22 +635,13 @@ export function registerAuthAndDbRoutes(app: Express): void {
     if (user.accountStatus === 'active') {
       user.lastLoginAt = new Date().toISOString();
       user.updatedAt = user.lastLoginAt;
+      saveDb();
     }
-    createSession(db, req, res, user.uid);
+    issueSessionCookie(req, res, user);
     res.status(200).json(buildUserPayload(db, user));
   });
 
   app.post('/api/auth/logout', (req: Request, res: Response) => {
-    const cookies = parseCookies(req.headers.cookie);
-    const rawToken = cookies[SESSION_COOKIE];
-    if (rawToken) {
-      const db = ensureDbLoaded();
-      const tokenHash = sha256(rawToken);
-      if (db.sessions[tokenHash]) {
-        delete db.sessions[tokenHash];
-        saveDb();
-      }
-    }
     clearSessionCookie(req, res);
     res.status(200).json({ ok: true });
   });
