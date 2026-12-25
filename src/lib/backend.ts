@@ -39,16 +39,25 @@ export async function apiRequest<T = unknown>(
   }
 
   if (!res.ok) {
+    const method = (options.method || 'GET').toUpperCase();
+    const rawDetail =
+      payload && typeof payload.details === 'string' && payload.details.trim().length > 0
+        ? ` (${payload.details.trim()})`
+        : '';
+    const snippet =
+      !payload && text.trim().length > 0 && !contentType.includes('text/html')
+        ? ` — ${text.trim().slice(0, 180)}`
+        : '';
     const serverMessage =
       payload && typeof payload.error === 'string' && payload.error.trim().length > 0
-        ? payload.error
-        : res.status === 401
-        ? 'Please sign in to continue.'
-        : res.status === 403
-        ? 'You do not have permission to perform this action.'
+        ? `${payload.error}${rawDetail}`
         : res.status === 404
-        ? 'The requested record could not be found.'
-        : 'Request failed. Please try again.';
+        ? `Authentication/API endpoint not found (HTTP 404 at ${method} ${url}). Make sure the Express backend server is running on this host (static hosts like Vercel do not run server.ts automatically).`
+        : res.status === 401
+        ? `Authentication required (HTTP 401 at ${method} ${url})${snippet}.`
+        : res.status === 403
+        ? `Permission denied (HTTP 403 at ${method} ${url})${snippet}.`
+        : `Request failed (HTTP ${res.status} at ${method} ${url})${snippet}.`;
     const err = new Error(serverMessage) as ApiError;
     err.status = res.status;
     throw err;
