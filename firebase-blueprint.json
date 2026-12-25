@@ -17,6 +17,8 @@
         "accountStatus": { "type": "string", "enum": ["active", "suspended", "pending_review"] },
         "profileCompleted": { "type": "boolean" },
         "paymentStatus": { "type": "string", "enum": ["unpaid", "pending", "paid", "exempt"] },
+        "suspendedReason": { "type": "string", "maxLength": 400 },
+        "lastLoginAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -32,6 +34,22 @@
         "grantedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "email", "grantedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Role-based access grant document authorizing administrator portal access.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin", "admin"] },
+        "active": { "type": "boolean" },
+        "grantedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "grantedByEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "active", "grantedAt"]
     },
     "JobSeekerProfile": {
       "title": "JobSeekerProfile",
@@ -320,9 +338,15 @@
         "rateDate": { "type": "string", "maxLength": 40 },
         "method": { "type": "string", "maxLength": 60 },
         "provider": { "type": "string", "maxLength": 40 },
-        "status": { "type": "string", "enum": ["pending", "confirmed", "failed", "refunded"] },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "rejected", "failed", "refunded"] },
         "providerTxId": { "type": "string", "maxLength": 120 },
         "receiptSignature": { "type": "string", "maxLength": 200 },
+        "proofUrl": { "type": "string", "maxLength": 600 },
+        "proofNote": { "type": "string", "maxLength": 600 },
+        "adminNote": { "type": "string", "maxLength": 600 },
+        "reviewedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reviewedByEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "reviewedAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -444,7 +468,11 @@
     },
     "/admins/{userId}": {
       "schema": { "$ref": "#/entities/Admin" },
-      "description": "Admin role grants managed solely by existing administrators."
+      "description": "Legacy admin role grants managed solely by existing administrators."
+    },
+    "/admin_roles/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Active administrator role grants checked by Firestore rules and the /admin portal."
     },
     "/job_seekers/{userId}": {
       "schema": { "$ref": "#/entities/JobSeekerProfile" },
@@ -513,6 +541,10 @@
     "/audit_logs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
       "description": "Immutable admin audit trail."
+    },
+    "/admin_audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable administrator action audit log (payment approvals, suspensions, deletions, role changes)."
     }
   }
 }

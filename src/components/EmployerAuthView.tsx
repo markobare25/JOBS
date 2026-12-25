@@ -3,7 +3,7 @@ import { ArrowLeft, Briefcase, Eye, EyeOff, Loader2, ShieldCheck } from 'lucide-
 import { AFRICAN_COUNTRIES, INTERNATIONAL_COUNTRIES } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { extractSafeErrorMessage } from '../lib/firebase';
-import { isSafeHttpUrl } from '../lib/validation';
+import { isSafeHttpUrl, isValidEmail, isValidPassword, isValidPhone } from '../lib/validation';
 
 interface EmployerAuthViewProps {
   initialMode?: 'login' | 'register';
@@ -31,6 +31,7 @@ export function EmployerAuthView({
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -106,16 +107,17 @@ export function EmployerAuthView({
       setError('Please enter your company physical address.');
       return;
     }
-    if (!phone.trim()) {
-      setError('Please enter your business phone number.');
+    if (!isValidPhone(phone)) {
+      setError('Please enter a valid business phone number (7 to 15 digits).');
       return;
     }
-    if (!email.trim()) {
-      setError('Please enter your official email address.');
+    if (!isValidEmail(email)) {
+      setError('Please enter a valid official email address.');
       return;
     }
-    if (password.length < 8) {
-      setError('Password must be at least 8 characters long.');
+    const pwdIssue = isValidPassword(password);
+    if (pwdIssue) {
+      setError(pwdIssue);
       return;
     }
     if (password !== confirmPassword) {
@@ -344,6 +346,7 @@ export function EmployerAuthView({
               <label className="text-xs font-semibold text-[#242124]">Email address *</label>
               <input
                 type="email"
+                autoComplete="email"
                 required
                 maxLength={160}
                 value={email}
@@ -360,17 +363,18 @@ export function EmployerAuthView({
                   <div className="relative">
                     <input
                       type={showPassword ? 'text' : 'password'}
+                      autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
                       required
                       minLength={mode === 'register' ? 8 : 1}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder={mode === 'register' ? 'At least 8 characters' : 'Your password'}
+                      placeholder={mode === 'register' ? 'At least 8 chars, letters & numbers' : 'Your password'}
                       className={`${inputCls} pr-11`}
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((p) => !p)}
-                      aria-label="Toggle password visibility"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-[#777078] hover:text-[#242124] cursor-pointer"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -381,15 +385,26 @@ export function EmployerAuthView({
                 {mode === 'register' && (
                   <div className="space-y-1.5">
                     <label className="text-xs font-semibold text-[#242124]">Confirm password *</label>
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      required
-                      minLength={8}
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="Re-enter password"
-                      className={inputCls}
-                    />
+                    <div className="relative">
+                      <input
+                        type={showConfirmPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        required
+                        minLength={8}
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Re-enter password"
+                        className={`${inputCls} pr-11`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmPassword((p) => !p)}
+                        aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-[#777078] hover:text-[#242124] cursor-pointer"
+                      >
+                        {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>

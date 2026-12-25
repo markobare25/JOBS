@@ -12,9 +12,10 @@ import {
   updateProfile,
   User as FirebaseUser,
 } from 'firebase/auth';
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, getDoc, onSnapshot, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import {
-  ADMIN_EMAIL,
+  ADMIN_EMAILS,
+  AdminRoleRecord,
   AGENCY_FEE_USD,
   DEFAULT_PLATFORM_SETTINGS,
   DEMO_USERS,
@@ -54,14 +55,17 @@ interface AuthContextValue {
   employerProfile: EmployerProfile | null;
   platformSettings: PlatformSettings;
   authReady: boolean;
+  adminCheckReady: boolean;
+  adminRole: AdminRoleRecord | null;
   profileError: string | null;
   isAdmin: boolean;
+  isSuspended: boolean;
   emailVerified: boolean;
   registerWithEmail: (payload: RegisterPayload) => Promise<void>;
   loginWithEmail: (email: string, password: string) => Promise<void>;
   loginAsDemo: (role: DemoRole) => void;
   updateDemoUserRecord: (patch: Partial<UserRecord>) => void;
-  logout: () => Promise<void>;
+  logout: (redirectPath?: string) => Promise<void>;
   sendResetEmail: (email: string) => Promise<void>;
   resendVerification: () => Promise<void>;
   refreshUserState: () => Promise<void>;
@@ -106,6 +110,12 @@ function buildDemoUserRecord(demo: DemoUserProfile): UserRecord {
   };
 }
 
+function isVerifiedAdminEmail(fbUser: FirebaseUser | null): boolean {
+  if (!fbUser?.email || !fbUser.emailVerified) return false;
+  const normalized = fbUser.email.trim().toLowerCase();
+  return ADMIN_EMAILS.some((email) => email.toLowerCase() === normalized);
+}
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -119,6 +129,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [employerProfile, setEmployerProfile] = useState<EmployerProfile | null>(null);
   const [platformSettings, setPlatformSettings] = useState<PlatformSettings>(DEFAULT_PLATFORM_SETTINGS);
   const [authReady, setAuthReady] = useState(false);
+  const [adminCheckReady, setAdminCheckReady] = useState(false);
+  const [adminRole, setAdminRole] = useState<AdminRoleRecord | null>(null);
+  const [legacyAdminDocExists, setLegacyAdminDocExists] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const persistencePromiseRef = useRef<Promise<void> | null>(null);
   const registeringUidRef = useRef<string | null>(null);
@@ -135,7 +148,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const snap = await getDoc(doc(db, 'platform_settings', 'global'));
       if (snap.exists()) {
         const remote = snap.data() as PlatformSettings;
-        // Enforce USD 10 minimum platform fee standard unless explicitly disabled by owner
         setPlatformSettings({
           ...DEFAULT_PLATFORM_SETTINGS,
           ...remote,
@@ -147,6 +159,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const checkAdminRole = useCallback(async (fbUser: FirebaseUser) => {
+    try {
+      const [roleSnap, legacySnap] = await Promise.all([
+        getDoc(doc(db, 'admin_roles', fbUser.uid)).catch(() => null),
+        getDoc(doc(db, 'admins', fbUser.uid)).catch(() => null),
+      ]);
+      const roleData = roleSnap?.exists() ? (roleSnap.data() as AdminRoleRecord) : null;
+      setAdminRole(roleData && roleData.active ? roleData : null);
+      setLegacyAdminDocExists(Boolean(legacySnap?.exists()));
+    } catch {
+      setAdminRole(null);
+      setLegacyAdminDocExists(false);
+    } finally {
+      setAdminCheckReady(true);
+    }
+  }, []);
+
   const loadUserDocuments = useCallback(async (fbUser: FirebaseUser): Promise<UserRecord | null> => {
     const userRef = doc(db, 'users', fbUser.uid);
     let record: UserRecord | null = null;
@@ -155,6 +184,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (snap.exists()) {
         record = snap.data() as UserRecord;
         setUserRecord(record);
+        setProfileError(null);
       } else {
         setUserRecord(null);
       }
@@ -183,8 +213,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setEmployerProfile(null);
     }
 
+    await checkAdminRole(fbUser);
     return record;
-  }, []);
+  }, [checkAdminRole]);
 
   useEffect(() => {
     let active = true;
@@ -204,37 +235,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setFirebaseUser(fbUser);
 
         if (fbUser) {
+          // Switching to a real Firebase session clears any lingering demo state
+          try {
+            window.localStorage.removeItem(DEMO_STORAGE_KEY);
+          } catch {
+            // Ignore
+          }
+          setDemoUser(null);
+
           if (registeringUidRef.current === fbUser.uid) {
             setAuthReady(true);
             return;
           }
+
+          setAdminCheckReady(false);
           try {
             const record = await loadUserDocuments(fbUser);
             if (!active) return;
-            if (!record) {
-              const fallbackName = (fbUser.displayName || fbUser.email?.split('@')[0] || 'Job Seeker')
-                .trim()
-                .slice(0, 120);
-              const safeName = fallbackName.length >= 2 ? fallbackName : 'Job Seeker';
-              await setDoc(doc(db, 'users', fbUser.uid), {
-                uid: fbUser.uid,
-                fullName: safeName,
-                email: (fbUser.email || '').trim().toLowerCase().slice(0, 160),
-                country: '',
-                callingCode: '',
-                phone: '',
-                phoneCode: '',
-                phoneNumber: '',
-                role: 'job_seeker',
-                accountStatus: 'active',
-                profileCompleted: false,
-                paymentStatus: 'unpaid',
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp(),
-              });
-              if (active) {
-                await loadUserDocuments(fbUser);
-              }
+            if (!record && !isVerifiedAdminEmail(fbUser)) {
+              setProfileError(
+                'Your account profile could not be found. It may have been removed by an administrator. Please contact support for assistance.'
+              );
             }
           } catch (err) {
             console.error('Failed to load profile documents:', err);
@@ -245,6 +266,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }
           }
         } else {
+          setAdminRole(null);
+          setLegacyAdminDocExists(false);
+          setAdminCheckReady(true);
           if (!readStoredDemoUser()) {
             setUserRecord(null);
             setSeekerProfile(null);
@@ -261,10 +285,42 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [ensurePersistence, loadPlatformSettings, loadUserDocuments]);
 
+  // Single-document real-time listener so admin payment approvals and account
+  // suspensions/reactivations/deletions take effect immediately across devices.
+  useEffect(() => {
+    if (!authReady || !firebaseUser?.uid || demoUser) return;
+    if (registeringUidRef.current === firebaseUser.uid) return;
+
+    const userRef = doc(db, 'users', firebaseUser.uid);
+    const unsub = onSnapshot(
+      userRef,
+      (snap) => {
+        if (registeringUidRef.current === firebaseUser.uid) return;
+        if (snap.exists()) {
+          const live = snap.data() as UserRecord;
+          setUserRecord(live);
+          setProfileError(null);
+        } else {
+          setUserRecord(null);
+          if (!isVerifiedAdminEmail(firebaseUser)) {
+            setProfileError(
+              'Your account profile is no longer available. It may have been removed by an administrator. Please contact support for assistance.'
+            );
+          }
+        }
+      },
+      (err) => {
+        console.warn('Live profile listener notice:', err.message);
+      }
+    );
+
+    return () => unsub();
+  }, [authReady, firebaseUser, demoUser]);
+
   const registerWithEmail = useCallback(async (payload: RegisterPayload) => {
     await ensurePersistence();
     setProfileError(null);
-    const cred = await createUserWithEmailAndPassword(auth, payload.email.trim(), payload.password);
+    const cred = await createUserWithEmailAndPassword(auth, payload.email.trim().toLowerCase(), payload.password);
     const fbUser = cred.user;
     registeringUidRef.current = fbUser.uid;
 
@@ -282,12 +338,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Non-fatal
       }
 
-      const initialRole: UserRole =
-        !isEmployer && fbUser.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase() && fbUser.emailVerified
-          ? 'admin'
-          : isEmployer
-          ? 'employer'
-          : 'job_seeker';
+      // Never allow client registration to self-assign admin role
+      const initialRole: UserRole = isEmployer ? 'employer' : 'job_seeker';
 
       const newUser = {
         uid: fbUser.uid,
@@ -303,6 +355,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         profileCompleted: false,
         // Employers are strictly FREE and exempt from job seeker registration fees
         paymentStatus: isEmployer ? ('exempt' as const) : ('unpaid' as const),
+        lastLoginAt: serverTimestamp(),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
@@ -363,7 +416,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Non-fatal
       }
 
-      // Send Telegram notification
+      // Send summary Telegram notification (never includes passwords or documents)
       if (isEmployer) {
         void notifyTelegramApplicant({
           eventType: 'employer_registered',
@@ -391,6 +444,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         });
       }
 
+      setDemoUser(null);
       setFirebaseUser(fbUser);
       await loadUserDocuments(fbUser);
     } finally {
@@ -401,38 +455,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const loginWithEmail = useCallback(async (email: string, password: string) => {
     await ensurePersistence();
     setProfileError(null);
-    const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
-    const existing = await loadUserDocuments(cred.user);
-
-    if (!existing) {
-      const fbUser = cred.user;
-      const fallbackName = (fbUser.displayName || fbUser.email?.split('@')[0] || 'Job Seeker')
-        .trim()
-        .slice(0, 120);
-      const safeName = fallbackName.length >= 2 ? fallbackName : 'Job Seeker';
-      try {
-        await setDoc(doc(db, 'users', fbUser.uid), {
-          uid: fbUser.uid,
-          fullName: safeName,
-          email: (fbUser.email || email).trim().toLowerCase().slice(0, 160),
-          country: '',
-          callingCode: '',
-          phone: '',
-          phoneCode: '',
-          phoneNumber: '',
-          role: 'job_seeker',
-          accountStatus: 'active',
-          profileCompleted: false,
-          paymentStatus: 'unpaid',
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      } catch (error) {
-        handleFirestoreError(error, OperationType.CREATE, `users/${fbUser.uid}`);
-      }
-      await loadUserDocuments(fbUser);
+    setAdminCheckReady(false);
+    const cred = await signInWithEmailAndPassword(auth, email.trim().toLowerCase(), password);
+    const fbUser = cred.user;
+    try {
+      window.localStorage.removeItem(DEMO_STORAGE_KEY);
+    } catch {
+      // Ignore
     }
-    setFirebaseUser(cred.user);
+    setDemoUser(null);
+    setFirebaseUser(fbUser);
+
+    const existing = await loadUserDocuments(fbUser);
+    if (existing) {
+      // Only update lastLoginAt without overwriting profile fields or creating duplicates
+      if (existing.accountStatus === 'active') {
+        void updateDoc(doc(db, 'users', fbUser.uid), {
+          lastLoginAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      }
+    } else if (!isVerifiedAdminEmail(fbUser)) {
+      setProfileError(
+        'Your account profile could not be found. It may have been removed by an administrator. Please contact support for assistance.'
+      );
+    }
   }, [ensurePersistence, loadUserDocuments]);
 
   const loginAsDemo = useCallback((role: DemoRole) => {
@@ -444,6 +491,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     setProfileError(null);
     setFirebaseUser(null);
+    setAdminRole(null);
+    setLegacyAdminDocExists(false);
+    setAdminCheckReady(true);
     setDemoUser(profile);
     setUserRecord(buildDemoUserRecord(profile));
     setSeekerProfile(null);
@@ -457,7 +507,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUserRecord((prev) => (prev ? { ...prev, ...patch } : prev));
   }, []);
 
-  const logout = useCallback(async () => {
+  const logout = useCallback(async (redirectPath = '/') => {
     if (auth.currentUser) {
       await signOut(auth).catch(() => {});
     }
@@ -475,15 +525,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUserRecord(null);
     setSeekerProfile(null);
     setEmployerProfile(null);
+    setAdminRole(null);
+    setLegacyAdminDocExists(false);
+    setAdminCheckReady(true);
     setProfileError(null);
-    if (window.location.pathname !== '/') {
-      window.history.pushState({}, '', '/');
+    if (window.location.pathname !== redirectPath) {
+      window.history.pushState({}, '', redirectPath);
     }
     window.dispatchEvent(new PopStateEvent('popstate'));
   }, []);
 
   const sendResetEmail = useCallback(async (email: string) => {
-    await sendPasswordResetEmail(auth, email.trim());
+    await sendPasswordResetEmail(auth, email.trim().toLowerCase());
   }, []);
 
   const resendVerification = useCallback(async () => {
@@ -494,6 +547,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshUserState = useCallback(async () => {
     if (demoUser) return;
     if (!auth.currentUser) return;
+    setAdminCheckReady(false);
     await reload(auth.currentUser);
     await auth.currentUser.getIdToken(true);
     setFirebaseUser(auth.currentUser);
@@ -502,9 +556,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const isAdmin = Boolean(
     firebaseUser &&
-      ((firebaseUser.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase() && firebaseUser.emailVerified) ||
-        userRecord?.role === 'admin')
+      (isVerifiedAdminEmail(firebaseUser) || Boolean(adminRole?.active) || legacyAdminDocExists)
   );
+
+  const isSuspended = Boolean(!isAdmin && userRecord?.accountStatus === 'suspended');
 
   return (
     <AuthContext.Provider
@@ -517,8 +572,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         employerProfile,
         platformSettings,
         authReady,
+        adminCheckReady,
+        adminRole,
         profileError,
         isAdmin,
+        isSuspended,
         emailVerified: Boolean(demoUser || firebaseUser?.emailVerified),
         registerWithEmail,
         loginWithEmail,

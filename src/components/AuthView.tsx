@@ -33,6 +33,7 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [privacyConsent, setPrivacyConsent] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -115,6 +116,11 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
       setError('Please select your country.');
       return;
     }
+    const cleanCode = callingCode.replace(/[^0-9+]/g, '');
+    if (!/^\+?[0-9]{1,5}$/.test(cleanCode)) {
+      setError('Please enter a valid country calling code (for example, +254).');
+      return;
+    }
     if (!isValidPhone(phone)) {
       setError('Please enter a valid phone number (7 to 15 digits).');
       return;
@@ -138,7 +144,7 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
       await registerWithEmail({
         fullName,
         country,
-        callingCode,
+        callingCode: callingCode.trim().startsWith('+') ? callingCode.trim() : `+${callingCode.trim()}`,
         phone,
         email,
         password,
@@ -293,7 +299,7 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
               <input
                 type="email"
                 name="email"
-                autoComplete="off"
+                autoComplete="email"
                 required
                 maxLength={160}
                 value={email}
@@ -333,16 +339,26 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
               <>
                 <div className="space-y-1.5">
                   <label className="block text-sm font-semibold text-[#242124]">Confirm password</label>
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    name="confirm-password"
-                    autoComplete="new-password"
-                    required
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Re-enter your password"
-                    className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white px-4 text-sm outline-none transition-colors"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showConfirmPassword ? 'text' : 'password'}
+                      name="confirm-password"
+                      autoComplete="new-password"
+                      required
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Re-enter your password"
+                      className="w-full h-12 rounded-2xl bg-[#F7F5F5] border border-transparent focus:border-[#A94F68] focus:bg-white pl-4 pr-12 text-sm outline-none transition-colors"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword((prev) => !prev)}
+                      aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full flex items-center justify-center text-[#777078] hover:text-[#242124] cursor-pointer"
+                    >
+                      {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
 
                 <label className="flex items-start gap-2.5 text-xs text-[#554F56] bg-[#F7F5F5] rounded-2xl p-3.5 cursor-pointer leading-relaxed">

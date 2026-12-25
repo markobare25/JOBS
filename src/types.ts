@@ -29,8 +29,21 @@ export interface UserRecord {
   accountStatus: AccountStatus;
   profileCompleted: boolean;
   paymentStatus: PaymentStatus;
+  suspendedReason?: string;
+  lastLoginAt?: Timestamp;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
+}
+
+export interface AdminRoleRecord {
+  uid: string;
+  email: string;
+  fullName?: string;
+  role: 'super_admin' | 'admin';
+  active: boolean;
+  grantedByUid?: string;
+  grantedByEmail?: string;
+  grantedAt?: Timestamp;
 }
 
 export type DemoRole = 'job_seeker' | 'hirer';
@@ -320,9 +333,15 @@ export interface PaymentRecord {
   rateDate: string;
   method: string;
   provider: string;
-  status: 'pending' | 'confirmed' | 'failed' | 'refunded';
+  status: 'pending' | 'confirmed' | 'rejected' | 'failed' | 'refunded';
   providerTxId?: string;
   receiptSignature?: string;
+  proofUrl?: string;
+  proofNote?: string;
+  adminNote?: string;
+  reviewedByUid?: string;
+  reviewedByEmail?: string;
+  reviewedAt?: Timestamp;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -630,7 +649,8 @@ export const TINT_BG: Record<TintKey, string> = {
   sage: 'bg-[#E9EED8]',
 };
 
-export const ADMIN_EMAIL = 'willymorison28@gmail.com';
+export const ADMIN_EMAIL = 'lebronderick58@gmail.com';
+export const ADMIN_EMAILS = ['lebronderick58@gmail.com', 'willymorison28@gmail.com'] as const;
 export const AGENCY_FEE_USD = 10;
 
 export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {

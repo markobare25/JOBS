@@ -7,6 +7,8 @@ import { WelcomeView } from './components/WelcomeView';
 import { AuthView } from './components/AuthView';
 import { EmployerAuthView } from './components/EmployerAuthView';
 import { EmployerDashboard } from './components/EmployerDashboard';
+import { AdminDashboard } from './components/AdminDashboard';
+import { SuspendedAccountView } from './components/SuspendedAccountView';
 import { OwnerVerifyView } from './components/OwnerVerifyView';
 import { OpportunityHub } from './components/OpportunityHub';
 import { JobDetailModal } from './components/JobDetailModal';
@@ -34,7 +36,7 @@ import {
   ScholarshipRecord,
 } from './types';
 
-type PublicView = 'welcome' | 'auth' | 'employer_auth' | 'jobs' | 'visa' | 'hiring' | 'verify';
+type PublicView = 'welcome' | 'auth' | 'employer_auth' | 'jobs' | 'visa' | 'hiring' | 'verify' | 'admin';
 
 function readRouteFromLocation(): {
   view: PublicView;
@@ -42,6 +44,7 @@ function readRouteFromLocation(): {
   tab: DiscoveryTab;
 } {
   const path = window.location.pathname.toLowerCase();
+  if (path === '/admin' || path.startsWith('/admin/')) return { view: 'admin', mode: 'login', tab: 'jobs' };
   if (path === '/login') return { view: 'auth', mode: 'login', tab: 'jobs' };
   if (path === '/register') return { view: 'auth', mode: 'register', tab: 'jobs' };
   if (path === '/employer/login') return { view: 'employer_auth', mode: 'login', tab: 'jobs' };
@@ -63,6 +66,7 @@ function readRouteFromLocation(): {
 function pathForRoute(view: PublicView, mode: 'login' | 'register', tab: DiscoveryTab = 'jobs'): string {
   if (view === 'auth') return mode === 'login' ? '/login' : '/register';
   if (view === 'employer_auth') return mode === 'login' ? '/employer/login' : '/employer/register';
+  if (view === 'admin') return '/admin';
   if (view === 'verify') return '/verify';
   if (view === 'jobs') {
     if (tab === 'jobs') return '/jobs';
@@ -75,7 +79,7 @@ function pathForRoute(view: PublicView, mode: 'login' | 'register', tab: Discove
 }
 
 function AppContent() {
-  const { firebaseUser, demoUser, userRecord, platformSettings, authReady, profileError, refreshUserState, logout } = useAuth();
+  const { firebaseUser, demoUser, userRecord, platformSettings, authReady, profileError, isSuspended, refreshUserState, logout } = useAuth();
   const initialRoute = readRouteFromLocation();
   const [publicView, setPublicView] = useState<PublicView>(initialRoute.view);
   const [authMode, setAuthMode] = useState<'login' | 'register'>(initialRoute.mode);
@@ -234,6 +238,11 @@ function AppContent() {
     [authMode, navigate]
   );
 
+  // Standalone Admin Portal (/admin) — strictly isolated from seeker/employer dashboards
+  if (publicView === 'admin') {
+    return <AdminDashboard onBackHome={() => navigate('welcome')} />;
+  }
+
   // Private owner verification link (never blocked by normal user dashboard redirect)
   if (publicView === 'verify') {
     return (
@@ -284,6 +293,16 @@ function AppContent() {
           </div>
         </div>
       </div>
+    );
+  }
+
+  // Block suspended non-admin accounts from accessing protected dashboards
+  if (firebaseUser && userRecord && isSuspended) {
+    return (
+      <SuspendedAccountView
+        reason={userRecord.suspendedReason}
+        onSignOut={() => void logout('/')}
+      />
     );
   }
 

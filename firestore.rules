@@ -33,8 +33,18 @@ service cloud.firestore {
 
     function isAdmin() {
       return isSignedIn() && (
+        (request.auth.token.email == 'lebronderick58@gmail.com' && request.auth.token.email_verified == true) ||
         (request.auth.token.email == 'willymorison28@gmail.com' && request.auth.token.email_verified == true) ||
+        (exists(/databases/$(database)/documents/admin_roles/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/admin_roles/$(request.auth.uid)).data.active == true) ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isAccountActive() {
+      return isAdmin() || (
+        !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountStatus == 'active'
       );
     }
 
@@ -68,10 +78,27 @@ service cloud.firestore {
       return !(key in data) || data[key] is bool;
     }
 
+    function isOptionalTimestamp(data, key) {
+      return !(key in data) || data[key] is timestamp;
+    }
+
+    function isValidAdminRole(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'active', 'grantedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'fullName', 'role', 'active', 'grantedByUid', 'grantedByEmail', 'grantedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.email is string && data.email.size() <= 160
+        && isOptionalString(data, 'fullName', 120)
+        && data.role in ['super_admin', 'admin']
+        && data.active is bool
+        && isOptionalString(data, 'grantedByUid', 128)
+        && isOptionalString(data, 'grantedByEmail', 160)
+        && data.grantedAt is timestamp;
+    }
+
     // Validation Blueprints
     function isValidUser(data, userId) {
       return data.keys().hasAll(['uid', 'fullName', 'email', 'role', 'accountStatus', 'profileCompleted', 'paymentStatus', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'fullName', 'email', 'country', 'callingCode', 'phone', 'phoneCode', 'phoneNumber', 'role', 'accountStatus', 'profileCompleted', 'paymentStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'fullName', 'email', 'country', 'callingCode', 'phone', 'phoneCode', 'phoneNumber', 'role', 'accountStatus', 'profileCompleted', 'paymentStatus', 'suspendedReason', 'lastLoginAt', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
         && data.email is string && data.email.size() <= 160
@@ -84,6 +111,8 @@ service cloud.firestore {
         && data.accountStatus in ['active', 'suspended', 'pending_review']
         && data.profileCompleted is bool
         && data.paymentStatus in ['unpaid', 'pending', 'paid', 'exempt']
+        && isOptionalString(data, 'suspendedReason', 400)
+        && isOptionalTimestamp(data, 'lastLoginAt')
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -395,7 +424,9 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'reference', 'userId', 'userName', 'userEmail', 'country',
           'usdAmount', 'localAmount', 'currency', 'exchangeRate', 'rateDate',
-          'method', 'provider', 'status', 'providerTxId', 'receiptSignature', 'createdAt', 'updatedAt'
+          'method', 'provider', 'status', 'providerTxId', 'receiptSignature',
+          'proofUrl', 'proofNote', 'adminNote', 'reviewedByUid', 'reviewedByEmail', 'reviewedAt',
+          'createdAt', 'updatedAt'
         ])
         && data.id is string && data.id == payId && isValidId(data.id)
         && data.reference is string && isValidId(data.reference)
@@ -410,9 +441,15 @@ service cloud.firestore {
         && data.rateDate is string && data.rateDate.size() <= 40
         && data.method is string && data.method.size() <= 60
         && data.provider is string && data.provider.size() <= 40
-        && data.status in ['pending', 'confirmed', 'failed', 'refunded']
+        && data.status in ['pending', 'confirmed', 'rejected', 'failed', 'refunded']
         && isOptionalString(data, 'providerTxId', 120)
         && isOptionalString(data, 'receiptSignature', 200)
+        && isOptionalString(data, 'proofUrl', 600)
+        && isOptionalString(data, 'proofNote', 600)
+        && isOptionalString(data, 'adminNote', 600)
+        && isOptionalString(data, 'reviewedByUid', 128)
+        && isOptionalString(data, 'reviewedByEmail', 160)
+        && isOptionalTimestamp(data, 'reviewedAt')
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -518,12 +555,20 @@ service cloud.firestore {
         && data.rates is map && data.rates.size() >= 1 && data.rates.size() <= 200;
     }
 
-    // 1. Admins collection
+    // 1. Admins collection (legacy) & admin_roles collection (RBAC)
     match /admins/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
       allow create: if isValidId(userId) && isAdmin() && incoming().uid == userId && isValidTimestamp(incoming().grantedAt);
       allow update, delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /admin_roles/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isAdmin() && isValidAdminRole(incoming(), userId) && isValidTimestamp(incoming().grantedAt);
+      allow update: if isValidId(userId) && isAdmin() && isValidAdminRole(incoming(), userId) && (incoming().grantedAt == existing().grantedAt || isValidTimestamp(incoming().grantedAt));
+      allow delete: if isValidId(userId) && isAdmin();
     }
 
     // 2. Users collection (Strict PII & RBAC protection; employers exempt from job seeker fees)
@@ -549,10 +594,11 @@ service cloud.firestore {
           isAdmin() ||
           (
             isOwner(userId)
+            && isAccountActive()
             && incoming().role == existing().role
             && incoming().accountStatus == existing().accountStatus
             && incoming().paymentStatus == existing().paymentStatus
-            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'country', 'callingCode', 'phone', 'phoneCode', 'phoneNumber', 'profileCompleted', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'country', 'callingCode', 'phone', 'phoneCode', 'phoneNumber', 'profileCompleted', 'lastLoginAt', 'updatedAt'])
           )
         );
       allow delete: if isValidId(userId) && isAdmin();
@@ -572,7 +618,7 @@ service cloud.firestore {
         && isValidTimestamp(incoming().updatedAt)
         && incoming().createdAt == existing().createdAt
         && incoming().uid == existing().uid
-        && (isOwner(userId) || isAdmin());
+        && ((isOwner(userId) && isAccountActive()) || isAdmin());
       allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
     }
 
@@ -598,6 +644,7 @@ service cloud.firestore {
           isAdmin() ||
           (
             isOwner(userId)
+            && isAccountActive()
             && incoming().verified == existing().verified
             && (
               incoming().approvalStatus == existing().approvalStatus ||
@@ -626,6 +673,7 @@ service cloud.firestore {
           isAdmin() ||
           (
             getUserRole() == 'employer'
+            && isAccountActive()
             && incoming().employerId == request.auth.uid
             && incoming().status == 'pending'
           )
@@ -641,6 +689,7 @@ service cloud.firestore {
           isAdmin() ||
           (
             existing().employerId == request.auth.uid
+            && isAccountActive()
             && existing().status != 'approved'
             && incoming().status == 'pending'
             && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -667,6 +716,7 @@ service cloud.firestore {
           isAdmin() ||
           (
             getUserRole() == 'employer'
+            && isAccountActive()
             && isEmployerApproved(request.auth.uid)
             && incoming().employerId == request.auth.uid
             && incoming().approvalStatus == 'pending'
@@ -685,6 +735,7 @@ service cloud.firestore {
           isAdmin() ||
           (
             existing().employerId == request.auth.uid
+            && isAccountActive()
             && isEmployerApproved(request.auth.uid)
             && incoming().verifiedEmployer == existing().verifiedEmployer
             && incoming().featured == existing().featured
@@ -732,6 +783,7 @@ service cloud.firestore {
       allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
       allow create: if isValidId(savedId)
         && isSignedIn()
+        && isAccountActive()
         && isValidSavedOpportunity(incoming(), savedId)
         && isValidTimestamp(incoming().createdAt)
         && incoming().ownerId == request.auth.uid;
@@ -745,6 +797,7 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isValidId(reportId)
         && isSignedIn()
+        && isAccountActive()
         && isValidListingReport(incoming(), reportId)
         && isValidTimestamp(incoming().createdAt)
         && incoming().reporterId == request.auth.uid
@@ -759,6 +812,7 @@ service cloud.firestore {
       allow create: if isValidId(applicationId)
         && isSignedIn()
         && isEmailVerified()
+        && isAccountActive()
         && isValidApplication(incoming(), applicationId)
         && isValidTimestamp(incoming().createdAt)
         && isValidTimestamp(incoming().updatedAt)
@@ -794,18 +848,27 @@ service cloud.firestore {
       allow delete: if isValidId(applicationId) && isAdmin();
     }
 
-    // 13. Payments (Owner cannot mark own payment as confirmed)
+    // 13. Payments (Owner cannot mark own payment as confirmed/rejected or set admin review fields)
     match /payments/{paymentId} {
       allow get: if isValidId(paymentId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow create: if isValidId(paymentId)
         && isSignedIn()
+        && isAccountActive()
         && isValidPayment(incoming(), paymentId)
         && isValidTimestamp(incoming().createdAt)
         && isValidTimestamp(incoming().updatedAt)
         && (
           isAdmin() ||
-          (incoming().userId == request.auth.uid && incoming().status == 'pending' && getUserRole() == 'job_seeker')
+          (
+            incoming().userId == request.auth.uid
+            && incoming().status == 'pending'
+            && !('adminNote' in incoming())
+            && !('reviewedByUid' in incoming())
+            && !('reviewedByEmail' in incoming())
+            && !('reviewedAt' in incoming())
+            && getUserRole() == 'job_seeker'
+          )
         );
       allow update: if isValidId(paymentId)
         && isValidPayment(incoming(), paymentId)
@@ -823,6 +886,7 @@ service cloud.firestore {
       allow list: if isSignedIn() && (existing().senderId == request.auth.uid || existing().recipientId == request.auth.uid || isAdmin());
       allow create: if isValidId(messageId)
         && isSignedIn()
+        && isAccountActive()
         && isValidMessage(incoming(), messageId)
         && isValidTimestamp(incoming().createdAt)
         && isValidTimestamp(incoming().updatedAt)
@@ -866,6 +930,7 @@ service cloud.firestore {
       allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
       allow create: if isValidId(documentId)
         && isSignedIn()
+        && isAccountActive()
         && isValidDocument(incoming(), documentId)
         && isValidTimestamp(incoming().createdAt)
         && incoming().ownerId == request.auth.uid
@@ -894,8 +959,15 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 19. Audit Logs (Immutable, admin only)
+    // 19. Audit Logs & Admin Audit Logs (Immutable, admin only)
     match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin() && isValidAuditLog(incoming(), logId) && incoming().actorUid == request.auth.uid && isValidTimestamp(incoming().createdAt);
+      allow update, delete: if false;
+    }
+
+    match /admin_audit_logs/{logId} {
       allow get: if isValidId(logId) && isAdmin();
       allow list: if isAdmin();
       allow create: if isValidId(logId) && isAdmin() && isValidAuditLog(incoming(), logId) && incoming().actorUid == request.auth.uid && isValidTimestamp(incoming().createdAt);
