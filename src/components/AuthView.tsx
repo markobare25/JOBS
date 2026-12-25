@@ -13,7 +13,7 @@ interface AuthViewProps {
 }
 
 export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
-  const { registerWithEmail, loginWithEmail, loginAsDemo, sendResetEmail } = useAuth();
+  const { registerWithEmail, loginWithEmail, loginWithGoogle, loginAsDemo, sendResetEmail } = useAuth();
   const [mode, setMode] = useState<'login' | 'register' | 'forgot'>(initialMode);
 
   useEffect(() => {
@@ -64,6 +64,20 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
     setConfirmPassword('');
     loginAsDemo(role);
     onSuccess();
+  };
+
+  const handleGoogleLogin = async () => {
+    setError('');
+    setInfo('');
+    setSubmitting(true);
+    try {
+      await loginWithGoogle();
+      onSuccess();
+    } catch (err) {
+      setError(extractSafeErrorMessage(err));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -212,6 +226,14 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
 
           {mode !== 'forgot' && (
             <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => void handleGoogleLogin()}
+                disabled={submitting}
+                className="w-full h-11 rounded-full bg-[#242124] hover:bg-[#3A353A] text-white font-semibold text-sm px-4 flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <span>Continue with Google</span>
+              </button>
               <div className="grid sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"

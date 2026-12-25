@@ -98,6 +98,7 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
     isAdmin,
     emailVerified,
     loginWithEmail,
+    loginWithGoogle,
     sendResetEmail,
     resendVerification,
     refreshUserState,
@@ -653,6 +654,35 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
             {authInfo && (
               <div className="rounded-2xl bg-[#E9EED8] border border-[#D4DFC5] p-3.5 text-xs text-[#354624]">
                 {authInfo}
+              </div>
+            )}
+
+            {loginMode === 'login' && (
+              <div className="space-y-3">
+                <button
+                  type="button"
+                  disabled={authSubmitting}
+                  onClick={async () => {
+                    setAuthError('');
+                    setAuthInfo('');
+                    setAuthSubmitting(true);
+                    try {
+                      await loginWithGoogle({ skipProfileCreate: true });
+                    } catch (err) {
+                      setAuthError(extractSafeErrorMessage(err));
+                    } finally {
+                      setAuthSubmitting(false);
+                    }
+                  }}
+                  className="w-full h-12 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                >
+                  <span>Sign in with Google</span>
+                </button>
+                <div className="flex items-center gap-3 text-xs text-[#777078]">
+                  <div className="flex-1 h-px bg-[#EBE2E2]" />
+                  <span>or use admin email</span>
+                  <div className="flex-1 h-px bg-[#EBE2E2]" />
+                </div>
               </div>
             )}
 

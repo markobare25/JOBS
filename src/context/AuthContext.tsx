@@ -2,12 +2,14 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import {
   browserLocalPersistence,
   createUserWithEmailAndPassword,
+  GoogleAuthProvider,
   onAuthStateChanged,
   reload,
   sendEmailVerification,
   sendPasswordResetEmail,
   setPersistence,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut,
   updateProfile,
   User as FirebaseUser,
@@ -63,6 +65,7 @@ interface AuthContextValue {
   emailVerified: boolean;
   registerWithEmail: (payload: RegisterPayload) => Promise<void>;
   loginWithEmail: (email: string, password: string) => Promise<void>;
+  loginWithGoogle: (options?: { skipProfileCreate?: boolean }) => Promise<void>;
   loginAsDemo: (role: DemoRole) => void;
   updateDemoUserRecord: (patch: Partial<UserRecord>) => void;
   logout: (redirectPath?: string) => Promise<void>;
@@ -482,6 +485,72 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [ensurePersistence, loadUserDocuments]);
 
+  const loginWithGoogle = useCallback(async (options?: { skipProfileCreate?: boolean }) => {
+    await ensurePersistence();
+    setProfileError(null);
+    setAdminCheckReady(false);
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    const cred = await signInWithPopup(auth, provider);
+    const fbUser = cred.user;
+    registeringUidRef.current = fbUser.uid;
+    try {
+      try {
+        window.localStorage.removeItem(DEMO_STORAGE_KEY);
+      } catch {
+        // Ignore
+      }
+      setDemoUser(null);
+      setFirebaseUser(fbUser);
+
+      let existing: UserRecord | null = null;
+      try {
+        existing = await loadUserDocuments(fbUser);
+      } catch {
+        existing = null;
+      }
+
+      if (existing) {
+        if (existing.accountStatus === 'active') {
+          void updateDoc(doc(db, 'users', fbUser.uid), {
+            lastLoginAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }).catch(() => {});
+        }
+      } else if (!options?.skipProfileCreate && !isVerifiedAdminEmail(fbUser)) {
+        const cleanEmail = (fbUser.email || '').trim().toLowerCase().slice(0, 160);
+        const fallbackName = (fbUser.displayName || cleanEmail.split('@')[0] || 'Job Seeker')
+          .trim()
+          .slice(0, 120);
+        const safeName = fallbackName.length >= 2 ? fallbackName : 'Job Seeker';
+        try {
+          await setDoc(doc(db, 'users', fbUser.uid), {
+            uid: fbUser.uid,
+            fullName: safeName,
+            email: cleanEmail,
+            country: '',
+            callingCode: '',
+            phone: '',
+            phoneCode: '',
+            phoneNumber: '',
+            role: 'job_seeker',
+            accountStatus: 'active',
+            profileCompleted: false,
+            paymentStatus: 'unpaid',
+            lastLoginAt: serverTimestamp(),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          await loadUserDocuments(fbUser);
+        } catch (err) {
+          handleFirestoreError(err, OperationType.CREATE, `users/${fbUser.uid}`);
+        }
+      }
+    } finally {
+      registeringUidRef.current = null;
+    }
+  }, [ensurePersistence, loadUserDocuments]);
+
   const loginAsDemo = useCallback((role: DemoRole) => {
     const profile = DEMO_USERS[role];
     try {
@@ -580,6 +649,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         emailVerified: Boolean(demoUser || firebaseUser?.emailVerified),
         registerWithEmail,
         loginWithEmail,
+        loginWithGoogle,
         loginAsDemo,
         updateDemoUserRecord,
         logout,

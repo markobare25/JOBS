@@ -165,7 +165,11 @@ export function extractSafeErrorMessage(error: unknown, fallback = 'Something we
   if (msg.includes('auth/unauthorized-domain')) {
     return 'This website domain is not authorized for Firebase Authentication yet. Add your exact deployed hostname in Firebase Console → Authentication → Settings → Authorized domains.';
   }
-  if (msg.includes('auth/operation-not-allowed')) {
+  if (
+    msg.includes('auth/operation-not-allowed') ||
+    msg.includes('PASSWORD_LOGIN_DISABLED') ||
+    msg.includes('EMAIL_SIGNIN_DISABLED')
+  ) {
     return 'Email/Password sign-in is not yet enabled in Firebase Console. Enable it under Authentication → Sign-in method → Email/Password.';
   }
   return msg || fallback;
