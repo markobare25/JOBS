@@ -588,6 +588,7 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
                   <label className="text-xs font-semibold text-[#242124]">Admin email address</label>
                   <input
                     type="email"
+                    name="email"
                     autoComplete="email"
                     required
                     value={loginEmail}
@@ -601,6 +602,7 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
                   <div className="relative">
                     <input
                       type={showLoginPassword ? 'text' : 'password'}
+                      name="password"
                       autoComplete="new-password"
                       required
                       value={loginPassword}
@@ -646,6 +648,7 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
                     <label className="text-xs font-semibold text-[#242124]">Email address</label>
                     <input
                       type="email"
+                      name="email"
                       autoComplete="email"
                       required
                       value={loginEmail}
@@ -661,6 +664,7 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
                       <div className="relative">
                         <input
                           type={showLoginPassword ? 'text' : 'password'}
+                          name="password"
                           autoComplete="current-password"
                           required
                           value={loginPassword}

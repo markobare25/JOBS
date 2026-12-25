@@ -9,6 +9,7 @@ import {
   SESSION_TTL_MS,
   SESSION_TTL_SECONDS,
   sha256,
+  verifyPassword,
 } from './http.js';
 
 export type Role = 'job_seeker' | 'employer' | 'admin';
@@ -324,7 +325,7 @@ export async function ensureEnvAdminSeeded(): Promise<void> {
   const now = new Date().toISOString();
   if (existing && existing.role === 'admin' && existing.accountStatus === 'active') {
     const existingRole = await getAdminRole(existing.uid);
-    if (existingRole?.active) {
+    if (existingRole?.active && verifyPassword(envPassword, existing.passwordHash)) {
       return;
     }
   }
@@ -394,6 +395,35 @@ export async function isUserAdmin(user: StoredUser): Promise<boolean> {
   if (user.role === 'admin') return true;
   const role = await getAdminRole(user.uid);
   return Boolean(role && role.active);
+}
+
+const KV_ADMIN_LOCK_KEY = 'terralink:admin:bootstrapped';
+
+export async function hasAnyAdmin(): Promise<boolean> {
+  if (getKvConfig()) {
+    const locked = await kvCommand<string | null>(['GET', KV_ADMIN_LOCK_KEY]);
+    if (locked === '1') return true;
+    const users = await listAllUsersSanitized();
+    return users.some((u) => u.role === 'admin');
+  }
+
+  const db = readFileDb();
+  if (Object.values(db.users).some((u) => u.role === 'admin')) return true;
+  return Object.values(db.admin_roles).some((r) => r.active);
+}
+
+export async function claimFirstAdminLock(): Promise<boolean> {
+  if (getKvConfig()) {
+    const claimed = await kvCommand<string | null>(['SET', KV_ADMIN_LOCK_KEY, '1', 'NX']);
+    return claimed === 'OK';
+  }
+  return !(await hasAnyAdmin());
+}
+
+export async function releaseFirstAdminLock(): Promise<void> {
+  if (getKvConfig()) {
+    await kvCommand(['DEL', KV_ADMIN_LOCK_KEY]);
+  }
 }
 
 export async function listAllUsersSanitized() {
