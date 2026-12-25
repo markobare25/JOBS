@@ -175,20 +175,36 @@ export function AdminDashboard({ onBackHome }: AdminDashboardProps) {
     setDataLoading(true);
     setDataError('');
     try {
-      const data = await apiRequest<AdminOverviewResponse>('/api/admin/overview');
-      setUsers(
-        (data.users || []).slice().sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt))
-      );
-      setPayments(
-        (data.payments || []).slice().sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt))
-      );
-      setApplications(data.applications || []);
-      setAdminRoles(
-        (data.adminRoles || []).slice().sort((a, b) => toMillis(b.grantedAt) - toMillis(a.grantedAt))
-      );
-      setAuditLogs(
-        (data.auditLogs || []).slice().sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt))
-      );
+      const [usersResult, overviewResult] = await Promise.allSettled([
+        apiRequest<{ users: UserRecord[] }>('/api/auth/users'),
+        apiRequest<AdminOverviewResponse>('/api/admin/overview'),
+      ]);
+
+      if (usersResult.status === 'fulfilled') {
+        setUsers(
+          (usersResult.value.users || []).slice().sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt))
+        );
+      } else if (overviewResult.status === 'fulfilled') {
+        setUsers(
+          (overviewResult.value.users || []).slice().sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt))
+        );
+      } else {
+        throw usersResult.reason;
+      }
+
+      if (overviewResult.status === 'fulfilled') {
+        const data = overviewResult.value;
+        setPayments(
+          (data.payments || []).slice().sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt))
+        );
+        setApplications(data.applications || []);
+        setAdminRoles(
+          (data.adminRoles || []).slice().sort((a, b) => toMillis(b.grantedAt) - toMillis(a.grantedAt))
+        );
+        setAuditLogs(
+          (data.auditLogs || []).slice().sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt))
+        );
+      }
     } catch (err) {
       setDataError(formatErrorMessage(err, 'Unable to load administrator data.'));
     } finally {

@@ -539,6 +539,14 @@ export function registerAuthAndDbRoutes(app: Express): void {
     res.status(200).json(buildUserPayload(db, auth.user));
   });
 
+  app.get('/api/auth/users', requireAdmin, (_req: Request, res: Response) => {
+    const db = ensureDbLoaded();
+    const users = Object.values(db.users)
+      .map(sanitizeUser)
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    res.status(200).json({ users });
+  });
+
   app.post('/api/auth/register', (req: Request, res: Response) => {
     const db = ensureDbLoaded();
     const body = req.body as Record<string, unknown>;

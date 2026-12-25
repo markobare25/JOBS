@@ -52,7 +52,7 @@ export async function apiRequest<T = unknown>(
       payload && typeof payload.error === 'string' && payload.error.trim().length > 0
         ? `${payload.error}${rawDetail}`
         : res.status === 404
-        ? `Authentication/API endpoint not found (HTTP 404 at ${method} ${url}). Make sure the Express backend server is running on this host (static hosts like Vercel do not run server.ts automatically).`
+        ? `Requested endpoint not found (HTTP 404 at ${method} ${url}).`
         : res.status === 401
         ? `Authentication required (HTTP 401 at ${method} ${url})${snippet}.`
         : res.status === 403
