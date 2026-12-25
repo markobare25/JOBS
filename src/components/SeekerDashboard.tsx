@@ -176,7 +176,6 @@ export function SeekerDashboard({
         setPendingScholarship(null);
         if (!canApply) {
           setPaymentContextJob(match.title);
-          setFeedback(`Pay the one-time agency fee to become a premium member and apply for "${match.title}".`);
           setTab('payment');
           return;
         }
@@ -202,7 +201,6 @@ export function SeekerDashboard({
         setPendingJob(null);
         if (!canApply) {
           setPaymentContextJob(match.title);
-          setFeedback(`Pay the one-time agency fee to become a premium member and apply for "${match.title}".`);
           setTab('payment');
           return;
         }
@@ -396,7 +394,6 @@ export function SeekerDashboard({
     if (!canApply) {
       setPaymentContextJob(job.title);
       setSelectedJob(null);
-      setFeedback(`Pay the one-time agency fee to become a premium member and apply for "${job.title}".`);
       setTab('payment');
       return;
     }
@@ -415,7 +412,6 @@ export function SeekerDashboard({
     if (!canApply) {
       setPaymentContextJob(sch.title);
       setSelectedScholarship(null);
-      setFeedback(`Pay the one-time agency fee to become a premium member and apply for "${sch.title}".`);
       setTab('payment');
       return;
     }
@@ -616,7 +612,6 @@ export function SeekerDashboard({
     if (pendingScholarship) {
       if (!canApply) {
         setPaymentContextJob(pendingScholarship.title);
-        setFeedback(`Profile saved. Pay the agency fee to continue applying for "${pendingScholarship.title}".`);
         setTab('payment');
         return;
       }
@@ -628,7 +623,6 @@ export function SeekerDashboard({
     if (pendingJob) {
       if (!canApply) {
         setPaymentContextJob(pendingJob.title);
-        setFeedback(`Profile saved. Pay the agency fee to continue applying for "${pendingJob.title}".`);
         setTab('payment');
         return;
       }
@@ -1011,7 +1005,7 @@ export function SeekerDashboard({
             reporterId={firebaseUser?.uid || userRecord?.uid}
             reporterEmail={userRecord?.email}
             onSelectJob={setSelectedJob}
-            onSelectScholarship={handleScholarshipApplyClick}
+            onSelectScholarship={setSelectedScholarship}
             onApplyJob={handleApplyClick}
             onToggleSave={(item) => void handleToggleSave(item)}
           />
@@ -1022,6 +1016,7 @@ export function SeekerDashboard({
             scholarships={scholarships}
             savedIds={savedIds}
             appliedIds={appliedJobIds}
+            onSelectScholarship={setSelectedScholarship}
             onApplyScholarship={handleScholarshipApplyClick}
             onToggleSave={(item) => void handleToggleSave(item)}
           />

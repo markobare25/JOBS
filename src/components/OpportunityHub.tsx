@@ -1,19 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Award,
   BellPlus,
   Bookmark,
-  Briefcase,
-  Building2,
   ChevronLeft,
   ChevronRight,
   Clock,
-  ExternalLink,
   Flag,
-  Globe2,
   Search,
   SlidersHorizontal,
-  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -34,7 +28,6 @@ import {
   filterAndSortJobs,
   JOBS_PER_PAGE,
 } from '../lib/jobDatabase';
-import { isSafeHttpUrl } from '../lib/validation';
 import { JobCard } from './JobCard';
 import { ReportListingModal } from './ReportListingModal';
 
@@ -83,14 +76,6 @@ interface JobAlertCriteria {
 const RECENT_STORAGE_KEY = 'terralink_recently_viewed_jobs_v1';
 const ALERTS_STORAGE_KEY = 'terralink_job_alerts_v1';
 
-const TABS: { key: DiscoveryTab; label: string; icon: React.ElementType }[] = [
-  { key: 'jobs', label: 'Jobs', icon: Briefcase },
-  { key: 'visa', label: 'Visa Sponsorship', icon: Globe2 },
-  { key: 'internships', label: 'Internships', icon: Sparkles },
-  { key: 'companies', label: 'Companies', icon: Building2 },
-  { key: 'scholarships', label: 'Scholarships', icon: Award },
-];
-
 function loadRecentlyViewed(): JobRecord[] {
   try {
     const raw = window.localStorage.getItem(RECENT_STORAGE_KEY);
@@ -115,9 +100,7 @@ function loadJobAlerts(): JobAlertCriteria[] {
 
 export function OpportunityHub({
   allJobs,
-  allSeedCompanies = [],
   firestoreScholarships = [],
-  firestoreCompanies = [],
   jobsLoading = false,
   initialTab = 'jobs',
   initialCategory = 'All',
@@ -252,14 +235,6 @@ export function OpportunityHub({
     return filteredJobs.slice(start, start + JOBS_PER_PAGE);
   }, [filteredJobs, safePage]);
 
-  const totalVisaCount = useMemo(
-    () =>
-      allJobs.filter(
-        (j) => j.visaSponsorship || j.sponsorshipStatus === 'confirmed' || j.sponsorshipStatus === 'subject_to_eligibility'
-      ).length,
-    [allJobs]
-  );
-
   const trackRecentlyViewed = (job: JobRecord) => {
     setRecentlyViewed((prev) => {
       const next = [job, ...prev.filter((item) => item.id !== job.id)].slice(0, 12);
@@ -341,21 +316,6 @@ export function OpportunityHub({
     });
   }, [firestoreScholarships, queryInput, country, qualification]);
 
-  const allCompanies = useMemo(() => {
-    const merged = [...firestoreCompanies, ...allSeedCompanies];
-    const q = queryInput.trim().toLowerCase();
-    return merged.filter((co) => {
-      if (country !== 'All' && co.country !== country) return false;
-      if (industry !== 'All' && co.industry !== industry) return false;
-      if (!q) return true;
-      return (
-        co.name.toLowerCase().includes(q) ||
-        co.country.toLowerCase().includes(q) ||
-        co.industry.toLowerCase().includes(q)
-      );
-    });
-  }, [firestoreCompanies, allSeedCompanies, queryInput, country, industry]);
-
   const activeFiltersCount =
     (country !== 'All' ? 1 : 0) +
     (city ? 1 : 0) +
@@ -387,7 +347,7 @@ export function OpportunityHub({
     if (activeTab === 'visa') setActiveTab('jobs');
   };
 
-  const isJobTab = activeTab === 'jobs' || activeTab === 'visa' || activeTab === 'internships';
+  const isJobTab = activeTab !== 'scholarships';
 
   // Generate compact pagination window
   const pageNumbers = useMemo(() => {
@@ -404,36 +364,13 @@ export function OpportunityHub({
       <section className="bg-[#EBE2E2] rounded-[28px] p-5 sm:p-8 space-y-5">
         <div className="text-center max-w-2xl mx-auto space-y-1.5">
           <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#242124] leading-tight text-balance">
-            International Job Database
+            {activeTab === 'scholarships' ? 'International Scholarships' : 'International Jobs'}
           </h2>
           <p className="text-sm text-[#5E575D]">
-            Browse {allJobs.length.toLocaleString()} pre-loaded sourced jobs ({totalVisaCount.toLocaleString()} with visa sponsorship status noted). Instant search — works offline from external APIs.
+            {activeTab === 'scholarships'
+              ? 'Explore global scholarship awards, review full details, and apply for programs that match your goals.'
+              : 'Browse global openings, match roles to your skills, and take the next step toward your job.'}
           </p>
-        </div>
-
-        {/* Navigation Tabs */}
-        <div className="flex items-center justify-start sm:justify-center gap-2 overflow-x-auto no-scrollbar pb-1">
-          {TABS.map(({ key, label, icon: Icon }) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => {
-                setActiveTab(key);
-                if (key === 'visa') setVisaFilter('any_sponsored');
-                else setVisaFilter('all');
-                setSavedOnly(false);
-                setPage(1);
-              }}
-              className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                activeTab === key
-                  ? 'bg-[#A94F68] text-white shadow-sm'
-                  : 'bg-white text-[#554F56] hover:text-[#A94F68]'
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              <span>{label}</span>
-            </button>
-          ))}
         </div>
 
         {/* Main Search Bar */}
@@ -458,9 +395,7 @@ export function OpportunityHub({
               placeholder={
                 activeTab === 'scholarships'
                   ? 'Search scholarship, funding provider, or country...'
-                  : activeTab === 'companies'
-                  ? 'Search hiring company, industry, or country...'
-                  : 'Search jobs, companies, skills or cities'
+                  : 'Search jobs, skills, or countries'
               }
               className="flex-1 min-w-0 bg-transparent text-sm text-[#242124] placeholder:text-[#777078] outline-none"
             />
@@ -498,26 +433,6 @@ export function OpportunityHub({
             <Search className="w-4 h-4" />
             Search
           </button>
-
-          {isJobTab && (
-            <button
-              type="button"
-              onClick={() => {
-                const next = effectiveVisaFilter === 'all' ? 'any_sponsored' : 'all';
-                setVisaFilter(next);
-                if (next === 'all' && activeTab === 'visa') setActiveTab('jobs');
-                setPage(1);
-              }}
-              className={`h-12 px-5 rounded-full text-xs font-bold whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
-                effectiveVisaFilter !== 'all'
-                  ? 'bg-[#354624] text-white shadow-sm'
-                  : 'bg-white text-[#354624] hover:bg-[#E9EED8]'
-              }`}
-            >
-              <Globe2 className="w-4 h-4" />
-              Visa Sponsorship Jobs
-            </button>
-          )}
         </form>
 
         {/* Expanded Filter Drawer */}
@@ -996,7 +911,7 @@ export function OpportunityHub({
                       onClick={() => onSelectScholarship?.(sch)}
                       className="flex-1 h-10 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      APPLY NOW
+                      More Details
                     </button>
                     <button
                       type="button"
@@ -1008,94 +923,6 @@ export function OpportunityHub({
                     >
                       <Flag className="w-3.5 h-3.5" />
                     </button>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* COMPANIES DIRECTORY */}
-      {activeTab === 'companies' && (
-        <div className="space-y-4">
-          <p className="text-sm text-[#777078]">
-            Showing <span className="font-bold text-[#242124] tabular-nums">{allCompanies.length}</span> actively recruiting companies
-          </p>
-          {allCompanies.length === 0 ? (
-            <EmptyBox
-              title="No companies found"
-              subtitle="Adjust your country and industry filters."
-              onReset={clearFilters}
-            />
-          ) : (
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
-              {allCompanies.slice(0, 120).map((co) => (
-                <article
-                  key={co.id}
-                  className="bg-white rounded-[24px] border border-[#EBE2E2] p-5 flex flex-col justify-between gap-4 hover:shadow-md transition-all"
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-2xl bg-[#F7F5F5] overflow-hidden flex items-center justify-center shrink-0">
-                        {co.logoUrl && isSafeHttpUrl(co.logoUrl) ? (
-                          <img
-                            src={co.logoUrl}
-                            alt={co.name}
-                            className="w-full h-full object-contain p-1.5"
-                            referrerPolicy="no-referrer"
-                          />
-                        ) : (
-                          <Building2 className="w-5 h-5 text-[#A94F68]" />
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <h3 className="font-display text-base font-bold text-[#242124] truncate">{co.name}</h3>
-                        <p className="text-xs text-[#777078] truncate">
-                          {co.country} · {co.industry}
-                        </p>
-                      </div>
-                    </div>
-                    <p className="text-xs text-[#554F56] line-clamp-2 leading-relaxed">
-                      {co.description || 'Verified company actively recruiting international talent.'}
-                    </p>
-                    <p className="text-xs font-semibold text-[#A94F68] tabular-nums">
-                      {co.vacancyCount || 1} active {co.vacancyCount === 1 ? 'listing' : 'listings'}
-                    </p>
-                  </div>
-                  <div className="pt-3 border-t border-[#F0EAE9] flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setQueryInput(co.name);
-                        setPage(1);
-                        setActiveTab('jobs');
-                      }}
-                      className="flex-1 h-10 rounded-full bg-[#242124] hover:bg-[#3A353A] text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      View Jobs on Terralink
-                    </button>
-                    {onToggleSave && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onToggleSave({
-                            opportunityId: co.id,
-                            opportunityType: 'company',
-                            title: co.name,
-                            organization: co.industry,
-                            country: co.country,
-                            sourceName: co.sourceName || 'Verified Directory',
-                          })
-                        }
-                        className={`w-10 h-10 rounded-full border border-[#EBE2E2] flex items-center justify-center cursor-pointer ${
-                          savedIds.has(co.id) ? 'text-[#A94F68] bg-[#FCF4F6]' : 'text-[#777078]'
-                        }`}
-                        aria-label="Save company"
-                      >
-                        <Bookmark className="w-4 h-4" fill={savedIds.has(co.id) ? 'currentColor' : 'none'} />
-                      </button>
-                    )}
                   </div>
                 </article>
               ))}

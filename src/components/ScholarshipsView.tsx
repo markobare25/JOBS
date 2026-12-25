@@ -6,6 +6,7 @@ interface ScholarshipsViewProps {
   scholarships?: ScholarshipRecord[];
   savedIds?: Set<string>;
   appliedIds?: Set<string>;
+  onSelectScholarship?: (scholarship: ScholarshipRecord) => void;
   onApplyScholarship?: (scholarship: ScholarshipRecord) => void;
   onToggleSave?: (item: {
     opportunityId: string;
@@ -30,6 +31,7 @@ export function ScholarshipsView({
   scholarships = [],
   savedIds,
   appliedIds,
+  onSelectScholarship,
   onApplyScholarship,
   onToggleSave,
 }: ScholarshipsViewProps) {
@@ -304,10 +306,10 @@ export function ScholarshipsView({
                   ) : (
                     <button
                       type="button"
-                      onClick={() => onApplyScholarship?.(s)}
+                      onClick={() => (onSelectScholarship ? onSelectScholarship(s) : onApplyScholarship?.(s))}
                       className="rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white text-xs font-semibold px-5 py-2 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                     >
-                      APPLY NOW
+                      More Details
                     </button>
                   )}
                 </div>

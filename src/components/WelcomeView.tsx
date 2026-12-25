@@ -599,7 +599,7 @@ export function WelcomeView({
                   onClick={() => onSelectScholarship ? onSelectScholarship(sch) : onBrowseJobs({ tab: 'scholarships' })}
                   className="h-9 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  APPLY NOW
+                  More Details
                 </button>
               </article>
             ))}
