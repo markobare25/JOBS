@@ -55,8 +55,16 @@ export function formatWhatsAppActionMessage(params: {
   agencyFeeLocalFormatted?: string;
   currencyCode?: string;
 }): string {
+  const submissionLabel =
+    params.opportunityType === 'scholarship'
+      ? 'Scholarship Application Submission'
+      : params.opportunityType === 'general' && params.title?.toLowerCase().includes('visa')
+        ? 'Visa Application Submission'
+        : params.title
+          ? 'Job Application Submission'
+          : `${params.action} Request`;
   const lines = [
-    `*${APP_CONSTANTS.APP_NAME} — ${params.title ? 'Job Application Submission' : `${params.action} Request`}*`,
+    `*${APP_CONSTANTS.APP_NAME} — ${submissionLabel}*`,
     `Reference: ${params.reference}`,
   ];
 

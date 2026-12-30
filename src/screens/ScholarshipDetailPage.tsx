@@ -2,7 +2,6 @@ import {
   ArrowLeft,
   Bookmark,
   Calendar,
-  ExternalLink,
   GraduationCap,
   MapPin,
 } from 'lucide-react';
@@ -100,17 +99,6 @@ export function ScholarshipDetailPage({
               <p className="text-[14px] text-[#334155] leading-[22px] mt-1">
                 {scholarship.eligibility}
               </p>
-            </div>
-            <div>
-              <a
-                href={scholarship.officialUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-[#2563EB] hover:text-[#1D4ED8]"
-              >
-                <span>Visit official scholarship portal ({scholarship.sourceName})</span>
-                <ExternalLink size={14} />
-              </a>
             </div>
           </div>
         </article>

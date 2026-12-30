@@ -1,4 +1,4 @@
-import { Bookmark, ExternalLink, GraduationCap, Search } from 'lucide-react';
+import { Bookmark, GraduationCap, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { OFFICIAL_SCHOLARSHIP_PORTALS } from '../data/constants';
 import { FilterChipButton, PillTag } from '../components/Common';
@@ -44,8 +44,8 @@ export function ScholarshipsScreen({
                 </h1>
               </div>
               <p className="text-[13px] text-[#64748B]">
-                Direct access to {OFFICIAL_SCHOLARSHIP_PORTALS.length} verified government,
-                foundation, and university scholarship portals.
+                Browse {OFFICIAL_SCHOLARSHIP_PORTALS.length} international scholarship programs and
+                apply through our agency team.
               </p>
             </div>
             <div className="relative w-full sm:w-[320px]">
@@ -153,15 +153,9 @@ export function ScholarshipsScreen({
                 <div className="space-y-2 pt-2.5 border-t border-[#F1F5F9]">
                   <div className="flex items-center justify-between gap-2 text-[11.5px]">
                     <span className="text-[#64748B] truncate">{item.sourceName}</span>
-                    <a
-                      href={item.officialUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[#2563EB] hover:text-[#1D4ED8] font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0"
-                    >
-                      Portal
-                      <ExternalLink size={11} />
-                    </a>
+                    <span className="text-[#047857] font-medium whitespace-nowrap shrink-0">
+                      Agency Assisted
+                    </span>
                   </div>
 
                   <button

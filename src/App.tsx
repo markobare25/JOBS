@@ -55,6 +55,7 @@ import {
   DEFAULT_JOB_FILTERS,
   type AccountSectionIndex,
   type AppTab,
+  type CountryGuide,
   type HiringEnquiryRecord,
   type JobAlertRecord,
   type JobFilterState,
@@ -310,6 +311,18 @@ export default function App() {
       organization: scholarship.provider,
       country: scholarship.country,
       salaryOrFunding: scholarship.fundingType,
+    });
+  }, []);
+
+  const handleApplyForVisa = useCallback((guide: CountryGuide) => {
+    setApplicationContext({
+      action: 'Apply Now',
+      opportunityType: 'general',
+      opportunityId: `visa_${guide.shortName.toLowerCase().replace(/\s+/g, '_')}`,
+      title: `${guide.fullName} — Visa Application`,
+      organization: APP_CONSTANTS.APP_NAME,
+      country: guide.shortName,
+      salaryOrFunding: guide.pathway,
     });
   }, []);
 
@@ -599,7 +612,7 @@ export default function App() {
             onMoreDetails={handleOpenScholarshipPage}
           />
         ) : currentTab === 'visa' ? (
-          <VisaServicesScreen onNotice={showNotice} />
+          <VisaServicesScreen onNotice={showNotice} onApplyVisa={handleApplyForVisa} />
         ) : (
           <AccountScreen
             applicantInfo={applicantInfo}
