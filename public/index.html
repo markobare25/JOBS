@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>TimeStamp Careers — Find your next role</title>
+    <title>TimeStamp Careers — Find your next opportunity</title>
     <meta
       name="description"
       content="Calm, clear international job listings from verified employers worldwide on TimeStamp Careers."
@@ -38,14 +38,19 @@
           <span class="brand-title">TimeStamp Careers</span>
         </a>
 
-        <nav class="nav-desktop" id="navDesktop" aria-label="Primary navigation">
-          <button type="button" class="nav-link active" data-nav="home">Browse Jobs</button>
+        <nav class="nav-desktop" id="navDesktop" aria-label="Primary navigation" hidden>
+          <button type="button" class="nav-link" data-nav="portal">Dashboard</button>
+          <button type="button" class="nav-link" data-nav="scholarships">Scholarships</button>
+          <button type="button" class="nav-link" data-nav="visa">Visa Guide</button>
           <button type="button" class="nav-link" data-nav="employer">Post a Job</button>
-          <button type="button" class="nav-link" data-nav="portal">Job Seeker Portal</button>
-          <button type="button" class="nav-btn-outline" id="headerAuthBtn" data-nav="auth">Sign In</button>
         </nav>
 
         <div class="header-right">
+          <div class="header-auth-actions" id="headerAuthActions">
+            <button type="button" class="header-btn-ghost" id="headerSignInBtn" data-auth-mode="signin">Sign In</button>
+            <button type="button" class="header-btn-solid" id="headerRegisterBtn" data-auth-mode="register">Register</button>
+          </div>
+
           <button
             type="button"
             id="notifBellBtn"
@@ -67,6 +72,7 @@
             aria-label="Open menu"
             aria-expanded="false"
             aria-controls="mobileNav"
+            hidden
           >
             <svg class="icon-menu" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <line x1="4" y1="7" x2="20" y2="7"></line>
@@ -83,13 +89,11 @@
 
       <nav id="mobileNav" class="mobile-drawer" aria-label="Mobile navigation" hidden>
         <div class="container mobile-drawer-inner">
-          <button type="button" class="mobile-nav-link active" data-nav="home">Browse Jobs</button>
           <button type="button" class="mobile-nav-link" data-nav="portal">Job Seeker Portal</button>
           <button type="button" class="mobile-nav-link" data-nav="scholarships">Scholarships</button>
           <button type="button" class="mobile-nav-link" data-nav="visa">Visa Guide</button>
           <button type="button" class="mobile-nav-link" data-nav="employer">Post a Job</button>
           <button type="button" class="mobile-nav-link" id="mobileAuthBtn" data-nav="auth">Sign In / Register</button>
-          <button type="button" class="mobile-nav-link mobile-nav-share" id="mobileShareBtn">Share TimeStamp Careers</button>
         </div>
       </nav>
     </header>

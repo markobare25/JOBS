@@ -210,8 +210,6 @@ const defaultNotifs = [
   { id: 'welcome_fee', title: 'Agency fee pending', message: 'Complete your one-time USD 10 agency fee to unlock instant applications.', read: false, time: 'Now' },
 ];
 
-const initialUser = loadJson(USER_KEY, null);
-
 const APP_RECORDS_KEY = 'tsc_app_records_v1';
 
 const state = {
@@ -220,27 +218,32 @@ const state = {
   jobs: [],
   countries: DEFAULT_COUNTRIES,
   loading: true,
+  authChecking: true,
+  authBusy: false,
+  pendingRoute: null,
+  pendingPortalTab: null,
+  portalSearchQ: '',
   filters: { q: '', country: 'All', group: 'All' },
   page: 1,
   visaGuide: 'UK',
   employerSubmitted: false,
   authMode: 'signin', // signin | register
-  authCountry: initialUser?.country || 'Kenya',
+  authCountry: 'Kenya',
   authError: '',
   pendingApplyJobId: null,
   pendingApplyItem: null, // { type: 'job'|'scholarship'|'visa', id, title, provider, country }
-  profileCountry: initialUser?.country || 'Kenya',
+  profileCountry: 'Kenya',
   profileNotice: '',
   profileError: '',
-  paymentCountry: initialUser?.country || 'Kenya',
-  mpesaPhone: initialUser?.country === 'Kenya' ? (initialUser?.phone || '') : '',
+  paymentCountry: 'Kenya',
+  mpesaPhone: '',
   mpesaReceipt: '',
   paymentBusy: false,
   paymentError: '',
   paymentMessage: '',
   paymentConfig: { feeUsd: AGENCY_FEE_USD, feeKes: 1295, mpesaStkEnabled: false, tillNumber: '', telegramConfigured: false, loaded: false },
-  // Never stores plaintext passwords in localStorage
-  user: initialUser,
+  // Verified solely by /api/auth/me (never hydrated from stale localStorage)
+  user: null,
   payment: loadJson(PAYMENT_KEY, { status: 'pending', paidAt: null, method: null, reference: null, currency: 'USD', amountLocal: null }),
   savedIds: loadJson(SAVED_KEY, []),
   applications: loadJson(APPLICATIONS_KEY, []),
@@ -291,8 +294,111 @@ function readRouteFromPath() {
   return 'home';
 }
 
+function isProtectedRoute(route) {
+  return route === 'portal' || route === 'payment';
+}
+
+function extractAuthenticatedUser(payload) {
+  if (!payload || typeof payload !== 'object') return null;
+  const candidate = payload.user && typeof payload.user === 'object' ? payload.user : payload;
+  if (!candidate || typeof candidate !== 'object') return null;
+  if (candidate.authenticated === false) return null;
+  const email = String(candidate.email || '').trim().toLowerCase();
+  const id = candidate.id || candidate.userId || candidate._id || '';
+  if (!email && !id) return null;
+  const rawName = String(candidate.fullName || candidate.name || '').trim();
+  const derivedName = rawName || (email ? email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'Member');
+  const country = String(candidate.country || 'Kenya').trim() || 'Kenya';
+  const dialCode = String(candidate.dialCode || getDialCode(country)).trim();
+  const phone = String(candidate.phone || '').trim();
+  return {
+    ...candidate,
+    id: id || email,
+    email,
+    role: candidate.role === 'hirer' ? 'hirer' : 'job_seeker',
+    fullName: derivedName,
+    firstName: String(candidate.firstName || derivedName.split(/\s+/)[0] || 'there').trim(),
+    country,
+    dialCode,
+    phone,
+  };
+}
+
+function applyAuthenticatedUser(user) {
+  state.user = user;
+  state.profileCountry = user.country || 'Kenya';
+  state.paymentCountry = user.country || 'Kenya';
+  state.authCountry = user.country || 'Kenya';
+  if (isKenyaCountry(user.country, user.dialCode) && user.phone) {
+    state.mpesaPhone = user.phone;
+  }
+  if (user.payment && typeof user.payment === 'object' && user.payment.status) {
+    state.payment = user.payment;
+    saveJson(PAYMENT_KEY, state.payment);
+  }
+}
+
+function clearAuthenticatedUser() {
+  state.user = null;
+  try { localStorage.removeItem(USER_KEY); } catch { /* ignore */ }
+}
+
+async function verifySession() {
+  state.authChecking = true;
+  if (isProtectedRoute(state.route)) {
+    render();
+  }
+  try {
+    const res = await fetch('/api/auth/me', {
+      method: 'GET',
+      credentials: 'include',
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) {
+      clearAuthenticatedUser();
+    } else {
+      const data = await res.json().catch(() => null);
+      const verified = extractAuthenticatedUser(data);
+      if (verified) {
+        applyAuthenticatedUser(verified);
+      } else {
+        clearAuthenticatedUser();
+      }
+    }
+  } catch {
+    // Strictly unauthenticated on network error — never fall back to localStorage/guest
+    clearAuthenticatedUser();
+  } finally {
+    state.authChecking = false;
+  }
+
+  if (state.user) {
+    if (state.route === 'home' || state.route === 'auth') {
+      goToOwnHome(false);
+    } else {
+      updateChrome();
+      render();
+    }
+  } else if (isProtectedRoute(state.route)) {
+    state.pendingRoute = state.route;
+    state.pendingPortalTab = state.route === 'portal' ? state.portalTab : null;
+    state.authMode = 'signin';
+    state.authError = '';
+    state.route = 'auth';
+    if (window.location.pathname !== '/auth') {
+      window.history.replaceState({}, '', '/auth');
+    }
+    updateChrome();
+    render();
+  } else {
+    updateChrome();
+    render();
+  }
+}
+
 function isPortalLayout() {
-  return state.route === 'portal' || state.route === 'payment';
+  return Boolean(state.user) && (state.route === 'portal' || state.route === 'payment');
 }
 
 function closeMobileMenu() {
@@ -316,8 +422,19 @@ function toggleMobileMenu() {
 }
 
 function updateChrome() {
+  const signedIn = Boolean(state.user);
   const portal = isPortalLayout();
   document.body.classList.toggle('portal-mode', portal);
+
+  const authActions = document.getElementById('headerAuthActions');
+  if (authActions) authActions.hidden = signedIn;
+
+  const navDesktop = document.getElementById('navDesktop');
+  if (navDesktop) navDesktop.hidden = !signedIn;
+
+  const menuToggle = document.getElementById('menuToggleBtn');
+  if (menuToggle) menuToggle.hidden = !signedIn;
+  if (!signedIn) closeMobileMenu();
 
   const bottomNav = document.getElementById('portalBottomNav');
   if (bottomNav) {
@@ -330,26 +447,16 @@ function updateChrome() {
   const bell = document.getElementById('notifBellBtn');
   const badge = document.getElementById('notifBadge');
   const unread = state.notifications.filter((n) => !n.read).length;
-  if (bell) bell.hidden = !(portal || state.user);
+  if (bell) bell.hidden = !signedIn;
   if (badge) {
     badge.hidden = unread === 0;
     badge.textContent = unread > 9 ? '9+' : String(unread);
   }
 
-  const headerAuthBtn = document.getElementById('headerAuthBtn');
   const mobileAuthBtn = document.getElementById('mobileAuthBtn');
-  if (headerAuthBtn) {
-    if (state.user) {
-      headerAuthBtn.textContent = state.user.firstName || 'Portal';
-      headerAuthBtn.dataset.nav = 'portal';
-    } else {
-      headerAuthBtn.textContent = 'Sign In';
-      headerAuthBtn.dataset.nav = 'auth';
-    }
-  }
   if (mobileAuthBtn) {
-    mobileAuthBtn.textContent = state.user ? 'Job Seeker Portal' : 'Sign In / Register';
-    mobileAuthBtn.dataset.nav = state.user ? 'portal' : 'auth';
+    mobileAuthBtn.textContent = signedIn ? 'My Profile' : 'Sign In / Register';
+    mobileAuthBtn.dataset.nav = signedIn ? 'portal' : 'auth';
   }
 
   const brandLink = document.querySelector('.brand');
@@ -361,7 +468,7 @@ function updateChrome() {
   document.querySelectorAll('.nav-link, .mobile-nav-link').forEach((btn) => {
     const target = btn.dataset.nav;
     const isActive = state.route === target ||
-      (state.route === 'portal' && state.portalTab === 'jobs' && target === 'home') ||
+      (state.route === 'portal' && state.portalTab === 'jobs' && target === 'portal') ||
       (state.route === 'portal' && state.portalTab === target);
     btn.classList.toggle('active', isActive);
   });
@@ -369,11 +476,22 @@ function updateChrome() {
 
 function navigate(route, push = true) {
   let effectiveRoute = route;
+
   // Keep logged-in users inside their own portal — never redirect to public landing page
   if (state.user && effectiveRoute === 'home') {
     effectiveRoute = getOwnHomeRoute();
     if (effectiveRoute === 'portal') state.portalTab = 'home';
   }
+
+  // Strictly block unauthenticated access to protected routes once session check completes
+  if (!state.authChecking && !state.user && isProtectedRoute(effectiveRoute)) {
+    state.pendingRoute = effectiveRoute;
+    state.pendingPortalTab = effectiveRoute === 'portal' ? state.portalTab : null;
+    state.authMode = 'signin';
+    state.authError = '';
+    effectiveRoute = 'auth';
+  }
+
   state.route = effectiveRoute;
   const path = effectiveRoute === 'home' ? '/' : `/${effectiveRoute}`;
   if (push && window.location.pathname !== path) {
@@ -386,6 +504,14 @@ function navigate(route, push = true) {
 }
 
 function navigatePortalTab(tab) {
+  if (!state.authChecking && !state.user) {
+    state.pendingRoute = 'portal';
+    state.pendingPortalTab = tab;
+    state.authMode = 'signin';
+    state.authError = '';
+    navigate('auth');
+    return;
+  }
   state.portalTab = tab;
   state.route = 'portal';
   if (window.location.pathname !== '/portal') {
@@ -728,17 +854,22 @@ function jobGroup(job) {
   return CATEGORY_TO_GROUP[job.category] || 'Admin';
 }
 
-function filteredJobs() {
-  const q = state.filters.q.trim().toLowerCase();
+function filterJobsList(qRaw = state.filters.q, country = state.filters.country, group = state.filters.group) {
+  const q = String(qRaw || '').trim().toLowerCase();
+  const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
   return state.jobs.filter((j) => {
-    if (state.filters.country !== 'All' && j.destinationCountry !== state.filters.country) return false;
-    if (state.filters.group !== 'All' && jobGroup(j) !== state.filters.group) return false;
-    if (q) {
-      const hay = `${j.title || ''} ${j.companyName || ''} ${j.destinationCountry || ''} ${j.city || ''} ${j.category || ''}`.toLowerCase();
-      if (!q.split(/\s+/).every((tok) => hay.includes(tok))) return false;
+    if (country && country !== 'All' && j.destinationCountry !== country) return false;
+    if (group && group !== 'All' && jobGroup(j) !== group) return false;
+    if (tokens.length > 0) {
+      const hay = `${j.title || ''} ${j.companyName || ''} ${j.destinationCountry || ''} ${j.city || ''} ${j.category || ''} ${j.description || ''} ${j.shortDescription || ''} ${j.qualifications || ''}`.toLowerCase();
+      if (!tokens.every((tok) => hay.includes(tok))) return false;
     }
     return true;
   });
+}
+
+function filteredJobs() {
+  return filterJobsList(state.filters.q, state.filters.country, state.filters.group);
 }
 
 function closeDrawer() {
@@ -1043,26 +1174,112 @@ function buildJobRow(job) {
 }
 
 function renderJobBrowser(root, showIntro = true) {
-  let pendingQ = state.filters.q;
-  let pendingCountry = state.filters.country;
+  const resultsAnchor = el('div', { id: 'browserResultsMeta', className: 'list-meta' });
+  const countSpan = el('span', { id: 'browserResultsCount' });
+  const clearBtn = el('button', {
+    type: 'button',
+    id: 'browserClearBtn',
+    className: 'clear-link',
+    hidden: true,
+    onClick: () => {
+      state.filters = { q: '', country: 'All', group: 'All' };
+      state.page = 1;
+      searchInput.value = '';
+      countrySelect.value = 'All';
+      filterRow.querySelectorAll('.filter-chip').forEach((chip) => {
+        chip.classList.toggle('active', chip.dataset.group === 'All');
+      });
+      updateBrowserResults();
+      searchInput.focus();
+    },
+  }, 'Clear search');
+  resultsAnchor.append(countSpan, clearBtn);
+
+  const listContainer = el('section', { id: 'browserJobsContainer', className: 'job-list', 'aria-label': 'Open roles' });
+  const loadMoreWrap = el('div', { id: 'browserLoadMoreWrap', className: 'load-more-wrap' });
+
+  function updateBrowserResults() {
+    const list = filteredJobs();
+    const shown = list.slice(0, state.page * JOBS_PER_PAGE);
+    const hasFilters = Boolean(state.filters.q.trim() || state.filters.country !== 'All' || state.filters.group !== 'All');
+
+    countSpan.textContent = state.loading
+      ? 'Loading roles…'
+      : `${list.length.toLocaleString('en-US')} open ${list.length === 1 ? 'role' : 'roles'}`;
+    clearBtn.hidden = !hasFilters;
+    clearBtn.textContent = (state.filters.country !== 'All' || state.filters.group !== 'All') && !state.filters.q.trim()
+      ? 'Clear filters'
+      : 'Clear search';
+
+    if (state.loading) {
+      listContainer.replaceChildren(el('div', { className: 'empty-state' }, 'Loading open roles…'));
+      loadMoreWrap.replaceChildren();
+      return;
+    }
+
+    if (shown.length === 0) {
+      listContainer.replaceChildren(
+        el('div', { className: 'empty-state' },
+          el('p', {}, 'No matching roles found. Try another keyword or country.'),
+          el('div', { className: 'empty-state-actions' },
+            el('button', {
+              type: 'button',
+              className: 'btn btn-outline btn-sm',
+              onClick: () => clearBtn.click(),
+            }, 'Clear search')
+          )
+        )
+      );
+      loadMoreWrap.replaceChildren();
+      return;
+    }
+
+    listContainer.replaceChildren(...shown.map(buildJobRow));
+
+    if (shown.length < list.length) {
+      loadMoreWrap.replaceChildren(
+        el('button', {
+          type: 'button',
+          className: 'btn btn-outline',
+          onClick: () => {
+            state.page++;
+            updateBrowserResults();
+          },
+        }, `Show more (${(list.length - shown.length).toLocaleString('en-US')} remaining)`)
+      );
+    } else {
+      loadMoreWrap.replaceChildren();
+    }
+  }
+
+  function runSearchAndScroll() {
+    state.filters.q = searchInput.value;
+    state.filters.country = countrySelect.value;
+    state.page = 1;
+    updateBrowserResults();
+    resultsAnchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
 
   const searchInput = el('input', {
     className: 'search-input',
     type: 'search',
     value: state.filters.q,
-    placeholder: 'Job title or keyword',
-    'aria-label': 'Job title or keyword',
-    onInput: (e) => { pendingQ = e.target.value; },
+    placeholder: 'Search 2000+ vacancies...',
+    'aria-label': 'Search 2000+ vacancies',
+    onInput: (e) => {
+      state.filters.q = e.target.value;
+      state.page = 1;
+      updateBrowserResults();
+    },
   });
 
   const countrySelect = el('select', {
     className: 'search-select',
     'aria-label': 'Country',
     onChange: (e) => {
-      pendingCountry = e.target.value;
-      state.filters.country = pendingCountry;
+      state.filters.country = e.target.value;
       state.page = 1;
-      render();
+      updateBrowserResults();
     },
   },
     ...['All', ...state.countries].map((c) =>
@@ -1071,20 +1288,26 @@ function renderJobBrowser(root, showIntro = true) {
   );
 
   root.appendChild(el('section', { className: 'intro-section' },
-    showIntro ? el('h1', { className: 'intro-title' }, 'Find your next role') : el('h1', { className: 'intro-title', style: 'font-size:24px;' }, 'Browse Jobs'),
-    showIntro ? el('p', { className: 'intro-subtitle' }, 'Simple, verified listings from employers worldwide.') : null,
+    showIntro
+      ? el('h1', { className: 'intro-title' }, 'Find your next opportunity')
+      : el('h1', { className: 'intro-title', style: 'font-size:24px;' }, 'Browse Jobs'),
+    showIntro
+      ? el('p', { className: 'intro-subtitle' }, 'Verified jobs, scholarships, and visa pathways processed inside TimeStamp Careers.')
+      : null,
     el('form', {
       className: 'search-bar',
       onSubmit: (e) => {
         e.preventDefault();
-        state.filters.q = pendingQ;
-        state.filters.country = pendingCountry;
-        state.page = 1;
-        render();
+        runSearchAndScroll();
       },
     },
       el('div', { className: 'search-field' },
-        el('span', { className: 'search-icon' }, searchIcon(16)),
+        el('button', {
+          type: 'button',
+          className: 'search-icon search-icon-btn',
+          'aria-label': 'Search vacancies',
+          onClick: runSearchAndScroll,
+        }, searchIcon(17)),
         searchInput
       ),
       el('div', { className: 'search-select-wrap' }, countrySelect),
@@ -1092,56 +1315,27 @@ function renderJobBrowser(root, showIntro = true) {
     )
   ));
 
-  root.appendChild(el('div', { className: 'filter-row', role: 'group', 'aria-label': 'Filter by category' },
+  const filterRow = el('div', { className: 'filter-row', role: 'group', 'aria-label': 'Filter by category' },
     ...QUICK_FILTERS.map((f) => el('button', {
       type: 'button',
+      'data-group': f.id,
       className: `filter-chip ${state.filters.group === f.id ? 'active' : ''}`,
       onClick: () => {
         state.filters.group = f.id;
         state.page = 1;
-        render();
+        filterRow.querySelectorAll('.filter-chip').forEach((chip) => {
+          chip.classList.toggle('active', chip.dataset.group === f.id);
+        });
+        updateBrowserResults();
       },
     }, f.label))
-  ));
+  );
+  root.appendChild(filterRow);
+  root.appendChild(resultsAnchor);
+  root.appendChild(listContainer);
+  root.appendChild(loadMoreWrap);
 
-  const list = filteredJobs();
-  const shown = list.slice(0, state.page * JOBS_PER_PAGE);
-  const hasFilters = Boolean(state.filters.q || state.filters.country !== 'All' || state.filters.group !== 'All');
-
-  root.appendChild(el('div', { className: 'list-meta' },
-    el('span', {}, state.loading ? 'Loading roles…' : `${list.length.toLocaleString('en-US')} open ${list.length === 1 ? 'role' : 'roles'}`),
-    hasFilters
-      ? el('button', {
-          type: 'button',
-          className: 'clear-link',
-          onClick: () => {
-            state.filters = { q: '', country: 'All', group: 'All' };
-            state.page = 1;
-            render();
-          },
-        }, 'Clear filters')
-      : null
-  ));
-
-  if (state.loading) {
-    root.appendChild(el('div', { className: 'job-list' }, el('div', { className: 'empty-state' }, 'Loading open roles…')));
-  } else if (shown.length === 0) {
-    root.appendChild(el('div', { className: 'job-list' }, el('div', { className: 'empty-state' }, 'No matching roles found. Try another keyword or country.')));
-  } else {
-    root.appendChild(el('section', { className: 'job-list', 'aria-label': 'Open roles' },
-      ...shown.map(buildJobRow)
-    ));
-  }
-
-  if (shown.length < list.length) {
-    root.appendChild(el('div', { className: 'load-more-wrap' },
-      el('button', {
-        type: 'button',
-        className: 'btn btn-outline',
-        onClick: () => { state.page++; render(); },
-      }, `Show more (${(list.length - shown.length).toLocaleString('en-US')} remaining)`)
-    ));
-  }
+  updateBrowserResults();
 }
 
 function renderHome(root) {
@@ -1159,12 +1353,93 @@ function renderHome(root) {
 
 function renderPortalHome(root) {
   const firstName = state.user?.firstName || 'there';
-  const totalCount = state.jobs.length;
-  const formattedCount = state.loading ? '…' : totalCount.toLocaleString('en-US');
-  const paid = isFeePaid();
-  let q = '';
-
   const wrap = el('div', { className: 'portal-wrap' });
+
+  const sectionHeading = el('h2', { id: 'portalSectionTitle' }, 'Top opportunities');
+  const sectionAction = el('button', {
+    type: 'button',
+    id: 'portalExploreBtn',
+    className: 'portal-explore-btn',
+    onClick: () => {
+      if (state.portalSearchQ.trim()) {
+        state.portalSearchQ = '';
+        portalSearchInput.value = '';
+        updatePortalResults();
+        portalSearchInput.focus();
+      } else {
+        navigatePortalTab('jobs');
+      }
+    },
+  }, 'Explore >');
+  const countMeta = el('div', { id: 'portalSearchCount', className: 'list-meta', hidden: true });
+  const resultsContainer = el('div', { id: 'portalJobsContainer', className: 'job-list' });
+  const sectionHead = el('div', { className: 'portal-section-head' }, sectionHeading, sectionAction);
+
+  function updatePortalResults() {
+    const q = state.portalSearchQ.trim();
+    if (state.loading) {
+      sectionHeading.textContent = q ? 'Search results' : 'Top opportunities';
+      sectionAction.textContent = q ? 'Clear search' : 'Explore >';
+      countMeta.hidden = true;
+      resultsContainer.replaceChildren(el('div', { className: 'empty-state' }, 'Loading opportunities…'));
+      return;
+    }
+
+    if (!q) {
+      sectionHeading.textContent = 'Top opportunities';
+      sectionAction.textContent = 'Explore >';
+      countMeta.hidden = true;
+      const topJobs = state.jobs.slice(0, 8);
+      resultsContainer.replaceChildren(...topJobs.map(buildJobRow));
+      return;
+    }
+
+    const matches = filterJobsList(q, 'All', 'All');
+    sectionHeading.textContent = 'Search results';
+    sectionAction.textContent = 'Clear search';
+    countMeta.hidden = false;
+    countMeta.textContent = `${matches.length.toLocaleString('en-US')} matching ${matches.length === 1 ? 'role' : 'roles'} for "${q}"`;
+
+    if (matches.length === 0) {
+      resultsContainer.replaceChildren(
+        el('div', { className: 'empty-state' },
+          el('p', {}, 'No matching roles found. Try another keyword or country.'),
+          el('div', { className: 'empty-state-actions' },
+            el('button', {
+              type: 'button',
+              className: 'btn btn-outline btn-sm',
+              onClick: () => {
+                state.portalSearchQ = '';
+                portalSearchInput.value = '';
+                updatePortalResults();
+                portalSearchInput.focus();
+              },
+            }, 'Clear search')
+          )
+        )
+      );
+      return;
+    }
+
+    resultsContainer.replaceChildren(...matches.slice(0, 25).map(buildJobRow));
+  }
+
+  function runPortalSearchAndScroll() {
+    state.portalSearchQ = portalSearchInput.value;
+    updatePortalResults();
+    sectionHead.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  const portalSearchInput = el('input', {
+    type: 'search',
+    value: state.portalSearchQ,
+    placeholder: 'Search 2000+ vacancies...',
+    'aria-label': 'Search 2000+ vacancies',
+    onInput: (e) => {
+      state.portalSearchQ = e.target.value;
+      updatePortalResults();
+    },
+  });
 
   // Greeting Card
   wrap.appendChild(el('section', { className: 'portal-greeting-card' },
@@ -1175,18 +1450,16 @@ function renderPortalHome(root) {
       className: 'portal-search-pill',
       onSubmit: (e) => {
         e.preventDefault();
-        state.filters = { q, country: 'All', group: 'All' };
-        state.page = 1;
-        navigatePortalTab('jobs');
+        runPortalSearchAndScroll();
       },
     },
-      el('span', { className: 'search-icon' }, searchIcon(20)),
-      el('input', {
-        type: 'search',
-        placeholder: `Search ${formattedCount} jobs...`,
-        'aria-label': 'Search jobs',
-        onInput: (e) => { q = e.target.value; },
-      }),
+      el('button', {
+        type: 'button',
+        className: 'search-icon search-icon-btn',
+        'aria-label': 'Search vacancies',
+        onClick: runPortalSearchAndScroll,
+      }, searchIcon(19)),
+      portalSearchInput,
       el('button', { type: 'submit', className: 'portal-search-btn' }, 'Search')
     )
   ));
@@ -1243,22 +1516,14 @@ function renderPortalHome(root) {
     )
   ));
 
-  // Top opportunities section
-  const topJobs = state.jobs.slice(0, 8);
+  // Top opportunities / live search results section
   wrap.appendChild(el('section', { className: 'stack' },
-    el('div', { className: 'portal-section-head' },
-      el('h2', {}, 'Top opportunities'),
-      el('button', {
-        type: 'button',
-        className: 'portal-explore-btn',
-        onClick: () => navigatePortalTab('jobs'),
-      }, 'Explore >')
-    ),
-    state.loading
-      ? el('div', { className: 'job-list' }, el('div', { className: 'empty-state' }, 'Loading opportunities…'))
-      : el('div', { className: 'job-list' }, ...topJobs.map(buildJobRow))
+    sectionHead,
+    countMeta,
+    resultsContainer
   ));
 
+  updatePortalResults();
   root.appendChild(wrap);
 }
 
@@ -1298,10 +1563,18 @@ function renderPortalProfile(root) {
       el('button', {
         type: 'button',
         className: 'btn btn-outline btn-sm',
-        onClick: () => {
-          state.user = null;
+        onClick: async () => {
+          try {
+            await fetch('/api/auth/logout', {
+              method: 'POST',
+              credentials: 'include',
+              headers: { 'X-Requested-With': 'fetch' },
+            });
+          } catch { /* ignore network errors during sign out */ }
+          clearAuthenticatedUser();
           state.profileNotice = '';
-          localStorage.removeItem(USER_KEY);
+          state.pendingRoute = null;
+          state.pendingPortalTab = null;
           toast('Signed out.');
           navigate('home');
         },
@@ -1620,7 +1893,7 @@ function renderAuth(root) {
     state.authError ? el('div', { className: 'banner banner-err', role: 'alert' }, state.authError) : null,
     el('form', {
       className: 'stack',
-      onSubmit: (e) => {
+      onSubmit: async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
         const fullName = String(fd.get('fullName') || '').trim();
@@ -1662,45 +1935,83 @@ function renderAuth(root) {
           return;
         }
 
-        const existing = loadJson(USER_KEY, null);
-        const derivedName = fullName || (existing?.email === email ? existing.fullName : '') || email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-        const firstName = derivedName.split(/\s+/)[0];
-        const mergedCountry = isReg ? country : (existing?.country || 'Kenya');
-        const mergedDial = isReg ? dialCode : (existing?.dialCode || getDialCode(mergedCountry));
-        const mergedPhone = isReg ? phone : (existing?.phone || '');
-
-        // Never persist plaintext password to localStorage
-        state.user = {
-          ...(existing && existing.email === email ? existing : {}),
-          role: existing && existing.email === email && existing.role === 'hirer' ? 'hirer' : 'job_seeker',
-          fullName: derivedName,
-          firstName,
-          email,
-          country: mergedCountry,
-          dialCode: mergedDial,
-          phone: mergedPhone,
-          signedInAt: new Date().toISOString(),
-        };
-        state.profileCountry = mergedCountry;
-        state.paymentCountry = mergedCountry;
-        if (isKenyaCountry(mergedCountry, mergedDial)) {
-          state.mpesaPhone = mergedPhone;
-        }
-        saveJson(USER_KEY, state.user);
+        state.authBusy = true;
         state.authError = '';
-        toast(`Welcome, ${firstName}!`);
+        render();
 
-        const pendingTarget = getPendingApplyItem();
-        if (pendingTarget) {
-          if (!isFeePaid()) {
-            state.paymentError = '';
-            state.paymentMessage = '';
-            navigate('payment');
-          } else {
-            completeApplication(pendingTarget);
+        try {
+          const endpoint = isReg ? '/api/auth/register' : '/api/auth/login';
+          const payload = isReg
+            ? { fullName, name: fullName, country, dialCode, phone, email, password, confirmPassword }
+            : { email, password };
+
+          const res = await fetch(endpoint, {
+            method: 'POST',
+            credentials: 'include',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+              'X-Requested-With': 'fetch',
+            },
+            body: JSON.stringify(payload),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            state.authError = data.error || data.message || (isReg ? 'Could not create your account. Please try again.' : 'Invalid email or password.');
+            return;
           }
-        } else {
-          goToOwnHome();
+
+          let verified = extractAuthenticatedUser(data);
+          if (!verified) {
+            // Confirm server session cookie via /api/auth/me
+            const meRes = await fetch('/api/auth/me', {
+              method: 'GET',
+              credentials: 'include',
+              cache: 'no-store',
+              headers: { Accept: 'application/json' },
+            });
+            if (meRes.ok) {
+              const meData = await meRes.json().catch(() => null);
+              verified = extractAuthenticatedUser(meData);
+            }
+          }
+
+          if (!verified) {
+            state.authError = 'Session could not be verified. Please sign in again.';
+            return;
+          }
+
+          applyAuthenticatedUser(verified);
+          state.authError = '';
+          toast(`Welcome, ${verified.firstName}!`);
+
+          const pendingTarget = getPendingApplyItem();
+          const targetRoute = state.pendingRoute;
+          const targetTab = state.pendingPortalTab;
+          state.pendingRoute = null;
+          state.pendingPortalTab = null;
+
+          if (pendingTarget) {
+            if (!isFeePaid()) {
+              state.paymentError = '';
+              state.paymentMessage = '';
+              navigate('payment');
+            } else {
+              completeApplication(pendingTarget);
+            }
+          } else if (targetRoute === 'payment') {
+            navigate('payment');
+          } else if (targetRoute === 'portal') {
+            state.portalTab = targetTab || 'home';
+            navigate('portal');
+          } else {
+            goToOwnHome();
+          }
+        } catch {
+          state.authError = 'Unable to reach the authentication server right now. Please try again.';
+        } finally {
+          state.authBusy = false;
+          if (!state.user) render();
         }
       },
     },
@@ -1749,7 +2060,9 @@ function renderAuth(root) {
             el('input', { id: 'authConfirmPassword', name: 'confirmPassword', type: 'password', className: 'input', autocomplete: 'new-password', required: true, placeholder: 'Re-enter your password' })
           )
         : null,
-      el('button', { type: 'submit', className: 'btn btn-primary', style: 'width:100%;' }, isReg ? 'Create Account & Continue' : 'Sign In & Continue')
+      el('button', { type: 'submit', className: 'btn btn-primary', style: 'width:100%;', disabled: state.authBusy },
+        state.authBusy ? (isReg ? 'Creating Account…' : 'Signing In…') : (isReg ? 'Create Account & Continue' : 'Sign In & Continue')
+      )
     ),
     el('button', { type: 'button', className: 'clear-link', style: 'align-self:center;', onClick: () => navigate('home') }, '← Back to Browse Jobs')
   ));
@@ -2283,10 +2596,38 @@ function renderAdmin(root) {
   ));
 }
 
+function renderSessionChecking(root) {
+  root.appendChild(el('section', { className: 'session-check-card', role: 'status', 'aria-live': 'polite' },
+    el('h1', { style: 'font-size:20px;' }, 'Checking session…'),
+    el('p', { className: 'muted' }, 'Verifying your TimeStamp Careers account before opening this page.')
+  ));
+}
+
 function render() {
   const root = document.getElementById('app');
   root.replaceChildren();
   updateChrome();
+
+  // Never flash protected portal UI before /api/auth/me confirms an authenticated session
+  if (isProtectedRoute(state.route)) {
+    if (state.authChecking) {
+      renderSessionChecking(root);
+      return;
+    }
+    if (!state.user) {
+      state.pendingRoute = state.route;
+      state.pendingPortalTab = state.route === 'portal' ? state.portalTab : null;
+      state.route = 'auth';
+      state.authMode = 'signin';
+      if (window.location.pathname !== '/auth') {
+        window.history.replaceState({}, '', '/auth');
+      }
+      updateChrome();
+      renderAuth(root);
+      return;
+    }
+  }
+
   if (state.route === 'portal') renderPortal(root);
   else if (state.route === 'auth') renderAuth(root);
   else if (state.route === 'payment') renderPayment(root);
@@ -2324,11 +2665,18 @@ async function init() {
     });
   });
 
+  document.querySelectorAll('[data-auth-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.authMode = btn.dataset.authMode === 'register' ? 'register' : 'signin';
+      state.authError = '';
+      navigate('auth');
+    });
+  });
+
   document.querySelectorAll('[data-portal-tab]').forEach((btn) => {
     btn.addEventListener('click', () => navigatePortalTab(btn.dataset.portalTab));
   });
 
-  document.getElementById('mobileShareBtn')?.addEventListener('click', () => { closeMobileMenu(); shareBrand(); });
   document.getElementById('footerShareBtn')?.addEventListener('click', () => shareBrand());
   document.getElementById('notifBellBtn')?.addEventListener('click', openNotificationsDrawer);
   document.getElementById('menuToggleBtn')?.addEventListener('click', toggleMobileMenu);
@@ -2348,6 +2696,9 @@ async function init() {
 
   window.addEventListener('popstate', () => navigate(readRouteFromPath(), false));
   navigate(state.route, false);
+
+  // Verify session via /api/auth/me with credentials: 'include' in parallel with loading jobs
+  verifySession();
   fetchPaymentConfig();
 
   try {
