@@ -1,5 +1,5 @@
 import type { User } from 'firebase/auth';
-import { ArrowLeftRight, LogOut, Share2, Trash2 } from 'lucide-react';
+import { ArrowLeftRight, Loader2, LogOut, Share2, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import {
   APP_CONSTANTS,
@@ -17,7 +17,6 @@ import {
   PAYMENT_COUNTRIES,
 } from '../data/exchangeRates';
 import { shareApp } from '../lib/externalActions';
-import { signOutFirebaseUser } from '../lib/firebase';
 import {
   FilterChipButton,
   PillTag,
@@ -36,10 +35,13 @@ import type {
   JobAlertRecord,
   SavedOpportunity,
   SeekerProfile,
+  UserAccount,
 } from '../types/models';
 
 export function AccountScreen({
   user,
+  authReady = true,
+  userAccount,
   isAdmin,
   accountInitialSection,
   authMode = 'signin',
@@ -63,8 +65,11 @@ export function AccountScreen({
   onReviewJob,
   onSelectSection,
   onBackToJobs,
+  onSignOut,
 }: {
   user: User | null;
+  authReady?: boolean;
+  userAccount?: UserAccount | null;
   isAdmin: boolean;
   accountInitialSection: AccountSectionIndex;
   authMode?: 'signin' | 'register';
@@ -88,12 +93,22 @@ export function AccountScreen({
   onReviewJob: (jobId: string, status: 'approved' | 'rejected') => void;
   onSelectSection: (section: AccountSectionIndex) => void;
   onBackToJobs: () => void;
+  onSignOut: () => void;
 }) {
   const [activeSection, setActiveSection] = useState<AccountSectionIndex>(accountInitialSection);
 
   useEffect(() => {
     setActiveSection(accountInitialSection);
   }, [accountInitialSection]);
+
+  if (!authReady) {
+    return (
+      <div className="py-12 flex flex-col items-center justify-center gap-3 text-[#5B6B84]">
+        <Loader2 size={24} className="animate-spin text-[#1250D8]" />
+        <p className="text-[14px] font-medium">Checking your session…</p>
+      </div>
+    );
+  }
 
   if (!user) {
     return (
@@ -117,7 +132,11 @@ export function AccountScreen({
   const safeSection: AccountSectionIndex =
     activeSection === 5 && !isAdmin ? 0 : activeSection;
 
-  const displayName = user.displayName || getFirstName(user.email, 'Member');
+  const displayName =
+    userAccount?.fullName ||
+    seekerProfile?.fullName ||
+    user.displayName ||
+    getFirstName(user.email, 'Member');
 
   return (
     <div className="space-y-4 pb-8">
@@ -138,7 +157,7 @@ export function AccountScreen({
           </button>
           <button
             type="button"
-            onClick={() => void signOutFirebaseUser()}
+            onClick={onSignOut}
             aria-label="Sign out"
             data-testid="sign_out_button"
             className="w-10 h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white transition-colors cursor-pointer"
@@ -175,8 +194,10 @@ export function AccountScreen({
       {safeSection === 2 && (
         <SeekerProfileSection
           uid={user.uid}
-          defaultName={user.displayName || ''}
+          defaultName={userAccount?.fullName || user.displayName || ''}
           defaultEmail={user.email || ''}
+          defaultPhone={userAccount?.phone || ''}
+          defaultCountry={userAccount?.country || 'Kenya'}
           profile={seekerProfile}
           busy={busyAction}
           onSave={onSaveSeekerProfile}
@@ -315,6 +336,8 @@ function SeekerProfileSection({
   uid,
   defaultName,
   defaultEmail,
+  defaultPhone,
+  defaultCountry,
   profile,
   busy,
   onSave,
@@ -322,13 +345,15 @@ function SeekerProfileSection({
   uid: string;
   defaultName: string;
   defaultEmail: string;
+  defaultPhone: string;
+  defaultCountry: string;
   profile: SeekerProfile | null;
   busy: boolean;
   onSave: (profile: SeekerProfile) => void;
 }) {
   const [fullName, setFullName] = useState(profile?.fullName || defaultName);
-  const [residence, setResidence] = useState(profile?.countryOfResidence || 'Kenya');
-  const [phone, setPhone] = useState(profile?.phone || '');
+  const [residence, setResidence] = useState(profile?.countryOfResidence || defaultCountry || 'Kenya');
+  const [phone, setPhone] = useState(profile?.phone || defaultPhone || '');
   const [category, setCategory] = useState(profile?.jobCategory || JOB_CATEGORIES[0]);
   const [preferredRole, setPreferredRole] = useState(profile?.preferredJobTitle || '');
   const [experience, setExperience] = useState(profile?.yearsExperience || EXPERIENCE_LEVELS[0]);
@@ -338,15 +363,15 @@ function SeekerProfileSection({
 
   useEffect(() => {
     setFullName(profile?.fullName || defaultName);
-    setResidence(profile?.countryOfResidence || 'Kenya');
-    setPhone(profile?.phone || '');
+    setResidence(profile?.countryOfResidence || defaultCountry || 'Kenya');
+    setPhone(profile?.phone || defaultPhone || '');
     setCategory(profile?.jobCategory || JOB_CATEGORIES[0]);
     setPreferredRole(profile?.preferredJobTitle || '');
     setExperience(profile?.yearsExperience || EXPERIENCE_LEVELS[0]);
     setDestination(profile?.preferredDestination || 'United Kingdom');
     setSkills(profile?.skills || '');
     setPassportAccepted(profile?.passportNoticeAccepted || false);
-  }, [profile, defaultName]);
+  }, [profile, defaultName, defaultCountry, defaultPhone]);
 
   return (
     <section className="rounded-[24px] bg-white border border-[#E1E8F2] p-5 space-y-2.5">

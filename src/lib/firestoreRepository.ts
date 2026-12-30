@@ -33,7 +33,7 @@ import {
 function requireUserId(): string {
   const uid = auth.currentUser?.uid;
   if (!uid) {
-    throw new Error('Please sign in with Google to continue.');
+    throw new Error('Please sign in to continue.');
   }
   return uid;
 }
@@ -144,25 +144,31 @@ export async function ensureUserAccount(
   fullName: string,
   email: string,
   role: 'job_seeker' | 'employer' = 'job_seeker',
-  extra?: { country?: string; callingCode?: string; phone?: string }
+  extra?: { country?: string; callingCode?: string; phone?: string },
+  options?: { throwOnError?: boolean }
 ): Promise<void> {
   const path = `users/${uid}`;
   try {
     const ref = doc(db, 'users', uid);
     const snap = await getDoc(ref);
+    const normalizedEmail = email.trim().toLowerCase().slice(0, 160);
+    const safeName = (fullName.trim() || normalizedEmail.split('@')[0] || 'Member').slice(0, 120);
+    const safeCountry = extra?.country?.trim().slice(0, 80) || '';
+    const safeCallingCode = extra?.callingCode?.trim().slice(0, 12) || '';
+    const safePhone = extra?.phone?.trim().slice(0, 30) || '';
+
     if (!snap.exists()) {
       const safeRole = role === 'employer' ? 'employer' : 'job_seeker';
       const paymentStatus = safeRole === 'employer' ? 'exempt' : 'unpaid';
-      const safeName = (fullName.trim() || email.split('@')[0] || 'Member').slice(0, 120);
       await setDoc(
         ref,
         cleanObject({
           uid,
           fullName: safeName,
-          email: email.trim().slice(0, 160),
-          country: extra?.country?.trim().slice(0, 80) || null,
-          callingCode: extra?.callingCode?.trim().slice(0, 10) || null,
-          phone: extra?.phone?.trim().slice(0, 30) || null,
+          email: normalizedEmail,
+          country: safeCountry || null,
+          callingCode: safeCallingCode || null,
+          phone: safePhone || null,
           role: safeRole,
           paymentStatus,
           profileCompleted: false,
@@ -170,9 +176,36 @@ export async function ensureUserAccount(
           updatedAt: serverTimestamp(),
         })
       );
+      return;
+    }
+
+    // If an existing doc is missing registration metadata (e.g., from an earlier race),
+    // backfill only the allowed profile keys defined in firestore.rules.
+    const existing = snap.data() as Record<string, unknown>;
+    const patch: Record<string, unknown> = {};
+    if (extra) {
+      if (safeName && (!existing.fullName || String(existing.fullName).trim() === '')) {
+        patch.fullName = safeName;
+      }
+      if (safeCountry && !existing.country) {
+        patch.country = safeCountry;
+      }
+      if (safeCallingCode && !existing.callingCode) {
+        patch.callingCode = safeCallingCode;
+      }
+      if (safePhone && !existing.phone) {
+        patch.phone = safePhone;
+      }
+    }
+    if (Object.keys(patch).length > 0) {
+      patch.updatedAt = serverTimestamp();
+      await updateDoc(ref, patch);
     }
   } catch (err) {
     logFirestoreError(err, OperationType.WRITE, path);
+    if (options?.throwOnError) {
+      throw err;
+    }
   }
 }
 

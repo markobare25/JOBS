@@ -1,4 +1,4 @@
-import { onAuthStateChanged, type User } from 'firebase/auth';
+import { onAuthStateChanged, onIdTokenChanged, type User } from 'firebase/auth';
 import {
   ArrowLeftRight,
   Bell,
@@ -25,8 +25,14 @@ import {
   filterAndSortJobs,
   mergeJobDatabases,
 } from './data/jobFormatting';
+import {
+  awaitPendingRegistration,
+  isRegistrationInProgress,
+  isSessionValid,
+  logoutUser,
+} from './lib/authService';
 import { buildWhatsAppUrl, shareApp } from './lib/externalActions';
-import { auth, signOutFirebaseUser, testConnection } from './lib/firebase';
+import { auth, testConnection } from './lib/firebase';
 import {
   closeEmployerJob,
   createEmployerJob,
@@ -80,6 +86,7 @@ import {
   type SavedOpportunity,
   type ScholarshipRecord,
   type SeekerProfile,
+  type UserAccount,
 } from './types/models';
 
 const NAV_ITEMS: Array<{ tab: AppTab; label: string; icon: typeof Home; testId: string }> = [
@@ -90,10 +97,51 @@ const NAV_ITEMS: Array<{ tab: AppTab; label: string; icon: typeof Home; testId: 
   { tab: 'account', label: 'Profile', icon: UserIcon, testId: 'nav_profile' },
 ];
 
+const TAB_TO_PATH: Record<AppTab, string> = {
+  home: '/',
+  jobs: '/jobs',
+  scholarships: '/scholarships',
+  visa: '/visa',
+  account: '/profile',
+};
+
+function parseRoutePath(pathname: string): {
+  tab: AppTab;
+  accountSection?: AccountSectionIndex;
+  authMode?: 'signin' | 'register';
+  isProtected: boolean;
+} {
+  const clean = pathname.replace(/\/+$/, '').toLowerCase() || '/';
+  if (clean === '/jobs') return { tab: 'jobs', isProtected: false };
+  if (clean === '/scholarships') return { tab: 'scholarships', isProtected: false };
+  if (clean === '/visa') return { tab: 'visa', isProtected: false };
+  if (clean === '/login' || clean === '/signin') {
+    return { tab: 'account', authMode: 'signin', isProtected: false };
+  }
+  if (clean === '/register' || clean === '/signup') {
+    return { tab: 'account', authMode: 'register', isProtected: false };
+  }
+  if (clean === '/employer') {
+    return { tab: 'account', accountSection: 4, isProtected: true };
+  }
+  if (clean === '/admin') {
+    return { tab: 'account', accountSection: 5, isProtected: true };
+  }
+  if (clean === '/dashboard' || clean === '/profile' || clean === '/account') {
+    return { tab: 'account', accountSection: 0, isProtected: true };
+  }
+  return { tab: 'home', isProtected: false };
+}
+
 export default function App() {
-  const [currentTab, setCurrentTab] = useState<AppTab>('home');
-  const [accountInitialSection, setAccountInitialSection] = useState<AccountSectionIndex>(0);
-  const [authMode, setAuthMode] = useState<'signin' | 'register'>('signin');
+  const initialRoute = useMemo(() => parseRoutePath(window.location.pathname), []);
+  const [currentTab, setCurrentTab] = useState<AppTab>(initialRoute.tab);
+  const [accountInitialSection, setAccountInitialSection] = useState<AccountSectionIndex>(
+    initialRoute.accountSection ?? 0
+  );
+  const [authMode, setAuthMode] = useState<'signin' | 'register'>(
+    initialRoute.authMode ?? 'signin'
+  );
   const [menuOpen, setMenuOpen] = useState(false);
 
   const [isLoadingJobs, setIsLoadingJobs] = useState(true);
@@ -103,7 +151,9 @@ export default function App() {
   const [visiblePageCount, setVisiblePageCount] = useState(1);
   const [recentlyViewedJobs, setRecentlyViewedJobs] = useState<JobRecord[]>([]);
 
+  const [authReady, setAuthReady] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [userAccount, setUserAccount] = useState<UserAccount | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [seekerProfile, setSeekerProfile] = useState<SeekerProfile | null>(null);
   const [employerProfile, setEmployerProfile] = useState<EmployerProfile | null>(null);
@@ -167,47 +217,65 @@ export default function App() {
     };
   }, []);
 
-  // Auth state & per-user Firestore listeners
+  const clearPrivateState = useCallback(() => {
+    setCurrentUser(null);
+    setUserAccount(null);
+    setIsAdmin(false);
+    setSeekerProfile(null);
+    setEmployerProfile(null);
+    setEmployerJobs([]);
+    setSavedOpportunities([]);
+    setApplications([]);
+    setJobAlerts([]);
+    setAdminSubmissions([]);
+    setAdminJobs([]);
+    setEmployerSubmittedBanner(null);
+    setMenuOpen(false);
+  }, []);
+
+  // Auth state & per-user Firestore listeners (with registration race protection)
   useEffect(() => {
+    let active = true;
     let userUnsubs: Array<() => void> = [];
     const cleanupUserListeners = () => {
       userUnsubs.forEach((fn) => fn());
       userUnsubs = [];
     };
 
-    const unsubAuth = onAuthStateChanged(auth, (user) => {
+    const unsubAuth = onAuthStateChanged(auth, async (user) => {
       cleanupUserListeners();
-      const emailLower = (user?.email || '').toLowerCase();
-      const adminFlag = Boolean(
-        user && APP_CONSTANTS.ADMIN_EMAILS.has(emailLower) && user.emailVerified !== false
-      );
 
       if (!user) {
-        setCurrentUser(null);
-        setIsAdmin(false);
-        setSeekerProfile(null);
-        setEmployerProfile(null);
-        setEmployerJobs([]);
-        setSavedOpportunities([]);
-        setApplications([]);
-        setJobAlerts([]);
-        setAdminSubmissions([]);
-        setAdminJobs([]);
+        clearPrivateState();
+        if (active) setAuthReady(true);
         return;
       }
+
+      // If registration is actively writing the full profile document, wait for it
+      // so we never create an incomplete users/{uid} document first.
+      if (isRegistrationInProgress()) {
+        await awaitPendingRegistration();
+      }
+      if (!active) return;
+
+      const emailLower = (user.email || '').toLowerCase();
+      const adminFlag = Boolean(
+        APP_CONSTANTS.ADMIN_EMAILS.has(emailLower) && user.emailVerified !== false
+      );
 
       setCurrentUser(user);
       setIsAdmin(adminFlag);
       setShowAuthSheet(false);
+      setAuthReady(true);
 
       void ensureUserAccount(
         user.uid,
-        user.displayName || user.email?.split('@')[0] || 'Member',
-        user.email || ''
+        user.displayName || emailLower.split('@')[0] || 'Member',
+        emailLower
       );
 
       userUnsubs.push(
-        observeUserAccount(user.uid, () => {}),
+        observeUserAccount(user.uid, setUserAccount),
         observeSeekerProfile(user.uid, setSeekerProfile),
         observeEmployerProfile(user.uid, setEmployerProfile),
         observeEmployerJobs(user.uid, setEmployerJobs),
@@ -228,11 +296,88 @@ export default function App() {
       }
     });
 
+    // Listen for token revocation / expiry across tabs.
+    const unsubToken = onIdTokenChanged(auth, async (user) => {
+      if (!user) return;
+      const valid = await isSessionValid(user);
+      if (!valid && active) {
+        await logoutUser().catch(() => {});
+        clearPrivateState();
+        setCurrentTab('account');
+        setAuthMode('signin');
+        window.history.replaceState(null, '', '/login');
+        showError('Your session has expired. Please sign in again.');
+      }
+    });
+
+    // Re-check session validity when the user returns to the tab after leaving it open.
+    const handleVisibility = () => {
+      if (document.visibilityState !== 'visible') return;
+      const user = auth.currentUser;
+      if (!user) return;
+      void isSessionValid(user).then(async (valid) => {
+        if (!valid && active) {
+          await logoutUser().catch(() => {});
+          clearPrivateState();
+          setCurrentTab('account');
+          setAuthMode('signin');
+          window.history.replaceState(null, '', '/login');
+          showError('Your session has expired. Please sign in again.');
+        }
+      });
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
     return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', handleVisibility);
       cleanupUserListeners();
+      unsubToken();
       unsubAuth();
     };
-  }, [showError]);
+  }, [clearPrivateState, showError]);
+
+  // Browser back/forward button protection for authenticated routes.
+  useEffect(() => {
+    const handlePopState = () => {
+      const parsed = parseRoutePath(window.location.pathname);
+      if (parsed.isProtected && authReady && !currentUser) {
+        setCurrentTab('account');
+        setAuthMode('signin');
+        window.history.replaceState(null, '', '/login');
+        return;
+      }
+      setCurrentTab(parsed.tab);
+      if (parsed.accountSection !== undefined) {
+        setAccountInitialSection(parsed.accountSection);
+      }
+      if (parsed.authMode) {
+        setAuthMode(parsed.authMode);
+      }
+      setMenuOpen(false);
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [authReady, currentUser]);
+
+  // Redirect unauthenticated direct visits to protected paths, and move authenticated
+  // users off /login or /register onto their dashboard route (/profile).
+  useEffect(() => {
+    if (!authReady) return;
+    const cleanPath = window.location.pathname.replace(/\/+$/, '').toLowerCase() || '/';
+    const parsed = parseRoutePath(cleanPath);
+    if (parsed.isProtected && !currentUser && cleanPath !== '/login') {
+      setAuthMode('signin');
+      setCurrentTab('account');
+      window.history.replaceState(null, '', '/login');
+      return;
+    }
+    if (currentUser && (cleanPath === '/login' || cleanPath === '/signin' || cleanPath === '/register' || cleanPath === '/signup')) {
+      setCurrentTab('account');
+      window.history.replaceState(null, '', '/profile');
+    }
+  }, [authReady, currentUser]);
 
   const allJobs = useMemo(
     () => mergeJobDatabases(firestoreApprovedJobs, seededJobs),
@@ -271,15 +416,44 @@ export default function App() {
     if (accountSection !== undefined) {
       setAccountInitialSection(accountSection);
     }
+    const targetPath = tab === 'account' && !currentUser ? '/login' : TAB_TO_PATH[tab];
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState(null, '', targetPath);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  }, [currentUser]);
 
   const openAuth = useCallback((mode: 'signin' | 'register') => {
     setAuthMode(mode);
     setMenuOpen(false);
     setCurrentTab('account');
+    const targetPath = mode === 'register' ? '/register' : '/login';
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState(null, '', targetPath);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
+
+  const handleSignOut = useCallback(async () => {
+    setMenuOpen(false);
+    setSelectedJob(null);
+    setSelectedScholarship(null);
+    setReportTarget(null);
+    setShowHiringEnquiry(false);
+    setShowAuthSheet(false);
+    try {
+      await logoutUser();
+      clearPrivateState();
+      setCurrentTab('home');
+      setAccountInitialSection(0);
+      // Replace history entry so the browser Back button cannot reopen a protected dashboard.
+      window.history.replaceState(null, '', '/');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      showNotice('You have been signed out.');
+    } catch (err) {
+      showError(err instanceof Error ? err.message : 'Could not sign out. Please try again.');
+    }
+  }, [clearPrivateState, showError, showNotice]);
 
   const handleOpenJobsPreset = useCallback(
     (opts: {
@@ -749,10 +923,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  void signOutFirebaseUser();
-                }}
+                onClick={() => void handleSignOut()}
                 className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl hover:bg-[#FEF2F2] text-[14px] font-semibold text-[#B91C1C] text-left cursor-pointer"
               >
                 <LogOut size={17} />
@@ -767,7 +938,7 @@ export default function App() {
       <main className="flex-1 w-full max-w-[760px] mx-auto px-4 pt-4 pb-24 md:pb-10">
         {currentTab === 'home' && (
           <WelcomeHomeScreen
-            userName={currentUser?.displayName}
+            userName={userAccount?.fullName || seekerProfile?.fullName || currentUser?.displayName}
             userEmail={currentUser?.email}
             applicationsCount={applications.length}
             isLoadingJobs={isLoadingJobs}
@@ -818,6 +989,8 @@ export default function App() {
         {currentTab === 'account' && (
           <AccountScreen
             user={currentUser}
+            authReady={authReady}
+            userAccount={userAccount}
             isAdmin={isAdmin}
             accountInitialSection={accountInitialSection}
             authMode={authMode}
@@ -841,6 +1014,7 @@ export default function App() {
             onReviewJob={handleReviewJob}
             onSelectSection={setAccountInitialSection}
             onBackToJobs={() => handleNavigateTab('jobs')}
+            onSignOut={() => void handleSignOut()}
           />
         )}
       </main>

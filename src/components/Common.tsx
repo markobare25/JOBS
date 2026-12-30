@@ -1,4 +1,4 @@
-import { ChevronDown, CheckCircle2, Loader2, UserCircle2 } from 'lucide-react';
+import { ChevronDown, CheckCircle2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 export function PillTag({
@@ -145,38 +145,6 @@ export function TextField({
         />
       )}
     </label>
-  );
-}
-
-export function GoogleSignInButton({
-  isLoading,
-  onClick,
-  label = 'Continue with Google',
-}: {
-  isLoading: boolean;
-  onClick: () => void;
-  label?: string;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={isLoading}
-      data-testid="google_sign_in_button"
-      className="w-full min-h-[48px] rounded-full border border-[#D4DFEE] bg-white text-[#071E46] hover:bg-[#F4F7FC] active:scale-[0.99] transition-all flex items-center justify-center gap-2.5 px-5 py-2.5 font-semibold text-[14px] disabled:opacity-60 cursor-pointer"
-    >
-      {isLoading ? (
-        <>
-          <Loader2 size={18} className="animate-spin text-[#1250D8]" />
-          <span>Signing in…</span>
-        </>
-      ) : (
-        <>
-          <UserCircle2 size={20} className="text-[#1250D8]" />
-          <span>{label}</span>
-        </>
-      )}
-    </button>
   );
 }
 

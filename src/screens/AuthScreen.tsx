@@ -1,8 +1,15 @@
-import { AlertCircle, ArrowLeft, Loader2 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { AlertCircle, ArrowLeft, CheckCircle2, Loader2 } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { AFRICAN_COUNTRIES, APP_CONSTANTS } from '../data/constants';
-import { registerWithEmail, signInWithEmail } from '../lib/firebase';
-import { ensureUserAccount } from '../lib/firestoreRepository';
+import {
+  loginUser,
+  registerUser,
+  requestPasswordReset,
+  validateEmail,
+  validateFullName,
+  validatePassword,
+  validatePhoneNumber,
+} from '../lib/authService';
 
 export function AuthScreen({
   initialMode = 'signin',
@@ -22,57 +29,114 @@ export function AuthScreen({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const submittingRef = useRef(false);
+
+  useEffect(() => {
+    setMode(initialMode);
+    setError(null);
+    setNotice(null);
+  }, [initialMode]);
 
   const selectedCountry =
     AFRICAN_COUNTRIES.find((c) => c.name === countryName) || AFRICAN_COUNTRIES[0];
 
+  const switchMode = (nextMode: 'signin' | 'register') => {
+    if (busy || resetBusy) return;
+    setMode(nextMode);
+    setError(null);
+    setNotice(null);
+  };
+
+  const handlePasswordReset = async () => {
+    if (submittingRef.current || busy || resetBusy) return;
+    setError(null);
+    setNotice(null);
+
+    const emailError = validateEmail(email);
+    if (emailError) {
+      setError('Enter your registered email address first, then click "Forgot password?".');
+      return;
+    }
+
+    submittingRef.current = true;
+    setResetBusy(true);
+    try {
+      await requestPasswordReset(email);
+      setNotice(
+        'Password reset link sent. Please check your email inbox (and spam folder) to choose a new password.'
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not send reset email.');
+    } finally {
+      setResetBusy(false);
+      submittingRef.current = false;
+    }
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setError(null);
+    if (submittingRef.current || busy || resetBusy) return;
 
-    const trimmedEmail = email.trim();
-    if (!trimmedEmail || !password) {
-      setError('Please enter both email and password.');
-      return;
-    }
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters.');
-      return;
-    }
+    setError(null);
+    setNotice(null);
 
     if (mode === 'register') {
-      if (fullName.trim().length < 2) {
-        setError('Please enter your full name.');
+      const nameError = validateFullName(fullName);
+      if (nameError) {
+        setError(nameError);
         return;
       }
-      if (phone.trim().length < 6) {
-        setError('Please enter a valid phone number.');
+      const phoneCheck = validatePhoneNumber(phone, selectedCountry.callingCode);
+      if (phoneCheck.error) {
+        setError(phoneCheck.error);
         return;
       }
     }
 
+    const emailError = validateEmail(email);
+    if (emailError) {
+      setError(emailError);
+      return;
+    }
+
+    const passwordError = validatePassword(password, mode === 'register');
+    if (passwordError) {
+      setError(passwordError);
+      return;
+    }
+
+    submittingRef.current = true;
     setBusy(true);
     try {
       if (mode === 'signin') {
-        await signInWithEmail(trimmedEmail, password);
+        await loginUser(email, password);
+        setPassword('');
+        onSuccess?.();
       } else {
-        const uid = await registerWithEmail({
-          fullName: fullName.trim(),
-          email: trimmedEmail,
-          password,
-        });
-        await ensureUserAccount(uid, fullName.trim(), trimmedEmail, 'job_seeker', {
+        const result = await registerUser({
+          fullName,
           country: selectedCountry.name,
           callingCode: selectedCountry.callingCode,
-          phone: `${selectedCountry.callingCode}${phone.trim().replace(/^0+/, '')}`,
+          phone,
+          email,
+          password,
         });
+        setPassword('');
+        if (result.profileSyncWarning) {
+          setNotice(
+            `Account created, though saving extra profile details was delayed: ${result.profileSyncWarning}`
+          );
+        }
+        onSuccess?.();
       }
-      onSuccess?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Authentication failed.');
+      setError(err instanceof Error ? err.message : 'Authentication failed. Please try again.');
     } finally {
       setBusy(false);
+      submittingRef.current = false;
     }
   };
 
@@ -98,10 +162,7 @@ export function AuthScreen({
             type="button"
             role="tab"
             aria-selected={mode === 'signin'}
-            onClick={() => {
-              setMode('signin');
-              setError(null);
-            }}
+            onClick={() => switchMode('signin')}
             className={`min-h-[42px] rounded-full text-[14px] font-bold transition-all cursor-pointer ${
               mode === 'signin'
                 ? 'bg-[#071E46] text-white shadow-sm'
@@ -114,10 +175,7 @@ export function AuthScreen({
             type="button"
             role="tab"
             aria-selected={mode === 'register'}
-            onClick={() => {
-              setMode('register');
-              setError(null);
-            }}
+            onClick={() => switchMode('register')}
             className={`min-h-[42px] rounded-full text-[14px] font-bold transition-all cursor-pointer ${
               mode === 'register'
                 ? 'bg-[#071E46] text-white shadow-sm'
@@ -139,7 +197,18 @@ export function AuthScreen({
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        {/* Inline success banner */}
+        {notice && (
+          <div
+            role="status"
+            className="rounded-[14px] bg-[#E8F5EE] border border-[#BBF7D0] px-4 py-3 flex items-start gap-2.5 text-[#146C43]"
+          >
+            <CheckCircle2 size={18} className="shrink-0 mt-0.5" aria-hidden="true" />
+            <p className="text-[13px] font-medium leading-[19px]">{notice}</p>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} noValidate className="space-y-4">
           {mode === 'register' && (
             <>
               <label className="block space-y-1.5">
@@ -151,7 +220,8 @@ export function AuthScreen({
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="Jane Mwangi"
                   autoComplete="name"
-                  className="w-full rounded-[14px] border border-[#D4DFEE] bg-white px-4 py-3 text-[15px] text-[#071E46] placeholder:text-[#8B98AC] focus:border-[#1250D8] focus:outline-none focus:ring-2 focus:ring-[#1250D8]/15"
+                  disabled={busy}
+                  className="w-full rounded-[14px] border border-[#D4DFEE] bg-white px-4 py-3 text-[15px] text-[#071E46] placeholder:text-[#8B98AC] focus:border-[#1250D8] focus:outline-none focus:ring-2 focus:ring-[#1250D8]/15 disabled:opacity-60"
                 />
               </label>
 
@@ -160,7 +230,8 @@ export function AuthScreen({
                 <select
                   value={countryName}
                   onChange={(e) => setCountryName(e.target.value)}
-                  className="w-full rounded-[14px] border border-[#D4DFEE] bg-white px-4 py-3 text-[15px] text-[#071E46] focus:border-[#1250D8] focus:outline-none focus:ring-2 focus:ring-[#1250D8]/15 cursor-pointer"
+                  disabled={busy}
+                  className="w-full rounded-[14px] border border-[#D4DFEE] bg-white px-4 py-3 text-[15px] text-[#071E46] focus:border-[#1250D8] focus:outline-none focus:ring-2 focus:ring-[#1250D8]/15 cursor-pointer disabled:opacity-60"
                 >
                   {AFRICAN_COUNTRIES.map((c) => (
                     <option key={c.name} value={c.name}>
@@ -183,7 +254,8 @@ export function AuthScreen({
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="712 345 678"
                     autoComplete="tel-national"
-                    className="flex-1 min-w-0 rounded-[14px] border border-[#D4DFEE] bg-white px-4 py-3 text-[15px] text-[#071E46] placeholder:text-[#8B98AC] focus:border-[#1250D8] focus:outline-none focus:ring-2 focus:ring-[#1250D8]/15"
+                    disabled={busy}
+                    className="flex-1 min-w-0 rounded-[14px] border border-[#D4DFEE] bg-white px-4 py-3 text-[15px] text-[#071E46] placeholder:text-[#8B98AC] focus:border-[#1250D8] focus:outline-none focus:ring-2 focus:ring-[#1250D8]/15 disabled:opacity-60"
                   />
                 </div>
               </label>
@@ -199,13 +271,29 @@ export function AuthScreen({
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
               autoComplete="email"
-              className="w-full rounded-[14px] border border-[#D4DFEE] bg-white px-4 py-3 text-[15px] text-[#071E46] placeholder:text-[#8B98AC] focus:border-[#1250D8] focus:outline-none focus:ring-2 focus:ring-[#1250D8]/15"
+              disabled={busy || resetBusy}
+              className="w-full rounded-[14px] border border-[#D4DFEE] bg-white px-4 py-3 text-[15px] text-[#071E46] placeholder:text-[#8B98AC] focus:border-[#1250D8] focus:outline-none focus:ring-2 focus:ring-[#1250D8]/15 disabled:opacity-60"
             />
           </label>
 
-          <label className="block space-y-1.5">
-            <span className="block text-[13px] font-bold text-[#071E46]">Password *</span>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="auth-password-input" className="block text-[13px] font-bold text-[#071E46]">
+                Password *
+              </label>
+              {mode === 'signin' && (
+                <button
+                  type="button"
+                  onClick={() => void handlePasswordReset()}
+                  disabled={busy || resetBusy}
+                  className="text-[12.5px] font-semibold text-[#1250D8] hover:text-[#071E46] cursor-pointer disabled:opacity-60"
+                >
+                  {resetBusy ? 'Sending…' : 'Forgot password?'}
+                </button>
+              )}
+            </div>
             <input
+              id="auth-password-input"
               type="password"
               required
               minLength={6}
@@ -213,13 +301,14 @@ export function AuthScreen({
               onChange={(e) => setPassword(e.target.value)}
               placeholder="At least 6 characters"
               autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-              className="w-full rounded-[14px] border border-[#D4DFEE] bg-white px-4 py-3 text-[15px] text-[#071E46] placeholder:text-[#8B98AC] focus:border-[#1250D8] focus:outline-none focus:ring-2 focus:ring-[#1250D8]/15"
+              disabled={busy || resetBusy}
+              className="w-full rounded-[14px] border border-[#D4DFEE] bg-white px-4 py-3 text-[15px] text-[#071E46] placeholder:text-[#8B98AC] focus:border-[#1250D8] focus:outline-none focus:ring-2 focus:ring-[#1250D8]/15 disabled:opacity-60"
             />
-          </label>
+          </div>
 
           <button
             type="submit"
-            disabled={busy}
+            disabled={busy || resetBusy}
             className="w-full min-h-[50px] rounded-full bg-[#071E46] hover:bg-[#0D2F6B] text-white text-[15px] font-bold px-5 py-3 shadow-sm transition-colors disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer"
           >
             {busy ? (
@@ -249,3 +338,4 @@ export function AuthScreen({
     </div>
   );
 }
+
