@@ -1,15 +1,10 @@
 import {
-  ArrowLeftRight,
   Bookmark,
-  Briefcase,
-  Building2,
   Globe,
   GraduationCap,
   Home,
-  Menu,
   MessageCircle,
   Search,
-  Share2,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -26,7 +21,6 @@ import {
   formatWhatsAppHiringMessage,
   formatWhatsAppReportMessage,
   openExternalUrl,
-  shareApp,
   type WhatsAppActionContext,
 } from './lib/externalActions';
 import { testConnection } from './lib/firebase';
@@ -129,7 +123,6 @@ export default function App() {
   const [activeScholarshipId, setActiveScholarshipId] = useState<string | null>(
     initialRoute.scholarshipId ?? null
   );
-  const [menuOpen, setMenuOpen] = useState(false);
 
   const [isLoadingJobs, setIsLoadingJobs] = useState(true);
   const [seededJobs, setSeededJobs] = useState<JobRecord[]>([]);
@@ -202,7 +195,6 @@ export default function App() {
       if (parsed.accountSection !== undefined) {
         setAccountInitialSection(parsed.accountSection);
       }
-      setMenuOpen(false);
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -240,7 +232,6 @@ export default function App() {
     setCurrentTab(tab);
     setActiveJobId(null);
     setActiveScholarshipId(null);
-    setMenuOpen(false);
     if (accountSection !== undefined) {
       setAccountInitialSection(accountSection);
     }
@@ -254,7 +245,6 @@ export default function App() {
   const handleOpenJobPage = useCallback((job: JobRecord) => {
     setActiveScholarshipId(null);
     setActiveJobId(job.id);
-    setMenuOpen(false);
     const targetPath = `/jobs/${encodeURIComponent(job.id)}`;
     if (window.location.pathname !== targetPath) {
       window.history.pushState(null, '', targetPath);
@@ -265,7 +255,6 @@ export default function App() {
   const handleOpenScholarshipPage = useCallback((scholarship: ScholarshipRecord) => {
     setActiveJobId(null);
     setActiveScholarshipId(scholarship.id);
-    setMenuOpen(false);
     const targetPath = `/scholarships/${encodeURIComponent(scholarship.id)}`;
     if (window.location.pathname !== targetPath) {
       window.history.pushState(null, '', targetPath);
@@ -490,7 +479,7 @@ export default function App() {
             })}
           </nav>
 
-          {/* Right: Clean Menu + WhatsApp Support */}
+          {/* Right: WhatsApp Support */}
           <div className="flex items-center gap-2 shrink-0">
             <a
               href={buildWhatsAppUrl()}
@@ -501,80 +490,8 @@ export default function App() {
               <MessageCircle size={15} className="text-[#2563EB]" />
               <span>Support</span>
             </a>
-            <button
-              type="button"
-              onClick={() => setMenuOpen((prev) => !prev)}
-              aria-label="Open menu"
-              className="w-9 h-9 rounded-lg border border-[#E6EAF0] bg-white hover:bg-[#F8FAFC] flex items-center justify-center text-[#475569] cursor-pointer"
-            >
-              {menuOpen ? <X size={18} /> : <Menu size={18} />}
-            </button>
           </div>
         </div>
-
-        {/* Clean Dropdown Quick Menu */}
-        {menuOpen && (
-          <div className="border-t border-[#E6EAF0] bg-white shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
-            <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-3 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5">
-              <button
-                type="button"
-                onClick={() => handleNavigateTab('account', 0)}
-                className="flex items-center gap-2.5 px-3 py-2.5 rounded-lg hover:bg-[#F8FAFC] text-[13.5px] font-medium text-[#0F172A] text-left cursor-pointer"
-              >
-                <Briefcase size={16} className="text-[#2563EB]" />
-                <span>Applications ({requests.length})</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleNavigateTab('account', 1)}
-                className="flex items-center gap-2.5 px-3 py-2.5 rounded-lg hover:bg-[#F8FAFC] text-[13.5px] font-medium text-[#0F172A] text-left cursor-pointer"
-              >
-                <Bookmark size={16} className="text-[#2563EB]" />
-                <span>Saved Jobs ({savedOpportunities.length})</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleNavigateTab('account', 3)}
-                className="flex items-center gap-2.5 px-3 py-2.5 rounded-lg hover:bg-[#F8FAFC] text-[13.5px] font-medium text-[#0F172A] text-left cursor-pointer"
-              >
-                <ArrowLeftRight size={16} className="text-[#2563EB]" />
-                <span>Agency Fee Calculator</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  setShowHiringEnquiry(true);
-                }}
-                className="flex items-center gap-2.5 px-3 py-2.5 rounded-lg hover:bg-[#F8FAFC] text-[13.5px] font-medium text-[#0F172A] text-left cursor-pointer"
-              >
-                <Building2 size={16} className="text-[#2563EB]" />
-                <span>Hire International Talent</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  void shareApp(showNotice);
-                }}
-                className="flex items-center gap-2.5 px-3 py-2.5 rounded-lg hover:bg-[#F8FAFC] text-[13.5px] font-medium text-[#0F172A] text-left cursor-pointer"
-              >
-                <Share2 size={16} className="text-[#2563EB]" />
-                <span>Share {APP_CONSTANTS.APP_NAME}</span>
-              </button>
-              <a
-                href={buildWhatsAppUrl()}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => setMenuOpen(false)}
-                className="flex items-center gap-2.5 px-3 py-2.5 rounded-lg hover:bg-[#EFF6FF] text-[13.5px] font-medium text-[#1D4ED8] text-left"
-              >
-                <MessageCircle size={16} />
-                <span>WhatsApp Support</span>
-              </a>
-            </div>
-          </div>
-        )}
       </header>
 
       {/* Main Content with safe bottom clearance for fixed mobile nav */}
