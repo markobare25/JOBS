@@ -10,7 +10,7 @@
     { "source": "/employer/(.*)", "destination": "/index.html" },
     { "source": "/admin", "destination": "/index.html" },
     { "source": "/admin/(.*)", "destination": "/index.html" },
-    { "source": "/((?!api/|data/|images/|assets/|styles\\.css|app\\.js|favicon\\.ico).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|data/|images/|assets/|styles\\.css|app\\.js|firebase\\.js|favicon\\.ico).*)", "destination": "/index.html" }
   ],
   "headers": [
     {

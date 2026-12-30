@@ -1,3 +1,18 @@
+import {
+  auth,
+  observeAuthState,
+  firebaseSignIn,
+  firebaseRegister,
+  firebaseSignOut,
+  loadOrCreateUserDoc,
+  fetchUserProfileDoc,
+  updateUserProfileDoc,
+  listAllUsersForAdmin,
+  setUserPaymentStatus,
+  isAdminEmail,
+  formatFirebaseAuthError,
+} from './firebase.js';
+
 const APP_NAME = 'TimeStamp Careers';
 const CONTACT_EMAIL = 'support@timestampcareers.com';
 const WHATSAPP_NUMBER = '19125091703'; // Preserved from Constants.kt
@@ -240,7 +255,7 @@ const state = {
   paymentError: '',
   paymentMessage: '',
   paymentConfig: { feeUsd: AGENCY_FEE_USD, paymentMethod: 'whatsapp_manual', manualApprovalRequired: true, loaded: false },
-  // Verified solely by /api/auth/me (never hydrated from stale localStorage)
+  // Verified solely by Firebase Auth + Firestore (never hydrated from stale localStorage)
   user: null,
   payment: { status: 'unpaid', paidAt: null, method: 'whatsapp_manual', reference: null, currency: 'USD', amountLocal: null },
   savedIds: loadJson(SAVED_KEY, []),
@@ -248,8 +263,7 @@ const state = {
   appRecords: loadJson(APP_RECORDS_KEY, []),
   submissions: loadJson(SUBMISSIONS_KEY, []),
   notifications: loadJson(NOTIFS_KEY, defaultNotifs),
-  // Admin auth state kept strictly in JS memory (plus HttpOnly session cookie on server)
-  adminToken: null,
+  // Admin auth state synced directly with Firebase Auth
   adminAuthenticated: false,
   adminSessionChecked: false,
   adminEmail: '',
@@ -388,106 +402,75 @@ function clearAuthenticatedUser() {
   try { localStorage.removeItem(USER_KEY); } catch { /* ignore */ }
 }
 
-async function revalidateSessionAfterAuth() {
+let authUnsubscribe = null;
+
+async function syncUserFromFirebase(fbUser) {
   const gen = state.authGeneration;
-  try {
-    const res = await fetch('/api/auth/me', {
-      method: 'GET',
-      credentials: 'include',
-      cache: 'no-store',
-      headers: { Accept: 'application/json' },
-    });
-    if (gen !== state.authGeneration) return;
-    if (res.status === 401 || res.status === 403) {
-      clearAuthenticatedUser();
-      state.authError = 'Your session expired. Please sign in again.';
-      state.route = 'auth';
+  if (!fbUser) {
+    clearAuthenticatedUser();
+    state.adminAuthenticated = false;
+    state.adminEmail = '';
+    state.adminSessionChecked = true;
+    state.authChecking = false;
+    if (isProtectedRoute(state.route)) {
+      state.pendingRoute = state.route;
+      state.pendingPortalTab = state.route === 'portal' ? state.portalTab : null;
       state.authMode = 'signin';
+      state.authError = '';
+      state.route = 'auth';
       if (window.location.pathname !== '/auth') {
         window.history.replaceState({}, '', '/auth');
       }
-      updateChrome();
-      render();
-      return;
     }
-    if (!res.ok) return;
-    const data = await res.json().catch(() => null);
-    if (gen !== state.authGeneration) return;
-    const verified = extractAuthenticatedUser(data);
-    if (!verified) return;
-    const prev = state.user;
-    const changed = !prev ||
-      prev.email !== verified.email ||
-      prev.fullName !== verified.fullName ||
-      prev.role !== verified.role ||
-      prev.country !== verified.country ||
-      prev.phone !== verified.phone ||
-      getUserPaymentStatus(prev) !== getUserPaymentStatus(verified);
-    applyAuthenticatedUser(verified);
     updateChrome();
-    if (changed) render();
-  } catch {
-    // Do not wipe a fresh login on a transient network hiccup during background re-check
-  }
-}
-
-async function verifySession() {
-  const gen = state.authGeneration;
-  state.authChecking = true;
-  if (isProtectedRoute(state.route)) {
     render();
+    return;
   }
+
   try {
-    const res = await fetch('/api/auth/me', {
-      method: 'GET',
-      credentials: 'include',
-      cache: 'no-store',
-      headers: { Accept: 'application/json' },
-    });
+    const profile = await loadOrCreateUserDoc(fbUser);
     if (gen !== state.authGeneration) return;
-    if (!res.ok) {
-      clearAuthenticatedUser();
-    } else {
-      const data = await res.json().catch(() => null);
-      if (gen !== state.authGeneration) return;
-      const verified = extractAuthenticatedUser(data);
-      if (verified) {
-        applyAuthenticatedUser(verified);
-      } else {
-        clearAuthenticatedUser();
-      }
+    if (profile) {
+      applyAuthenticatedUser(profile);
+      const adminOk = isAdminEmail(profile.email);
+      state.adminAuthenticated = adminOk;
+      state.adminEmail = adminOk ? profile.email : '';
+      state.adminSessionChecked = true;
     }
-  } catch {
-    if (gen !== state.authGeneration) return;
-    // Strictly unauthenticated on network error — never fall back to localStorage/guest
-    clearAuthenticatedUser();
+  } catch (err) {
+    console.warn('Could not sync Firebase user profile:', err);
   } finally {
     state.authChecking = false;
   }
 
-  if (gen !== state.authGeneration && !state.user) return;
+  if (state.authBusy) return;
   if (state.user) {
     if (state.route === 'home' || state.route === 'auth') {
+      if (getPendingApplyItem() || state.pendingRoute) {
+        updateChrome();
+        render();
+        return;
+      }
       goToOwnHome(false);
-    } else {
-      updateChrome();
-      render();
+      return;
     }
-  } else if (isProtectedRoute(state.route)) {
-    state.pendingRoute = state.route;
-    state.pendingPortalTab = state.route === 'portal' ? state.portalTab : null;
-    state.authMode = 'signin';
-    state.authError = '';
-    state.route = 'auth';
-    if (window.location.pathname !== '/auth') {
-      window.history.replaceState({}, '', '/auth');
+    if (state.route === 'admin' && state.adminAuthenticated && state.adminUsers.length === 0 && !state.adminUsersLoading) {
+      fetchAdminUsers();
     }
-    updateChrome();
-    render();
-  } else {
-    updateChrome();
+  }
+  updateChrome();
+  render();
+}
+
+function startAuthListener() {
+  if (authUnsubscribe) return;
+  state.authChecking = true;
+  if (isProtectedRoute(state.route)) {
     render();
   }
+  authUnsubscribe = observeAuthState((fbUser) => {
+    syncUserFromFirebase(fbUser);
+  });
 }
 
 function isPortalLayout() {
@@ -1007,18 +990,12 @@ async function fetchPaymentConfig() {
 
 async function refreshCurrentUserStatus() {
   try {
-    const res = await fetch('/api/auth/me', {
-      method: 'GET',
-      credentials: 'include',
-      cache: 'no-store',
-      headers: { Accept: 'application/json' },
-    });
-    if (!res.ok) {
-      toast('Could not refresh status. Please sign in again.');
+    const fbUser = auth.currentUser;
+    if (!fbUser) {
+      toast('Please sign in again to refresh your status.');
       return false;
     }
-    const data = await res.json().catch(() => null);
-    const verified = extractAuthenticatedUser(data);
+    const verified = await fetchUserProfileDoc(fbUser);
     if (!verified) return false;
     applyAuthenticatedUser(verified);
     updateChrome();
@@ -1918,13 +1895,11 @@ function renderPortalProfile(root) {
         className: 'btn btn-outline btn-sm',
         onClick: async () => {
           try {
-            await fetch('/api/auth/logout', {
-              method: 'POST',
-              credentials: 'include',
-              headers: { 'X-Requested-With': 'fetch' },
-            });
-          } catch { /* ignore network errors during sign out */ }
+            await firebaseSignOut();
+          } catch { /* ignore sign-out hiccup */ }
           clearAuthenticatedUser();
+          state.adminAuthenticated = false;
+          state.adminEmail = '';
           state.profileNotice = '';
           state.pendingRoute = null;
           state.pendingPortalTab = null;
@@ -1964,7 +1939,7 @@ function renderPortalProfile(root) {
     el('h2', { style: 'font-size:16px;margin-top:4px;' }, 'Personal Details'),
     el('form', {
       className: 'form-grid',
-      onSubmit: (e) => {
+      onSubmit: async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
         const fullName = String(fd.get('fullName') || '').trim();
@@ -1976,13 +1951,25 @@ function renderPortalProfile(root) {
           fullName: fullName || state.user.fullName,
           firstName: (fullName || state.user.firstName || 'there').split(/\s+/)[0],
           country,
+          callingCode: dialCode,
           dialCode,
           phone,
         };
         state.profileCountry = country;
         state.paymentCountry = country;
-        saveJson(USER_KEY, state.user);
         state.profileError = '';
+        if (state.user.uid) {
+          try {
+            await updateUserProfileDoc(state.user.uid, {
+              fullName: state.user.fullName,
+              country,
+              callingCode: dialCode,
+              phone,
+            });
+          } catch (err) {
+            console.warn('Could not sync personal details to Firestore:', err);
+          }
+        }
         toast('Personal details saved.');
         render();
       },
@@ -2284,6 +2271,7 @@ function renderAuth(root) {
         const email = String(fd.get('email') || '').trim().toLowerCase();
         const password = String(fd.get('password') || '');
         const confirmPassword = String(fd.get('confirmPassword') || '');
+        const acceptedTerms = fd.get('acceptTerms') === 'on';
 
         if (isReg && fullName.length < 2) {
           state.authError = 'Please enter your full name.';
@@ -2315,6 +2303,11 @@ function renderAuth(root) {
           render();
           return;
         }
+        if (isReg && !acceptedTerms) {
+          state.authError = 'Please accept the Terms & Conditions to create your account.';
+          render();
+          return;
+        }
 
         state.authBusy = true;
         state.authError = '';
@@ -2322,64 +2315,34 @@ function renderAuth(root) {
 
         let verified = null;
         try {
-          const endpoint = isReg ? '/api/auth/register' : '/api/auth/login';
-          const payload = isReg
-            ? { fullName, name: fullName, country, dialCode, phone, email, password, confirmPassword }
-            : { email, password };
-
-          const res = await fetch(endpoint, {
-            method: 'POST',
-            credentials: 'include',
-            headers: {
-              'Content-Type': 'application/json',
-              Accept: 'application/json',
-              'X-Requested-With': 'fetch',
-            },
-            body: JSON.stringify(payload),
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) {
-            const rawErr = data?.error ?? data?.message;
-            state.authError = typeof rawErr === 'string' && rawErr.trim()
-              ? rawErr.trim()
-              : rawErr && typeof rawErr === 'object'
-                ? String(rawErr.message || rawErr.code || (isReg ? 'Could not create your account. Please try again.' : 'Invalid email or password.')).trim()
-                : (isReg ? 'Could not create your account. Please try again.' : 'Invalid email or password.');
-            return;
-          }
-
-          verified = extractAuthenticatedUser(data);
-          if (!verified) {
-            // Confirm server session cookie via /api/auth/me when auth response omits user object
-            const meRes = await fetch('/api/auth/me', {
-              method: 'GET',
-              credentials: 'include',
-              cache: 'no-store',
-              headers: { Accept: 'application/json' },
-            });
-            if (meRes.ok) {
-              const meData = await meRes.json().catch(() => null);
-              verified = extractAuthenticatedUser(meData);
-            }
-          }
+          verified = isReg
+            ? await firebaseRegister({ fullName, country, dialCode, phone, email, password })
+            : await firebaseSignIn(email, password);
 
           if (!verified) {
-            state.authError = 'Session could not be verified. Please sign in again.';
+            state.authError = 'Account could not be loaded. Please try again.';
             return;
           }
-        } catch {
-          state.authError = 'Unable to reach the authentication server right now. Please try again.';
+        } catch (err) {
+          state.authError = formatFirebaseAuthError(
+            err,
+            isReg ? 'Could not create your account. Please try again.' : 'Invalid email or password.'
+          );
           return;
         } finally {
           state.authBusy = false;
           if (!verified) render();
         }
 
-        // Separate post-auth hydration & navigation from network try/catch so UI errors surface visibly
+        // Separate post-auth hydration & navigation from auth try/catch so UI errors surface visibly
         try {
           state.authGeneration += 1;
           state.authChecking = false;
           applyAuthenticatedUser(verified);
+          const adminOk = isAdminEmail(verified.email);
+          state.adminAuthenticated = adminOk;
+          state.adminEmail = adminOk ? verified.email : '';
+          state.adminSessionChecked = true;
           state.authError = '';
           updateChrome();
           toast(`Welcome, ${state.user?.firstName || 'there'}!`);
@@ -2410,9 +2373,6 @@ function renderAuth(root) {
           const appRoot = document.getElementById('app');
           if (appRoot) renderErrorBoundary(appRoot, uiErr, 'Dashboard Error');
         }
-
-        // Re-check /api/auth/me with credentials: 'include' to stay synced with server cookie state
-        revalidateSessionAfterAuth();
       },
     },
       isReg
@@ -2458,6 +2418,12 @@ function renderAuth(root) {
         ? el('div', { className: 'field' },
             el('label', { for: 'authConfirmPassword' }, 'Confirm password *'),
             el('input', { id: 'authConfirmPassword', name: 'confirmPassword', type: 'password', className: 'input', autocomplete: 'new-password', required: true, placeholder: 'Re-enter your password' })
+          )
+        : null,
+      isReg
+        ? el('label', { className: 'auth-terms-row' },
+            el('input', { id: 'authAcceptTerms', name: 'acceptTerms', type: 'checkbox', required: true }),
+            el('span', {}, `I agree to ${APP_NAME} agency Terms & Conditions.`)
           )
         : null,
       el('button', { type: 'submit', className: 'btn btn-primary', style: 'width:100%;', disabled: state.authBusy },
@@ -2535,8 +2501,12 @@ function renderPayment(root) {
                 state.paymentError = '';
                 state.paymentMessage = '';
                 if (state.user) {
-                  state.user = { ...state.user, country: next, dialCode: nextDial };
-                  saveJson(USER_KEY, state.user);
+                  state.user = { ...state.user, country: next, callingCode: nextDial, dialCode: nextDial };
+                  if (state.user.uid) {
+                    updateUserProfileDoc(state.user.uid, { country: next, callingCode: nextDial }).catch((err) => {
+                      console.warn('Could not sync country to Firestore:', err);
+                    });
+                  }
                 }
                 render();
               },
@@ -2730,38 +2700,18 @@ function renderVisa(root) {
   ));
 }
 
-function getAdminHeaders(includeJson = false) {
-  const headers = { Accept: 'application/json', 'X-Requested-With': 'fetch' };
-  if (includeJson) headers['Content-Type'] = 'application/json';
-  if (state.adminToken) headers.Authorization = `Bearer ${state.adminToken}`;
-  return headers;
-}
-
 async function checkAdminSession() {
   state.adminSessionChecked = true;
-  try {
-    const res = await fetch('/api/admin/session', {
-      method: 'GET',
-      credentials: 'include',
-      cache: 'no-store',
-      headers: getAdminHeaders(false),
-    });
-    if (!res.ok) {
-      state.adminAuthenticated = false;
-      state.adminToken = null;
-      return;
-    }
-    const data = await res.json().catch(() => ({}));
-    if (data && data.authenticated) {
-      state.adminAuthenticated = true;
-      state.adminEmail = data.email || state.adminEmail || 'Admin';
-      await fetchAdminUsers();
-    }
-  } catch {
+  const fbUser = auth.currentUser;
+  if (fbUser && isAdminEmail(fbUser.email)) {
+    state.adminAuthenticated = true;
+    state.adminEmail = fbUser.email || 'Admin';
+    await fetchAdminUsers();
+  } else {
     state.adminAuthenticated = false;
-  } finally {
-    if (state.route === 'admin') render();
+    state.adminEmail = '';
   }
+  if (state.route === 'admin') render();
 }
 
 async function fetchAdminUsers() {
@@ -2769,28 +2719,13 @@ async function fetchAdminUsers() {
   state.adminUsersError = '';
   if (state.route === 'admin') render();
   try {
-    const res = await fetch('/api/auth/users', {
-      method: 'GET',
-      credentials: 'include',
-      cache: 'no-store',
-      headers: getAdminHeaders(false),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      state.adminUsersError = data?.error || data?.message || `Could not load users (HTTP ${res.status}).`;
-      state.adminUsers = [];
-      return;
-    }
-    const list = Array.isArray(data)
-      ? data
-      : Array.isArray(data?.users)
-        ? data.users
-        : Array.isArray(data?.data)
-          ? data.data
-          : [];
+    const list = await listAllUsersForAdmin();
     state.adminUsers = list.filter((u) => u && typeof u === 'object');
-  } catch {
-    state.adminUsersError = 'Unable to reach /api/auth/users right now.';
+  } catch (err) {
+    state.adminUsersError = formatFirebaseAuthError(
+      err,
+      'Unable to load users from Firestore right now. Ensure your admin email is verified.'
+    );
     state.adminUsers = [];
   } finally {
     state.adminUsersLoading = false;
@@ -2799,56 +2734,38 @@ async function fetchAdminUsers() {
 }
 
 async function handleAdminPaymentToggle(user, approve) {
-  const userId = String(user?.id || user?.userId || user?._id || '').trim();
+  const userId = String(user?.uid || user?.id || '').trim();
   const email = String(user?.email || '').trim().toLowerCase();
   const busyKey = userId || email;
-  if (!busyKey) return;
+  if (!userId) return;
 
   state.adminUserBusyKey = busyKey;
   state.adminUsersError = '';
   render();
 
   try {
-    const res = await fetch('/api/admin/approve-payment', {
-      method: 'POST',
-      credentials: 'include',
-      headers: getAdminHeaders(true),
-      body: JSON.stringify({
-        userId,
-        email,
-        approved: Boolean(approve),
-        paymentApproved: Boolean(approve),
-        paymentStatus: approve ? 'paid' : 'unpaid',
-      }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      state.adminUsersError = data?.error || data?.message || 'Failed to update payment status.';
-      return;
-    }
-    const updatedUser = data?.user && typeof data.user === 'object' ? data.user : null;
+    const nextStatus = await setUserPaymentStatus(userId, Boolean(approve));
     state.adminUsers = state.adminUsers.map((entry) => {
-      const eId = String(entry?.id || entry?.userId || entry?._id || '').trim();
-      const eEmail = String(entry?.email || '').trim().toLowerCase();
-      if ((userId && eId === userId) || (email && eEmail === email)) {
-        return updatedUser || {
+      const eId = String(entry?.uid || entry?.id || '').trim();
+      if (eId === userId) {
+        return {
           ...entry,
           paymentApproved: Boolean(approve),
-          paymentStatus: approve ? 'paid' : 'unpaid',
+          paymentStatus: nextStatus,
         };
       }
       return entry;
     });
-    if (state.user && ((userId && state.user.id === userId) || (email && state.user.email === email))) {
+    if (state.user && (state.user.uid === userId || state.user.id === userId)) {
       applyAuthenticatedUser({
         ...state.user,
         paymentApproved: Boolean(approve),
-        paymentStatus: approve ? 'paid' : 'unpaid',
+        paymentStatus: nextStatus,
       });
     }
     toast(approve ? `Payment approved for ${email || busyKey}.` : `Payment revoked for ${email || busyKey}.`);
-  } catch {
-    state.adminUsersError = 'Unable to reach /api/admin/approve-payment right now.';
+  } catch (err) {
+    state.adminUsersError = formatFirebaseAuthError(err, 'Failed to update payment status.');
   } finally {
     state.adminUserBusyKey = '';
     render();
@@ -2858,7 +2775,7 @@ async function handleAdminPaymentToggle(user, approve) {
 async function handleAdminSignIn(e) {
   e.preventDefault();
   const fd = new FormData(e.target);
-  const email = String(fd.get('email') || '').trim();
+  const email = String(fd.get('email') || '').trim().toLowerCase();
   const password = String(fd.get('password') || '');
 
   if (!email || !password) {
@@ -2872,30 +2789,21 @@ async function handleAdminSignIn(e) {
   render();
 
   try {
-    const res = await fetch('/api/admin/login', {
-      method: 'POST',
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        'X-Requested-With': 'fetch',
-      },
-      body: JSON.stringify({ email, password }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.token) {
-      state.adminError = data.error || 'Invalid email or password.';
+    const verified = await firebaseSignIn(email, password);
+    if (!isAdminEmail(verified?.email)) {
+      state.adminAuthenticated = false;
+      state.adminError = 'This account does not have administrator access.';
       return;
     }
-    state.adminToken = data.token;
+    applyAuthenticatedUser(verified);
     state.adminAuthenticated = true;
     state.adminSessionChecked = true;
-    state.adminEmail = data.email || email;
+    state.adminEmail = verified.email;
     state.adminError = '';
-    toast('Signed in.');
+    toast('Signed in as admin.');
     fetchAdminUsers();
-  } catch {
-    state.adminError = 'Unable to reach the sign-in service. Please try again.';
+  } catch (err) {
+    state.adminError = formatFirebaseAuthError(err, 'Invalid email or password.');
   } finally {
     state.adminBusy = false;
     render();
@@ -2903,29 +2811,25 @@ async function handleAdminSignIn(e) {
 }
 
 async function handleAdminSignOut() {
-  state.adminToken = null;
   state.adminAuthenticated = false;
   state.adminEmail = '';
   state.adminError = '';
   state.adminUsers = [];
   state.adminUsersError = '';
   try {
-    await fetch('/api/admin/logout', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'X-Requested-With': 'fetch' },
-    });
+    await firebaseSignOut();
   } catch { /* ignore */ }
+  clearAuthenticatedUser();
   toast('Signed out.');
   render();
 }
 
 function renderAdmin(root) {
-  if (!state.adminSessionChecked && !state.adminAuthenticated && !state.adminToken) {
+  if (!state.adminSessionChecked && !state.adminAuthenticated) {
     checkAdminSession();
   }
 
-  if (!state.adminAuthenticated && !state.adminToken) {
+  if (!state.adminAuthenticated) {
     root.appendChild(el('section', { className: 'auth-card' },
       el('div', {},
         el('h1', { style: 'font-size:20px;' }, 'Admin Sign In'),
@@ -2965,7 +2869,7 @@ function renderAdmin(root) {
 
     if (state.adminUsersLoading && state.adminUsers.length === 0) {
       emptyUsersMsg.hidden = false;
-      emptyUsersMsg.textContent = 'Loading users from /api/auth/users…';
+      emptyUsersMsg.textContent = 'Loading users…';
       userListContainer.hidden = true;
       userListContainer.replaceChildren();
       return;
@@ -3160,7 +3064,7 @@ function render() {
     root.replaceChildren();
     updateChrome();
 
-    // Never flash protected portal UI before /api/auth/me confirms an authenticated session
+    // Never flash protected portal UI before Firebase Auth confirms an authenticated session
     if (isProtectedRoute(state.route)) {
       if (state.authChecking) {
         renderSessionChecking(root);
@@ -3277,8 +3181,8 @@ async function init() {
   window.addEventListener('popstate', () => navigate(readRouteFromPath(), false));
   navigate(state.route, false);
 
-  // Verify session via /api/auth/me with credentials: 'include' in parallel with loading jobs
-  verifySession();
+  // Listen directly to Firebase Authentication state in parallel with loading jobs
+  startAuthListener();
   fetchPaymentConfig();
 
   try {

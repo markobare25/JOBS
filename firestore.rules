@@ -252,8 +252,8 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get: if isValidId(userId) && isOwner(userId);
-      allow list: if false;
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
       allow create: if isValidId(userId)
         && isOwner(userId)
         && isValidUserAccount(incoming(), userId)
@@ -264,13 +264,21 @@ service cloud.firestore {
           (incoming().role == 'employer' && incoming().paymentStatus == 'exempt')
         );
       allow update: if isValidId(userId)
-        && isOwner(userId)
         && isValidUserAccount(incoming(), userId)
         && isTimestampBound(incoming().updatedAt)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
-        && incoming().paymentStatus == existing().paymentStatus
-        && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'country', 'callingCode', 'phone', 'role', 'profileCompleted', 'updatedAt']);
+        && (
+          (
+            isOwner(userId)
+            && incoming().paymentStatus == existing().paymentStatus
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'country', 'callingCode', 'phone', 'role', 'profileCompleted', 'updatedAt'])
+          ) || (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'updatedAt'])
+            && incoming().paymentStatus in ['unpaid', 'pending', 'paid', 'exempt']
+          )
+        );
       allow delete: if false;
 
       match /seeker_profile/{docId} {
