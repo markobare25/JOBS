@@ -31,6 +31,23 @@ function getInitials(companyName: string): string {
   return `${words[0][0]}${words[1][0]}`.toUpperCase();
 }
 
+function formatRelativeAge(publishedAt?: string | null): string | null {
+  if (!publishedAt) return null;
+  const parsed = Date.parse(publishedAt);
+  if (Number.isNaN(parsed)) return null;
+  const diffMs = Date.now() - parsed;
+  if (diffMs < 0) return 'Today';
+  const hours = Math.floor(diffMs / 3600000);
+  if (hours < 1) return 'Just now';
+  if (hours === 1) return '1 hr ago';
+  if (hours < 24) return `${hours} hrs ago`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return '1 day ago';
+  if (days <= 30) return `${days} days ago`;
+  const months = Math.floor(days / 30);
+  return `${months}mo ago`;
+}
+
 export function JobCard({
   job,
   viewMode = 'grid',
@@ -48,6 +65,7 @@ export function JobCard({
   const salary = getDisplaySalary(job.salaryLabel);
   const emblemClass = getEmblemStyle(job.companyName || job.id);
   const initials = getInitials(job.companyName || '');
+  const postedLabel = formatRelativeAge(job.publishedAt);
   const summary =
     job.shortDescription?.trim() ||
     job.description?.trim() ||
@@ -89,7 +107,13 @@ export function JobCard({
                 {job.location || job.destinationCountry}
               </span>
               {salary && <span className="font-semibold text-[#0F172A]">{salary}</span>}
-              {badge.tone === SponsorshipTone.CONFIRMED && (
+              {postedLabel && <span className="text-[#64748B]">{postedLabel}</span>}
+              {job.isSample && (
+                <span className="text-[#92400E] bg-[#FEF3C7] px-2 py-0.5 rounded text-[11px] font-medium">
+                  Demo · Est.
+                </span>
+              )}
+              {badge.tone === SponsorshipTone.CONFIRMED && !job.isSample && (
                 <span className="text-[#047857] bg-[#ECFDF5] px-2 py-0.5 rounded text-[11px] font-medium">
                   Visa Sponsored
                 </span>
@@ -201,25 +225,32 @@ export function JobCard({
       {/* Footer: Salary + Visa tag + clean single MORE DETAILS button */}
       <div className="space-y-2.5 pt-2.5 border-t border-[#F1F5F9]">
         <div className="flex items-center justify-between gap-2 min-h-[20px]">
-          <span className="text-[13px] font-bold text-[#0F172A] truncate">
+          <span className="text-[12.5px] font-bold text-[#0F172A] truncate">
             {salary || 'Competitive package'}
           </span>
           <span
             className={`text-[11px] font-medium px-2 py-0.5 rounded whitespace-nowrap shrink-0 ${
-              badge.tone === SponsorshipTone.CONFIRMED
-                ? 'bg-[#ECFDF5] text-[#047857]'
-                : badge.tone === SponsorshipTone.ELIGIBLE
-                  ? 'bg-[#EFF6FF] text-[#1D4ED8]'
-                  : 'bg-[#F8FAFC] text-[#64748B]'
+              job.isSample
+                ? 'bg-[#FEF3C7] text-[#92400E]'
+                : badge.tone === SponsorshipTone.CONFIRMED
+                  ? 'bg-[#ECFDF5] text-[#047857]'
+                  : badge.tone === SponsorshipTone.ELIGIBLE
+                    ? 'bg-[#EFF6FF] text-[#1D4ED8]'
+                    : 'bg-[#F8FAFC] text-[#64748B]'
             }`}
           >
-            {badge.tone === SponsorshipTone.CONFIRMED
-              ? 'Visa Sponsored'
-              : badge.tone === SponsorshipTone.ELIGIBLE
-                ? 'Visa Eligible'
-                : job.destinationCountry}
+            {job.isSample
+              ? 'Demo · Est.'
+              : badge.tone === SponsorshipTone.CONFIRMED
+                ? 'Visa Sponsored'
+                : badge.tone === SponsorshipTone.ELIGIBLE
+                  ? 'Visa Eligible'
+                  : job.destinationCountry}
           </span>
         </div>
+        {postedLabel && (
+          <p className="text-[11px] text-[#64748B] font-medium">{postedLabel}</p>
+        )}
 
         <button
           type="button"

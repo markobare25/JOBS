@@ -204,6 +204,11 @@ export function JobDetailPage({
                 Closes {job.deadline}
               </span>
             )}
+            {job.isSample && (
+              <span className="inline-flex items-center px-2.5 py-1 rounded-md border border-[#FDE68A] bg-[#FEF3C7] text-[#92400E] text-[12px] font-semibold">
+                Demonstration Listing · Estimated Monthly Salary
+              </span>
+            )}
           </div>
         </article>
 

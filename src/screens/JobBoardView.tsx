@@ -24,6 +24,7 @@ import type { JobFilterState, JobRecord } from '../types/models';
 const POPULAR_SEARCHES = [
   'Nursing',
   'Caregiving',
+  'Farming',
   'Driving',
   'Warehouse',
   'Hospitality',
@@ -356,7 +357,7 @@ export function JobBoardView({
                 <option value="All">Anywhere / All countries</option>
                 {INTERNATIONAL_COUNTRIES.map((country) => (
                   <option key={country} value={country}>
-                    {country}
+                    {country === 'United Arab Emirates' ? 'Dubai / United Arab Emirates' : country}
                   </option>
                 ))}
               </select>

@@ -16,7 +16,6 @@ import {
   Zap,
 } from 'lucide-react';
 import { useMemo } from 'react';
-import heroProfessionalImg from '../assets/images/terrajobs_hero_man_1798641518501.jpg';
 import { getDisplaySalary } from '../data/jobFormatting';
 import type { JobRecord } from '../types/models';
 
@@ -54,9 +53,11 @@ function formatRelativeAge(publishedAt?: string | null): string {
   if (diffMs < 0) return 'Today';
   const hours = Math.floor(diffMs / 3600000);
   if (hours < 1) return 'Just now';
-  if (hours < 24) return `${hours}h ago`;
+  if (hours === 1) return '1 hr ago';
+  if (hours < 24) return `${hours} hrs ago`;
   const days = Math.floor(hours / 24);
-  if (days < 30) return `${days}d ago`;
+  if (days === 1) return '1 day ago';
+  if (days <= 30) return `${days} days ago`;
   const months = Math.floor(days / 30);
   return `${months}mo ago`;
 }
@@ -80,78 +81,67 @@ export function WelcomeHomeScreen({
 
   return (
     <div className="w-full bg-[#F8FBFF]">
-      {/* Exact Reference Hero Section: Blue-and-White Clean Corporate Intro + Portrait */}
+      {/* Clean Blue-and-White Typographic Hero Section */}
       <section className="relative w-full overflow-hidden bg-gradient-to-br from-[#F4F9FF] via-[#FAFDFF] to-[#EAF3FF] border-b border-[#E3EEFB]">
-        {/* Soft background decorative shapes behind portrait */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute right-[-4%] top-[8%] w-[240px] h-[240px] sm:w-[340px] sm:h-[340px] rounded-full bg-[#DCEAFF]/65 blur-[2px]"
+          className="pointer-events-none absolute -right-16 -top-16 w-[240px] h-[240px] sm:w-[320px] sm:h-[320px] rounded-full bg-[#DCEAFF]/50"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute left-[28%] bottom-[-45px] w-[180px] h-[180px] rounded-full bg-[#E6F1FF]/60"
+          className="pointer-events-none absolute -left-12 -bottom-20 w-[180px] h-[180px] rounded-full bg-[#E6F1FF]/55"
         />
 
-        <div className="relative max-w-[1160px] mx-auto px-4 sm:px-6 pt-6 sm:pt-9 grid grid-cols-[1.18fr_0.82fr] sm:grid-cols-[1.2fr_0.8fr] items-end gap-2 sm:gap-6">
-          {/* Left: Headline, Intro, Existing Stats */}
-          <div className="pb-6 sm:pb-10 space-y-3 sm:space-y-4 z-10 min-w-0">
-            <h1 className="font-display text-[22px] sm:text-[34px] md:text-[42px] font-extrabold text-[#06214D] leading-[1.13] tracking-tight">
+        <div className="relative max-w-[1160px] mx-auto px-4 sm:px-6 py-7 sm:py-10 md:py-12 space-y-5">
+          <div className="space-y-3 max-w-[640px]">
+            <h1 className="font-display text-[28px] sm:text-[38px] md:text-[44px] font-extrabold text-[#06214D] leading-[1.15] tracking-tight">
               Find Your Dream Job
               <br />
               Anywhere, Anytime
             </h1>
 
-            <p className="text-[12.5px] sm:text-[15px] md:text-[16px] text-[#334E73] leading-[1.45] max-w-[38ch]">
+            <p className="text-[14px] sm:text-[15.5px] md:text-[16.5px] text-[#334E73] leading-[1.55] max-w-[52ch]">
               TerraJobs connects talented professionals with top employers worldwide. Build your
               career with confidence.
             </p>
-
-            {/* 3-Column Stats matching reference */}
-            <div className="grid grid-cols-3 divide-x divide-[#D3E2F5] pt-1 max-w-[320px] sm:max-w-[400px]">
-              <div className="pr-2 sm:pr-4 text-center flex flex-col items-center gap-0.5">
-                <Globe size={18} className="text-[#1162E8] mb-0.5" aria-hidden="true" />
-                <span className="font-display text-[14px] sm:text-[18px] font-extrabold text-[#1162E8] leading-tight">
-                  100+
-                </span>
-                <span className="text-[10.5px] sm:text-[12px] font-medium text-[#334E73] leading-tight">
-                  Countries
-                </span>
-              </div>
-
-              <div className="px-2 sm:px-4 text-center flex flex-col items-center gap-0.5">
-                <Briefcase size={18} className="text-[#1162E8] mb-0.5" aria-hidden="true" />
-                <span className="font-display text-[14px] sm:text-[18px] font-extrabold text-[#1162E8] leading-tight">
-                  100K+
-                </span>
-                <span className="text-[10.5px] sm:text-[12px] font-medium text-[#334E73] leading-tight">
-                  Jobs Secured
-                </span>
-              </div>
-
-              <div className="pl-2 sm:pl-4 text-center flex flex-col items-center gap-0.5">
-                <Star
-                  size={18}
-                  className="text-[#1162E8] mb-0.5"
-                  fill="currentColor"
-                  aria-hidden="true"
-                />
-                <span className="font-display text-[14px] sm:text-[18px] font-extrabold text-[#1162E8] leading-tight">
-                  Trusted
-                </span>
-                <span className="text-[10.5px] sm:text-[12px] font-medium text-[#334E73] leading-tight">
-                  Platform
-                </span>
-              </div>
-            </div>
           </div>
 
-          {/* Right: Cutout-Style Professional Portrait */}
-          <div className="relative flex justify-end items-end self-end h-[210px] sm:h-[290px] md:h-[340px] -mr-3 sm:mr-0">
-            <img
-              src={heroProfessionalImg}
-              alt="Smiling business professional in a navy suit"
-              className="h-full w-auto max-w-none sm:max-w-full object-contain object-bottom mix-blend-multiply select-none pointer-events-none"
-            />
+          {/* Spacious 3-Column Stats Strip */}
+          <div className="grid grid-cols-3 divide-x divide-[#D3E2F5] pt-4 border-t border-[#DFEAFA] max-w-[460px]">
+            <div className="pr-3 sm:pr-5 flex flex-col items-center text-center gap-0.5">
+              <Globe size={20} className="text-[#1162E8] mb-0.5" aria-hidden="true" />
+              <span className="font-display text-[17px] sm:text-[20px] font-extrabold text-[#1162E8] leading-tight">
+                100+
+              </span>
+              <span className="text-[11.5px] sm:text-[12.5px] font-medium text-[#334E73] leading-tight whitespace-nowrap">
+                Countries
+              </span>
+            </div>
+
+            <div className="px-3 sm:px-5 flex flex-col items-center text-center gap-0.5">
+              <Briefcase size={20} className="text-[#1162E8] mb-0.5" aria-hidden="true" />
+              <span className="font-display text-[17px] sm:text-[20px] font-extrabold text-[#1162E8] leading-tight">
+                100K+
+              </span>
+              <span className="text-[11.5px] sm:text-[12.5px] font-medium text-[#334E73] leading-tight whitespace-nowrap">
+                Jobs Secured
+              </span>
+            </div>
+
+            <div className="pl-3 sm:pl-5 flex flex-col items-center text-center gap-0.5">
+              <Star
+                size={20}
+                className="text-[#1162E8] mb-0.5"
+                fill="currentColor"
+                aria-hidden="true"
+              />
+              <span className="font-display text-[17px] sm:text-[20px] font-extrabold text-[#1162E8] leading-tight">
+                Trusted
+              </span>
+              <span className="text-[11.5px] sm:text-[12.5px] font-medium text-[#334E73] leading-tight whitespace-nowrap">
+                Platform
+              </span>
+            </div>
           </div>
         </div>
       </section>
