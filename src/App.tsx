@@ -1,5 +1,6 @@
 import {
   Bookmark,
+  Briefcase,
   Globe,
   GraduationCap,
   Home,
@@ -10,6 +11,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { APP_CONSTANTS, OFFICIAL_SCHOLARSHIP_PORTALS } from './data/constants';
 import {
+  buildHomepageSections,
   filterAndSortJobs,
   getDisplaySalary,
   mergeJobDatabases,
@@ -229,6 +231,11 @@ export default function App() {
     [allJobs, filters, savedIds]
   );
 
+  const latestHomeJobs = useMemo(
+    () => buildHomepageSections(allJobs).popular,
+    [allJobs]
+  );
+
   const handleNavigateTab = useCallback((tab: AppTab, accountSection?: AccountSectionIndex) => {
     setCurrentTab(tab);
     setActiveJobId(null);
@@ -241,6 +248,20 @@ export default function App() {
       window.history.pushState(null, '', targetPath);
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleOpenJobSearch = useCallback(() => {
+    setActiveJobId(null);
+    setActiveScholarshipId(null);
+    setCurrentTab('jobs');
+    if (window.location.pathname !== '/jobs') {
+      window.history.pushState(null, '', '/jobs');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.setTimeout(() => {
+      const input = document.querySelector<HTMLInputElement>('[data-testid="jobs_search_input"]');
+      input?.focus();
+    }, 80);
   }, []);
 
   const handleOpenJobPage = useCallback((job: JobRecord) => {
@@ -454,20 +475,18 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#F6F8FB] text-[#0F172A] flex flex-col">
-      {/* Clean White SaaS Top Navigation Bar */}
-      <header className="sticky top-0 z-40 bg-white border-b border-[#E6EAF0]">
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 h-[64px] flex items-center justify-between gap-4">
-          {/* Left: Brand */}
+      {/* Royal Blue Header Matching Reference (No hamburger menu) */}
+      <header className="sticky top-0 z-40 bg-[#1162E8] shadow-[0_2px_10px_rgba(17,98,232,0.2)]">
+        <div className="max-w-[1160px] mx-auto px-4 sm:px-6 h-[60px] flex items-center justify-between gap-4">
+          {/* Left: White Briefcase Icon + TerraJobs Wordmark */}
           <button
             type="button"
             onClick={() => handleNavigateTab('home')}
             className="flex items-center gap-2.5 text-left shrink-0 cursor-pointer"
           >
-            <span className="w-9 h-9 rounded-lg bg-[#2563EB] text-white font-display font-bold text-[14px] flex items-center justify-center shrink-0">
-              TS
-            </span>
-            <span className="font-display text-[17px] font-bold text-[#0F172A] tracking-tight">
-              {APP_CONSTANTS.APP_NAME}
+            <Briefcase size={24} className="text-white shrink-0" strokeWidth={2.2} />
+            <span className="font-display text-[20px] font-bold text-white tracking-tight">
+              TerraJobs
             </span>
           </button>
 
@@ -480,10 +499,10 @@ export default function App() {
                   key={tab}
                   type="button"
                   onClick={() => handleNavigateTab(tab)}
-                  className={`relative px-3.5 py-2 rounded-lg text-[13.5px] font-medium transition-colors cursor-pointer ${
+                  className={`px-3.5 py-1.5 rounded-lg text-[13.5px] font-semibold transition-colors cursor-pointer ${
                     active
-                      ? 'text-[#0F172A] font-semibold bg-[#F1F5F9]'
-                      : 'text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC]'
+                      ? 'bg-white/20 text-white'
+                      : 'text-white/85 hover:text-white hover:bg-white/10'
                   }`}
                 >
                   {label}
@@ -492,17 +511,17 @@ export default function App() {
             })}
           </nav>
 
-          {/* Right: WhatsApp Support */}
-          <div className="flex items-center gap-2 shrink-0">
-            <a
-              href={buildWhatsAppUrl()}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hidden sm:inline-flex min-h-[38px] px-3.5 rounded-lg border border-[#E6EAF0] bg-white hover:bg-[#F8FAFC] text-[#0F172A] text-[13px] font-medium items-center gap-1.5 transition-colors"
+          {/* Right: Simple Clickable Search Icon */}
+          <div className="flex items-center shrink-0">
+            <button
+              type="button"
+              onClick={handleOpenJobSearch}
+              data-testid="header_search_icon"
+              aria-label="Search jobs"
+              className="w-10 h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white transition-colors cursor-pointer"
             >
-              <MessageCircle size={15} className="text-[#2563EB]" />
-              <span>Support</span>
-            </a>
+              <Search size={22} strokeWidth={2.2} />
+            </button>
           </div>
         </div>
       </header>
@@ -547,15 +566,10 @@ export default function App() {
           />
         ) : currentTab === 'home' ? (
           <WelcomeHomeScreen
-            filters={filters}
-            filteredJobs={filteredJobs}
+            latestJobs={latestHomeJobs}
             isLoadingJobs={isLoadingJobs}
-            visiblePageCount={visiblePageCount}
             savedIds={savedIds}
-            savedCount={savedOpportunities.length}
-            onUpdateFilters={handleUpdateFilters}
-            onClearFilters={handleClearFilters}
-            onLoadMore={() => setVisiblePageCount((c) => c + 1)}
+            onViewAllJobs={() => handleNavigateTab('jobs')}
             onMoreDetails={handleOpenJobPage}
             onToggleSaveJob={(job) =>
               handleToggleSave({
@@ -567,9 +581,6 @@ export default function App() {
                 sourceName: job.sourceName,
               })
             }
-            onOpenFeeGuide={() => handleNavigateTab('account', 3)}
-            onSaveAlert={handleSaveAlert}
-            onNotice={showNotice}
           />
         ) : currentTab === 'jobs' ? (
           <OpportunityHubScreen
@@ -693,13 +704,13 @@ export default function App() {
               className="relative flex flex-col items-center justify-center gap-1 cursor-pointer"
             >
               <Icon
-                size={20}
-                strokeWidth={active ? 2.2 : 1.75}
-                className={active ? 'text-[#2563EB]' : 'text-[#64748B]'}
+                size={21}
+                strokeWidth={active ? 2.3 : 1.75}
+                className={active ? 'text-[#1162E8]' : 'text-[#4F6D93]'}
               />
               <span
                 className={`text-[11px] leading-tight truncate max-w-full px-1 ${
-                  active ? 'font-semibold text-[#2563EB]' : 'font-medium text-[#64748B]'
+                  active ? 'font-bold text-[#1162E8]' : 'font-medium text-[#4F6D93]'
                 }`}
               >
                 {label}
@@ -707,7 +718,7 @@ export default function App() {
               {active && (
                 <span
                   aria-hidden="true"
-                  className="absolute bottom-0 inset-x-3 h-[2.5px] rounded-t-full bg-[#2563EB]"
+                  className="absolute bottom-0 inset-x-3 h-[3px] rounded-t-full bg-[#1162E8]"
                 />
               )}
             </button>
