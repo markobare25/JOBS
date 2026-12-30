@@ -1,6 +1,5 @@
 import crypto from 'node:crypto';
-
-const TOKEN_TTL_MS = 8 * 60 * 60 * 1000;
+import { buildAdminCookieHeader, isOriginAllowed, signAdminToken } from './_auth.js';
 
 function sha256(value) {
   return crypto.createHash('sha256').update(String(value)).digest();
@@ -10,34 +9,6 @@ function safeEqual(a, b) {
   const hashA = sha256(a);
   const hashB = sha256(b);
   return crypto.timingSafeEqual(hashA, hashB);
-}
-
-function signToken(email, secret) {
-  const payload = Buffer.from(
-    JSON.stringify({ email, role: 'admin', exp: Date.now() + TOKEN_TTL_MS })
-  ).toString('base64url');
-  const sig = crypto
-    .createHmac('sha256', secret)
-    .update(payload)
-    .digest('base64url');
-  return `${payload}.${sig}`;
-}
-
-function isOriginAllowed(req) {
-  const origin = req.headers.origin;
-  if (!origin) return req.headers['x-requested-with'] === 'fetch';
-  try {
-    const originHost = new URL(origin).host.toLowerCase();
-    const expectedHost = String(
-      req.headers['x-forwarded-host'] || req.headers.host || ''
-    )
-      .split(',')[0]
-      .trim()
-      .toLowerCase();
-    return Boolean(expectedHost) && originHost === expectedHost;
-  } catch {
-    return false;
-  }
 }
 
 export default async function handler(req, res) {
@@ -87,6 +58,7 @@ export default async function handler(req, res) {
     return res.status(401).json({ error: 'Invalid email or password.' });
   }
 
-  const token = signToken(adminEmail, sessionSecret);
-  return res.status(200).json({ token, email: adminEmail });
+  const token = signAdminToken(adminEmail, sessionSecret);
+  res.setHeader('Set-Cookie', buildAdminCookieHeader(token));
+  return res.status(200).json({ token, email: adminEmail, role: 'admin' });
 }

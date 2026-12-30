@@ -236,25 +236,30 @@ const state = {
   profileNotice: '',
   profileError: '',
   paymentCountry: 'Kenya',
-  mpesaPhone: '',
-  mpesaReceipt: '',
   paymentBusy: false,
   paymentError: '',
   paymentMessage: '',
-  paymentConfig: { feeUsd: AGENCY_FEE_USD, feeKes: 1295, mpesaStkEnabled: false, tillNumber: '', telegramConfigured: false, loaded: false },
+  paymentConfig: { feeUsd: AGENCY_FEE_USD, paymentMethod: 'whatsapp_manual', manualApprovalRequired: true, loaded: false },
   // Verified solely by /api/auth/me (never hydrated from stale localStorage)
   user: null,
-  payment: loadJson(PAYMENT_KEY, { status: 'pending', paidAt: null, method: null, reference: null, currency: 'USD', amountLocal: null }),
+  payment: { status: 'unpaid', paidAt: null, method: 'whatsapp_manual', reference: null, currency: 'USD', amountLocal: null },
   savedIds: loadJson(SAVED_KEY, []),
   applications: loadJson(APPLICATIONS_KEY, []),
   appRecords: loadJson(APP_RECORDS_KEY, []),
   submissions: loadJson(SUBMISSIONS_KEY, []),
   notifications: loadJson(NOTIFS_KEY, defaultNotifs),
-  // Admin auth state kept strictly in JS memory
+  // Admin auth state kept strictly in JS memory (plus HttpOnly session cookie on server)
   adminToken: null,
+  adminAuthenticated: false,
+  adminSessionChecked: false,
   adminEmail: '',
   adminError: '',
   adminBusy: false,
+  adminUsers: [],
+  adminUsersLoading: false,
+  adminUsersError: '',
+  adminUserBusyKey: '',
+  adminUserFilter: '',
 };
 
 function getUserRole() {
@@ -306,11 +311,12 @@ function ensureSafeStateArrays() {
   if (!Array.isArray(state.appRecords)) state.appRecords = [];
   if (!Array.isArray(state.submissions)) state.submissions = [];
   if (!Array.isArray(state.notifications)) state.notifications = defaultNotifs.slice();
+  if (!Array.isArray(state.adminUsers)) state.adminUsers = [];
   if (!state.payment || typeof state.payment !== 'object') {
-    state.payment = { status: 'pending', paidAt: null, method: null, reference: null, currency: 'USD', amountLocal: null };
+    state.payment = { status: 'unpaid', paidAt: null, method: 'whatsapp_manual', reference: null, currency: 'USD', amountLocal: null };
   }
   if (!state.paymentConfig || typeof state.paymentConfig !== 'object') {
-    state.paymentConfig = { feeUsd: AGENCY_FEE_USD, feeKes: 1295, mpesaStkEnabled: false, tillNumber: '', telegramConfigured: false, loaded: false };
+    state.paymentConfig = { feeUsd: AGENCY_FEE_USD, paymentMethod: 'whatsapp_manual', manualApprovalRequired: true, loaded: false };
   }
 }
 
@@ -363,13 +369,17 @@ function applyAuthenticatedUser(user) {
   state.profileCountry = normalized.country || 'Kenya';
   state.paymentCountry = normalized.country || 'Kenya';
   state.authCountry = normalized.country || 'Kenya';
-  if (isKenyaCountry(normalized.country, normalized.dialCode) && normalized.phone) {
-    state.mpesaPhone = normalized.phone;
-  }
-  if (normalized.payment && typeof normalized.payment === 'object' && normalized.payment.status) {
-    state.payment = normalized.payment;
-    saveJson(PAYMENT_KEY, state.payment);
-  }
+  const serverStatus = getUserPaymentStatus(normalized);
+  const serverApproved = serverStatus === 'paid';
+  state.payment = {
+    status: serverApproved ? 'paid' : serverStatus === 'pending' ? 'pending_verification' : 'unpaid',
+    paidAt: serverApproved ? (normalized.paymentApprovedAt || normalized.payment?.paidAt || null) : null,
+    method: 'whatsapp_manual',
+    reference: serverApproved ? (normalized.payment?.reference || 'ADMIN-APPROVED') : null,
+    currency: 'USD',
+    amountLocal: null,
+  };
+  saveJson(PAYMENT_KEY, state.payment);
 }
 
 function clearAuthenticatedUser() {
@@ -412,7 +422,7 @@ async function revalidateSessionAfterAuth() {
       prev.role !== verified.role ||
       prev.country !== verified.country ||
       prev.phone !== verified.phone ||
-      prev.payment?.status !== verified.payment?.status;
+      getUserPaymentStatus(prev) !== getUserPaymentStatus(verified);
     applyAuthenticatedUser(verified);
     updateChrome();
     if (changed) render();
@@ -608,7 +618,8 @@ function navigatePortalTab(tab) {
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
+  const safeAttrs = attrs && typeof attrs === 'object' ? attrs : {};
+  for (const [k, v] of Object.entries(safeAttrs)) {
     if (v == null || v === false) continue;
     if (k === 'className') node.className = v;
     else if (k === 'onClick') node.addEventListener('click', v);
@@ -619,14 +630,21 @@ function el(tag, attrs = {}, ...children) {
     else if (v === true) node.setAttribute(k, '');
     else node.setAttribute(k, String(v));
   }
-  for (const child of children.flat()) {
-    if (child == null || child === false) continue;
-    node.appendChild(
-      typeof child === 'string' || typeof child === 'number'
-        ? document.createTextNode(String(child))
-        : child
-    );
-  }
+  const appendSafeChild = (child) => {
+    if (child == null || child === false || child === true) return;
+    if (Array.isArray(child)) {
+      for (const item of child) appendSafeChild(item);
+      return;
+    }
+    if (typeof child === 'string' || typeof child === 'number') {
+      node.appendChild(document.createTextNode(String(child)));
+      return;
+    }
+    if (typeof Node !== 'undefined' && child instanceof Node) {
+      node.appendChild(child);
+    }
+  };
+  for (const child of children) appendSafeChild(child);
   return node;
 }
 
@@ -889,10 +907,6 @@ function getDialCode(name) {
   return getCountryEntry(name).dialCode;
 }
 
-function isKenyaCountry(countryName, dialCode) {
-  return String(countryName || '').toLowerCase() === 'kenya' || String(dialCode || '').trim() === '+254';
-}
-
 function formatFullPhone(user) {
   if (!user || !user.phone) return 'Not provided';
   const raw = String(user.phone).trim();
@@ -908,19 +922,37 @@ function formatFileSize(bytes) {
   return `${b} B`;
 }
 
+function getUserPaymentStatus(user) {
+  if (!user || typeof user !== 'object') return 'unpaid';
+  const rawStatus = String(user.paymentStatus || user.payment?.status || '').trim().toLowerCase();
+  if (user.paymentApproved === true || rawStatus === 'paid' || rawStatus === 'approved') {
+    return 'paid';
+  }
+  if (rawStatus === 'pending' || rawStatus === 'pending_verification') {
+    return 'pending';
+  }
+  return 'unpaid';
+}
+
+function isUserPaymentApproved(user = state.user) {
+  return getUserPaymentStatus(user) === 'paid';
+}
+
 function buildWhatsAppPaymentUrl(pendingItem) {
   const u = state.user || {};
   const country = u.country || state.paymentCountry || 'International';
   const provider = pendingItem ? (pendingItem.provider || pendingItem.companyName || '') : '';
-  const roleLabel = pendingItem ? `${pendingItem.title}${provider ? ` (${provider})` : ''}` : 'Agency Registration Fee';
+  const roleLabel = pendingItem ? `${pendingItem.title}${provider ? ` (${provider})` : ''}` : '';
   const lines = [
-    `Hello ${APP_NAME}, I would like to pay the USD ${AGENCY_FEE_USD} agency fee for manual verification.`,
-    `Name: ${u.fullName || 'Not provided'}`,
+    `I would like to pay the USD ${AGENCY_FEE_USD} agency fee for ${APP_NAME}.`,
+    `Full Name: ${u.fullName || 'Not provided'}`,
     `Email: ${u.email || 'Not provided'}`,
     `Country: ${country}`,
-    `Phone: ${formatFullPhone(u)}`,
-    `Selected Role: ${roleLabel}`,
+    `Phone Number: ${formatFullPhone(u)}`,
   ];
+  if (roleLabel) {
+    lines.push(`Selected Role: ${roleLabel}`);
+  }
   return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(lines.join('\n'))}`;
 }
 
@@ -931,10 +963,8 @@ async function fetchPaymentConfig() {
     const data = await res.json();
     state.paymentConfig = {
       feeUsd: Number(data.feeUsd) || AGENCY_FEE_USD,
-      feeKes: Number(data.feeKes) || 1295,
-      mpesaStkEnabled: Boolean(data.mpesaStkEnabled),
-      tillNumber: String(data.tillNumber || '').trim(),
-      telegramConfigured: Boolean(data.telegramConfigured),
+      paymentMethod: 'whatsapp_manual',
+      manualApprovalRequired: true,
       loaded: true,
     };
     if (state.route === 'payment') render();
@@ -943,12 +973,45 @@ async function fetchPaymentConfig() {
   }
 }
 
+async function refreshCurrentUserStatus() {
+  try {
+    const res = await fetch('/api/auth/me', {
+      method: 'GET',
+      credentials: 'include',
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) {
+      toast('Could not refresh status. Please sign in again.');
+      return false;
+    }
+    const data = await res.json().catch(() => null);
+    const verified = extractAuthenticatedUser(data);
+    if (!verified) return false;
+    applyAuthenticatedUser(verified);
+    updateChrome();
+    render();
+    if (isFeePaid()) {
+      toast('Payment approved! You can now apply for jobs.');
+    } else {
+      toast('Still pending verification — please wait for admin approval.');
+    }
+    return isFeePaid();
+  } catch {
+    toast('Unable to check status right now.');
+    return false;
+  }
+}
+
 function isFeePaid() {
-  return Boolean(state.payment && state.payment.status === 'paid');
+  // Strictly gated on admin-approved status on the verified user record
+  return isUserPaymentApproved(state.user);
 }
 
 function isFeePendingVerification() {
-  return Boolean(state.payment && state.payment.status === 'pending_verification');
+  if (isFeePaid()) return false;
+  const s = getUserPaymentStatus(state.user);
+  return s === 'pending' || Boolean(state.payment && state.payment.status === 'pending_verification');
 }
 
 function isJobDetailsComplete() {
@@ -1183,20 +1246,19 @@ function handleApplyClick(item) {
     return;
   }
 
-  // 2. Signed in & USD 10 fee pending → show ONLY the agency fee payment window
-  //    (Personal/Job Details and CV upload are NOT required or shown inside payment.)
+  // 2. Signed in & NOT manually approved by admin → show ONLY the unified WhatsApp PAY NOW window
   if (!isFeePaid()) {
     state.pendingApplyItem = target;
     state.pendingApplyJobId = target.type === 'job' ? target.id : null;
     state.paymentError = '';
     state.paymentMessage = '';
     closeDrawer();
-    toast('Click PAY NOW to complete the USD 10 agency fee.');
+    toast('Pending verification — complete payment on WhatsApp and wait for admin approval.');
     navigate('payment');
     return;
   }
 
-  // 3. Signed in and paid → submit in-app application right away
+  // 3. Signed in and admin-approved → submit in-app application
   completeApplication(target);
 }
 
@@ -1809,13 +1871,9 @@ function renderPortalProfile(root) {
   const activeCountry = state.profileCountry || state.user?.country || 'Kenya';
   const activeDial = getDialCode(activeCountry);
   const cvMeta = state.user?.cvMeta && typeof state.user.cvMeta === 'object' ? state.user.cvMeta : null;
-  const paymentRef = state.payment?.reference || '';
-
   const feeBannerText = paid
-    ? `Agency fee: Paid (${paymentRef || 'Confirmed'})`
-    : awaitingVerification
-      ? `Payment Status: Verification pending (${paymentRef || 'Submitted'})`
-      : `Payment Status: USD ${AGENCY_FEE_USD} fee pending`;
+    ? 'Payment Status: Approved (Paid)'
+    : 'Payment Status: Pending verification — complete payment on WhatsApp and wait for admin approval.';
 
   wrap.appendChild(el('section', { className: 'panel' },
     el('div', { className: 'row-wrap', style: 'justify-content:space-between;' },
@@ -1849,19 +1907,26 @@ function renderPortalProfile(root) {
     state.profileError
       ? el('div', { className: 'banner banner-err', role: 'alert' }, state.profileError)
       : null,
-    el('div', { className: `banner ${paid ? 'banner-ok' : 'banner-warn'} row-wrap`, style: 'justify-content:space-between;' },
+    el('div', { className: `banner ${paid ? 'banner-ok' : 'banner-warn'} row-wrap`, style: 'justify-content:space-between;gap:10px;' },
       el('span', {}, feeBannerText),
       !paid
-        ? el('button', {
-            type: 'button',
-            className: 'btn btn-primary btn-sm',
-            onClick: () => {
-              state.paymentCountry = state.user.country || 'Kenya';
-              state.paymentError = '';
-              state.paymentMessage = '';
-              navigate('payment');
-            },
-          }, 'PAY NOW')
+        ? el('div', { className: 'row-wrap', style: 'gap:8px;' },
+            el('button', {
+              type: 'button',
+              className: 'btn btn-outline btn-sm',
+              onClick: () => refreshCurrentUserStatus(),
+            }, 'Refresh Status'),
+            el('button', {
+              type: 'button',
+              className: 'btn btn-primary btn-sm',
+              onClick: () => {
+                state.paymentCountry = state.user.country || 'Kenya';
+                state.paymentError = '';
+                state.paymentMessage = '';
+                navigate('payment');
+              },
+            }, 'PAY NOW')
+          )
         : null
     ),
     el('h2', { style: 'font-size:16px;margin-top:4px;' }, 'Personal Details'),
@@ -1884,9 +1949,6 @@ function renderPortalProfile(root) {
         };
         state.profileCountry = country;
         state.paymentCountry = country;
-        if (isKenyaCountry(country, dialCode) && !state.mpesaPhone) {
-          state.mpesaPhone = phone;
-        }
         saveJson(USER_KEY, state.user);
         state.profileError = '';
         toast('Personal details saved.');
@@ -2146,12 +2208,22 @@ function renderAuth(root) {
   const selectedCountry = state.authCountry || 'Kenya';
   const selectedDial = getDialCode(selectedCountry);
 
+  const authErrorText = typeof state.authError === 'string'
+    ? state.authError.trim()
+    : state.authError && typeof state.authError === 'object'
+      ? String(state.authError.message || state.authError.error || '').trim()
+      : state.authError
+        ? String(state.authError).trim()
+        : '';
+  const pendingTitle = pendingItem && pendingItem.title ? String(pendingItem.title) : '';
+  const pendingProvider = pendingItem && pendingItem.provider ? String(pendingItem.provider) : '';
+
   root.appendChild(el('section', { className: 'auth-card' },
     el('div', {},
       el('h1', { style: 'font-size:22px;' }, isReg ? 'Create Account' : 'Sign In'),
       el('p', { className: 'muted', style: 'margin-top:4px;' },
-        pendingItem
-          ? `Continue to apply for ${pendingItem.title}${pendingItem.provider ? ` (${pendingItem.provider})` : ''}.`
+        pendingTitle
+          ? `Continue to apply for ${pendingTitle}${pendingProvider ? ` (${pendingProvider})` : ''}.`
           : `Access your ${APP_NAME} Job Seeker Portal.`
       )
     ),
@@ -2167,7 +2239,7 @@ function renderAuth(root) {
         onClick: () => { state.authMode = 'register'; state.authError = ''; render(); },
       }, 'Register')
     ),
-    state.authError ? el('div', { className: 'banner banner-err', role: 'alert' }, state.authError) : null,
+    authErrorText ? el('div', { className: 'banner banner-err', role: 'alert' }, authErrorText) : null,
     el('form', {
       className: 'stack',
       onSubmit: async (e) => {
@@ -2235,7 +2307,12 @@ function renderAuth(root) {
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok) {
-            state.authError = data?.error || data?.message || (isReg ? 'Could not create your account. Please try again.' : 'Invalid email or password.');
+            const rawErr = data?.error ?? data?.message;
+            state.authError = typeof rawErr === 'string' && rawErr.trim()
+              ? rawErr.trim()
+              : rawErr && typeof rawErr === 'object'
+                ? String(rawErr.message || rawErr.code || (isReg ? 'Could not create your account. Please try again.' : 'Invalid email or password.')).trim()
+                : (isReg ? 'Could not create your account. Please try again.' : 'Invalid email or password.');
             return;
           }
 
@@ -2359,130 +2436,18 @@ function renderAuth(root) {
   ));
 }
 
-async function handleMpesaStkSubmit(e, pendingJob) {
-  e.preventDefault();
-  const phone = state.mpesaPhone.trim() || state.user?.phone || '';
-  if (!phone) {
-    state.paymentError = 'Enter your Kenyan M-PESA phone number (e.g. 0712 345 678).';
-    render();
-    return;
-  }
-
-  state.paymentBusy = true;
-  state.paymentError = '';
-  state.paymentMessage = '';
-  render();
-
-  try {
-    const res = await fetch('/api/payments/mpesa-stk', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Requested-With': 'fetch',
-      },
-      body: JSON.stringify({
-        phone,
-        name: state.user?.fullName || 'Job Seeker',
-        email: state.user?.email || '',
-        role: pendingJob ? `${pendingJob.title} (${pendingJob.provider || pendingJob.companyName || ''})` : 'Agency Registration Fee',
-      }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      state.paymentError = data.error || 'Could not initiate M-PESA STK Push.';
-      return;
-    }
-    state.paymentMessage = data.message || 'Check your phone and enter your M-PESA PIN to complete payment.';
-    state.payment = {
-      status: 'pending_verification',
-      paidAt: null,
-      method: 'M-PESA STK Push',
-      reference: data.checkoutRequestId || 'STK-PENDING',
-      currency: 'KES',
-      amountLocal: `KES ${(data.amountKes || state.paymentConfig.feeKes).toLocaleString('en-US')}`,
-    };
-    saveJson(PAYMENT_KEY, state.payment);
-    addNotification('M-PESA prompt sent', state.paymentMessage);
-    toast('M-PESA STK prompt sent to your phone.');
-  } catch {
-    state.paymentError = 'Unable to reach the payment server right now. Please try again.';
-  } finally {
-    state.paymentBusy = false;
-    render();
-  }
-}
-
-async function handleMpesaReceiptSubmit(e, pendingJob) {
-  e.preventDefault();
-  const receipt = state.mpesaReceipt.trim().toUpperCase();
-  if (receipt.length < 5) {
-    state.paymentError = 'Enter a valid M-PESA receipt code (e.g. UBA123XYZ4).';
-    render();
-    return;
-  }
-
-  state.paymentBusy = true;
-  state.paymentError = '';
-  state.paymentMessage = '';
-  render();
-
-  try {
-    const res = await fetch('/api/payments/notify-manual', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Requested-With': 'fetch',
-      },
-      body: JSON.stringify({
-        receipt,
-        name: state.user?.fullName || 'Job Seeker',
-        email: state.user?.email || '',
-        country: state.user?.country || 'Kenya',
-        phone: formatFullPhone(state.user),
-        role: pendingJob ? `${pendingJob.title} (${pendingJob.provider || pendingJob.companyName || ''})` : 'Agency Registration Fee',
-      }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      state.paymentError = data.error || 'Could not submit your receipt code.';
-      return;
-    }
-    state.payment = {
-      status: 'pending_verification',
-      paidAt: null,
-      method: 'M-PESA Till',
-      reference: receipt,
-      currency: 'KES',
-      amountLocal: `KES ${state.paymentConfig.feeKes.toLocaleString('en-US')}`,
-    };
-    saveJson(PAYMENT_KEY, state.payment);
-    state.mpesaReceipt = '';
-    state.paymentMessage = data.notified
-      ? `Receipt ${receipt} submitted and sent for confirmation. Once verified, your status updates to Paid.`
-      : `Receipt ${receipt} recorded for review. Configure TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in Vercel for instant alerts.`;
-    addNotification('Payment submitted', `Receipt ${receipt} is awaiting confirmation.`);
-    toast('Receipt submitted for verification.');
-  } catch {
-    state.paymentError = 'Unable to reach the payment server. Please try again.';
-  } finally {
-    state.paymentBusy = false;
-    render();
-  }
-}
-
 function renderPayment(root) {
+  ensureSafeStateArrays();
   const paid = isFeePaid();
-  const awaitingVerification = isFeePendingVerification();
   const activeCountryName = state.user?.country || state.paymentCountry || 'Kenya';
   const countryCfg = getCountryEntry(activeCountryName);
-  const isKenya = isKenyaCountry(countryCfg.name, state.user?.dialCode || countryCfg.dialCode);
   const pendingItem = getPendingApplyItem();
   const wrap = el('div', { className: 'portal-wrap' });
-  const kesLabel = `KES ${Number(state.paymentConfig.feeKes || 1295).toLocaleString('en-US')}`;
   const statusPillClass = paid ? 'pill-ok' : 'pill-warn';
-  const statusPillText = paid ? 'Paid' : awaitingVerification ? 'Verification pending' : `USD ${AGENCY_FEE_USD} fee pending`;
+  const statusPillText = paid ? 'Approved (Paid)' : 'Pending verification';
+  const localFeeLabel = formatLocalFee(countryCfg);
 
-  // Payment-only window: strictly NO personal/job details form or CV upload here.
+  // Unified manual WhatsApp payment window for ALL countries (including Kenya +254)
   wrap.appendChild(el('section', { className: 'panel' },
     el('div', { className: 'row-wrap', style: 'justify-content:space-between;' },
       el('div', {},
@@ -2502,118 +2467,77 @@ function renderPayment(root) {
       ),
       el('div', { style: 'text-align:right;' },
         el('span', { className: 'muted' }, 'Estimated local amount'),
-        el('strong', { style: 'display:block;font-size:16px;' }, isKenya ? kesLabel : formatLocalFee(countryCfg))
+        el('strong', { style: 'display:block;font-size:16px;' }, localFeeLabel)
       )
     ),
     state.paymentError ? el('div', { className: 'banner banner-err', role: 'alert' }, state.paymentError) : null,
-    state.paymentMessage ? el('div', { className: 'banner banner-ok', role: 'status' }, state.paymentMessage) : null,
-    el('div', { className: 'field' },
-      el('label', { for: 'payCountrySelect' }, 'Country (determines payment option)'),
-      el('select', {
-        id: 'payCountrySelect',
-        className: 'select',
-        onChange: (e) => {
-          const next = e.target.value;
-          const nextDial = getDialCode(next);
-          state.paymentCountry = next;
-          state.paymentError = '';
-          state.paymentMessage = '';
-          if (state.user) {
-            state.user = { ...state.user, country: next, dialCode: nextDial };
-            saveJson(USER_KEY, state.user);
-          }
-          render();
-        },
-      }, ...SEEKER_COUNTRIES.map((c) => el('option', { value: c.name, selected: c.name === countryCfg.name }, `${c.name} (${c.dialCode})`)))
-    ),
+    state.paymentMessage ? el('div', { className: 'banner banner-info', role: 'status' }, state.paymentMessage) : null,
     paid
-      ? el('div', { className: 'banner banner-ok' },
-          el('strong', {}, 'Payment complete. '),
-          `Reference: ${state.payment.reference || 'Confirmed'} (${state.payment.method || 'Verified'}).`
+      ? el('div', { className: 'stack' },
+          el('div', { className: 'banner banner-ok', role: 'status' },
+            el('strong', {}, 'Approved — '),
+            'your USD 10 agency fee has been verified. You can now submit job applications inside TimeStamp Careers.'
+          ),
+          pendingItem
+            ? el('button', {
+                type: 'button',
+                className: 'btn btn-primary',
+                style: 'width:100%;',
+                onClick: () => completeApplication(pendingItem),
+              }, `Continue Applying for ${pendingItem.title}`)
+            : null
         )
-      : isKenya
-        ? el('div', { className: 'stack' },
-            el('div', { className: 'payment-method-card' },
-              el('h2', { style: 'font-size:16px;' }, 'M-PESA STK Push (Kenya +254)'),
-              el('p', { className: 'muted' }, `Receive an instant M-PESA prompt on your phone for ${kesLabel}.`),
-              el('form', { className: 'stack', onSubmit: (e) => handleMpesaStkSubmit(e, pendingItem) },
-                el('div', { className: 'field' },
-                  el('label', { for: 'mpesaPhoneInput' }, 'M-PESA phone number'),
-                  el('div', { className: 'phone-row' },
-                    el('span', { className: 'dial-code-chip' }, '+254'),
-                    el('input', {
-                      id: 'mpesaPhoneInput',
-                      type: 'tel',
-                      className: 'input',
-                      value: state.mpesaPhone || (state.user?.country === 'Kenya' ? state.user?.phone || '' : ''),
-                      placeholder: '712 345 678',
-                      onInput: (e) => { state.mpesaPhone = e.target.value; },
-                      required: true,
-                    })
-                  )
-                ),
-                el('button', {
-                  type: 'submit',
-                  className: 'btn btn-primary',
-                  style: 'width:100%;',
-                  disabled: state.paymentBusy,
-                }, state.paymentBusy ? 'Sending prompt…' : 'PAY NOW')
-              )
+      : el('div', { className: 'stack' },
+          el('div', { className: 'banner banner-warn', role: 'status' },
+            'Pending verification — complete payment on WhatsApp and wait for admin approval.'
+          ),
+          el('div', { className: 'field' },
+            el('label', { for: 'payCountrySelect' }, 'Your country'),
+            el('select', {
+              id: 'payCountrySelect',
+              className: 'select',
+              onChange: (e) => {
+                const next = e.target.value;
+                const nextDial = getDialCode(next);
+                state.paymentCountry = next;
+                state.paymentError = '';
+                state.paymentMessage = '';
+                if (state.user) {
+                  state.user = { ...state.user, country: next, dialCode: nextDial };
+                  saveJson(USER_KEY, state.user);
+                }
+                render();
+              },
+            }, ...SEEKER_COUNTRIES.map((c) => el('option', { value: c.name, selected: c.name === countryCfg.name }, `${c.name} (${c.dialCode})`)))
+          ),
+          el('div', { className: 'payment-method-card' },
+            el('h2', { style: 'font-size:16px;' }, `Manual WhatsApp Payment (${countryCfg.name})`),
+            el('p', { className: 'muted' },
+              `Click PAY NOW to open WhatsApp with your details pre-filled for the USD ${AGENCY_FEE_USD} agency fee. Once our team verifies your payment and approves your account in Admin, you can submit applications.`
             ),
-            el('div', { className: 'payment-method-card' },
-              el('h2', { style: 'font-size:16px;' }, 'Pay via M-PESA Till Number'),
-              state.paymentConfig.tillNumber
-                ? el('div', { className: 'till-box' },
-                    el('div', {},
-                      el('span', { className: 'muted', style: 'display:block;' }, 'Buy Goods Till Number'),
-                      el('span', { className: 'till-number' }, state.paymentConfig.tillNumber)
-                    ),
-                    el('button', {
-                      type: 'button',
-                      className: 'btn btn-outline btn-sm',
-                      onClick: async () => {
-                        try {
-                          await navigator.clipboard.writeText(state.paymentConfig.tillNumber);
-                          toast('Till number copied!');
-                        } catch {
-                          toast(`Till number: ${state.paymentConfig.tillNumber}`);
-                        }
-                      },
-                    }, 'Copy Till')
-                  )
-                : el('div', { className: 'banner banner-info' }, 'Set MPESA_TILL_NUMBER (or MPESA_SHORTCODE) in Vercel Environment Variables to display your live Till number here.'),
-              el('form', { className: 'stack', onSubmit: (e) => handleMpesaReceiptSubmit(e, pendingItem) },
-                el('div', { className: 'field' },
-                  el('label', { for: 'mpesaReceiptInput' }, 'Already paid? Enter M-PESA receipt code'),
-                  el('input', {
-                    id: 'mpesaReceiptInput',
-                    className: 'input',
-                    value: state.mpesaReceipt,
-                    placeholder: 'e.g. UBA123XYZ4',
-                    onInput: (e) => { state.mpesaReceipt = e.target.value; },
-                    required: true,
-                  })
-                ),
-                el('button', {
-                  type: 'submit',
-                  className: 'btn btn-outline',
-                  style: 'width:100%;',
-                  disabled: state.paymentBusy,
-                }, state.paymentBusy ? 'Submitting…' : 'Submit Receipt for Verification')
-              )
+            el('div', { className: 'stack', style: 'gap:8px;' },
+              el('a', {
+                href: buildWhatsAppPaymentUrl(pendingItem),
+                target: '_blank',
+                rel: 'noopener noreferrer',
+                className: 'btn btn-whatsapp',
+                style: 'width:100%;',
+                onClick: () => {
+                  // Never auto-mark as paid; keep status pending until admin approves in /admin
+                  state.paymentMessage = 'Pending verification — complete payment on WhatsApp and wait for admin approval.';
+                  addNotification('Payment pending verification', 'Complete your USD 10 payment on WhatsApp and wait for admin approval.');
+                  setTimeout(() => { if (state.route === 'payment') render(); }, 100);
+                },
+              }, 'PAY NOW'),
+              el('button', {
+                type: 'button',
+                className: 'btn btn-outline',
+                style: 'width:100%;',
+                onClick: () => refreshCurrentUserStatus(),
+              }, 'Refresh Approval Status')
             )
           )
-        : el('div', { className: 'payment-method-card' },
-            el('h2', { style: 'font-size:16px;' }, `Manual Payment Verification (${countryCfg.name})`),
-            el('p', { className: 'muted' }, 'Click PAY NOW to open WhatsApp with your details pre-filled for payment verification.'),
-            el('a', {
-              href: buildWhatsAppPaymentUrl(pendingItem),
-              target: '_blank',
-              rel: 'noopener noreferrer',
-              className: 'btn btn-whatsapp',
-              style: 'width:100%;',
-            }, 'PAY NOW')
-          ),
+        ),
     el('button', {
       type: 'button',
       className: 'btn btn-outline',
@@ -2774,6 +2698,131 @@ function renderVisa(root) {
   ));
 }
 
+function getAdminHeaders(includeJson = false) {
+  const headers = { Accept: 'application/json', 'X-Requested-With': 'fetch' };
+  if (includeJson) headers['Content-Type'] = 'application/json';
+  if (state.adminToken) headers.Authorization = `Bearer ${state.adminToken}`;
+  return headers;
+}
+
+async function checkAdminSession() {
+  state.adminSessionChecked = true;
+  try {
+    const res = await fetch('/api/admin/session', {
+      method: 'GET',
+      credentials: 'include',
+      cache: 'no-store',
+      headers: getAdminHeaders(false),
+    });
+    if (!res.ok) {
+      state.adminAuthenticated = false;
+      state.adminToken = null;
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    if (data && data.authenticated) {
+      state.adminAuthenticated = true;
+      state.adminEmail = data.email || state.adminEmail || 'Admin';
+      await fetchAdminUsers();
+    }
+  } catch {
+    state.adminAuthenticated = false;
+  } finally {
+    if (state.route === 'admin') render();
+  }
+}
+
+async function fetchAdminUsers() {
+  state.adminUsersLoading = true;
+  state.adminUsersError = '';
+  if (state.route === 'admin') render();
+  try {
+    const res = await fetch('/api/auth/users', {
+      method: 'GET',
+      credentials: 'include',
+      cache: 'no-store',
+      headers: getAdminHeaders(false),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      state.adminUsersError = data?.error || data?.message || `Could not load users (HTTP ${res.status}).`;
+      state.adminUsers = [];
+      return;
+    }
+    const list = Array.isArray(data)
+      ? data
+      : Array.isArray(data?.users)
+        ? data.users
+        : Array.isArray(data?.data)
+          ? data.data
+          : [];
+    state.adminUsers = list.filter((u) => u && typeof u === 'object');
+  } catch {
+    state.adminUsersError = 'Unable to reach /api/auth/users right now.';
+    state.adminUsers = [];
+  } finally {
+    state.adminUsersLoading = false;
+    if (state.route === 'admin') render();
+  }
+}
+
+async function handleAdminPaymentToggle(user, approve) {
+  const userId = String(user?.id || user?.userId || user?._id || '').trim();
+  const email = String(user?.email || '').trim().toLowerCase();
+  const busyKey = userId || email;
+  if (!busyKey) return;
+
+  state.adminUserBusyKey = busyKey;
+  state.adminUsersError = '';
+  render();
+
+  try {
+    const res = await fetch('/api/admin/approve-payment', {
+      method: 'POST',
+      credentials: 'include',
+      headers: getAdminHeaders(true),
+      body: JSON.stringify({
+        userId,
+        email,
+        approved: Boolean(approve),
+        paymentApproved: Boolean(approve),
+        paymentStatus: approve ? 'paid' : 'unpaid',
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      state.adminUsersError = data?.error || data?.message || 'Failed to update payment status.';
+      return;
+    }
+    const updatedUser = data?.user && typeof data.user === 'object' ? data.user : null;
+    state.adminUsers = state.adminUsers.map((entry) => {
+      const eId = String(entry?.id || entry?.userId || entry?._id || '').trim();
+      const eEmail = String(entry?.email || '').trim().toLowerCase();
+      if ((userId && eId === userId) || (email && eEmail === email)) {
+        return updatedUser || {
+          ...entry,
+          paymentApproved: Boolean(approve),
+          paymentStatus: approve ? 'paid' : 'unpaid',
+        };
+      }
+      return entry;
+    });
+    if (state.user && ((userId && state.user.id === userId) || (email && state.user.email === email))) {
+      applyAuthenticatedUser({
+        ...state.user,
+        paymentApproved: Boolean(approve),
+        paymentStatus: approve ? 'paid' : 'unpaid',
+      });
+    }
+    toast(approve ? `Payment approved for ${email || busyKey}.` : `Payment revoked for ${email || busyKey}.`);
+  } catch {
+    state.adminUsersError = 'Unable to reach /api/admin/approve-payment right now.';
+  } finally {
+    state.adminUserBusyKey = '';
+    render();
+  }
+}
+
 async function handleAdminSignIn(e) {
   e.preventDefault();
   const fd = new FormData(e.target);
@@ -2793,8 +2842,10 @@ async function handleAdminSignIn(e) {
   try {
     const res = await fetch('/api/admin/login', {
       method: 'POST',
+      credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
+        Accept: 'application/json',
         'X-Requested-With': 'fetch',
       },
       body: JSON.stringify({ email, password }),
@@ -2805,9 +2856,12 @@ async function handleAdminSignIn(e) {
       return;
     }
     state.adminToken = data.token;
+    state.adminAuthenticated = true;
+    state.adminSessionChecked = true;
     state.adminEmail = data.email || email;
     state.adminError = '';
     toast('Signed in.');
+    fetchAdminUsers();
   } catch {
     state.adminError = 'Unable to reach the sign-in service. Please try again.';
   } finally {
@@ -2818,17 +2872,28 @@ async function handleAdminSignIn(e) {
 
 async function handleAdminSignOut() {
   state.adminToken = null;
+  state.adminAuthenticated = false;
   state.adminEmail = '';
   state.adminError = '';
+  state.adminUsers = [];
+  state.adminUsersError = '';
   try {
-    await fetch('/api/admin/logout', { method: 'POST', headers: { 'X-Requested-With': 'fetch' } });
+    await fetch('/api/admin/logout', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'X-Requested-With': 'fetch' },
+    });
   } catch { /* ignore */ }
   toast('Signed out.');
   render();
 }
 
 function renderAdmin(root) {
-  if (!state.adminToken) {
+  if (!state.adminSessionChecked && !state.adminAuthenticated && !state.adminToken) {
+    checkAdminSession();
+  }
+
+  if (!state.adminAuthenticated && !state.adminToken) {
     root.appendChild(el('section', { className: 'auth-card' },
       el('div', {},
         el('h1', { style: 'font-size:20px;' }, 'Admin Sign In'),
@@ -2850,13 +2915,122 @@ function renderAdmin(root) {
     return;
   }
 
-  root.appendChild(el('section', { className: 'panel' },
+  ensureSafeStateArrays();
+  const userListContainer = el('div', { className: 'admin-user-list' });
+  const emptyUsersMsg = el('p', { className: 'muted' });
+
+  function renderAdminUsersList() {
+    const q = String(state.adminUserFilter || '').trim().toLowerCase();
+    const list = q
+      ? state.adminUsers.filter((u) => {
+          const hay = [u.fullName, u.name, u.email, u.country, u.phone, getUserPaymentStatus(u)]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+          return hay.includes(q);
+        })
+      : state.adminUsers;
+
+    if (state.adminUsersLoading && state.adminUsers.length === 0) {
+      emptyUsersMsg.hidden = false;
+      emptyUsersMsg.textContent = 'Loading users from /api/auth/users…';
+      userListContainer.hidden = true;
+      userListContainer.replaceChildren();
+      return;
+    }
+
+    if (list.length === 0) {
+      emptyUsersMsg.hidden = false;
+      emptyUsersMsg.textContent = state.adminUsers.length === 0
+        ? 'No registered users loaded yet.'
+        : 'No users match your filter.';
+      userListContainer.hidden = true;
+      userListContainer.replaceChildren();
+      return;
+    }
+
+    emptyUsersMsg.hidden = true;
+    userListContainer.hidden = false;
+    userListContainer.replaceChildren(
+      ...list.map((u) => {
+        const status = getUserPaymentStatus(u);
+        const approved = status === 'paid';
+        const busyKey = String(u.id || u.userId || u._id || u.email || '').trim();
+        const isBusy = Boolean(busyKey && state.adminUserBusyKey === busyKey);
+        const pillClass = approved ? 'pill-ok' : status === 'pending' ? 'pill-warn' : 'pill-err';
+        const pillLabel = approved ? 'Approved (Paid)' : status === 'pending' ? 'Pending' : 'Unpaid';
+        const phoneLabel = formatFullPhone(u);
+        return el('article', { className: 'admin-user-row' },
+          el('div', { className: 'admin-user-info' },
+            el('strong', {}, u.fullName || u.name || u.email || 'Member'),
+            el('span', { className: 'muted', style: 'font-size:13px;' }, u.email || 'No email'),
+            el('span', { className: 'muted', style: 'font-size:12.5px;' }, `${u.country || 'Country not set'} · ${phoneLabel}`)
+          ),
+          el('div', { className: 'admin-user-actions' },
+            el('span', { className: `pill ${pillClass}` }, pillLabel),
+            approved
+              ? el('button', {
+                  type: 'button',
+                  className: 'btn btn-danger btn-sm',
+                  disabled: isBusy,
+                  onClick: () => handleAdminPaymentToggle(u, false),
+                }, isBusy ? 'Updating…' : 'Revoke / Mark Unpaid')
+              : el('button', {
+                  type: 'button',
+                  className: 'btn btn-primary btn-sm',
+                  disabled: isBusy,
+                  onClick: () => handleAdminPaymentToggle(u, true),
+                }, isBusy ? 'Updating…' : 'Approve Payment')
+          )
+        );
+      })
+    );
+  }
+
+  const wrap = el('div', { className: 'portal-wrap' });
+
+  wrap.appendChild(el('section', { className: 'panel' },
     el('div', { className: 'row-wrap', style: 'justify-content:space-between;' },
       el('div', {},
-        el('h1', { style: 'font-size:22px;' }, `Employer Approvals (${state.submissions.length})`),
-        el('p', { className: 'muted' }, `Signed in as ${state.adminEmail}`)
+        el('h1', { style: 'font-size:22px;' }, `User Payment Approvals (${state.adminUsers.length})`),
+        el('p', { className: 'muted' }, `Signed in as ${state.adminEmail || 'Admin'} · Manual WhatsApp USD ${AGENCY_FEE_USD} fee verification`)
       ),
-      el('button', { type: 'button', className: 'btn btn-outline btn-sm', onClick: handleAdminSignOut }, 'Sign Out')
+      el('div', { className: 'row-wrap', style: 'gap:8px;' },
+        el('button', {
+          type: 'button',
+          className: 'btn btn-outline btn-sm',
+          disabled: state.adminUsersLoading,
+          onClick: () => fetchAdminUsers(),
+        }, state.adminUsersLoading ? 'Loading…' : 'Refresh Users'),
+        el('button', { type: 'button', className: 'btn btn-outline btn-sm', onClick: handleAdminSignOut }, 'Sign Out')
+      )
+    ),
+    el('input', {
+      type: 'search',
+      className: 'input',
+      value: state.adminUserFilter,
+      placeholder: 'Filter users by name, email, country, or status…',
+      'aria-label': 'Filter users',
+      onInput: (e) => {
+        state.adminUserFilter = e.target.value;
+        renderAdminUsersList();
+      },
+    }),
+    state.adminUsersError
+      ? el('div', { className: 'banner banner-err', role: 'alert' }, state.adminUsersError)
+      : null,
+    emptyUsersMsg,
+    userListContainer
+  ));
+
+  renderAdminUsersList();
+
+  wrap.appendChild(el('section', { className: 'panel' },
+    el('div', { className: 'row-wrap', style: 'justify-content:space-between;' },
+      el('div', {},
+        el('h2', { style: 'font-size:19px;' }, `Employer Approvals (${state.submissions.length})`),
+        el('p', { className: 'muted' }, 'Review employer job submissions.')
+      )
     ),
     state.submissions.length === 0
       ? el('p', { className: 'muted' }, 'No employer submissions yet.')
@@ -2885,6 +3059,8 @@ function renderAdmin(root) {
           ))
         )
   ));
+
+  root.appendChild(wrap);
 }
 
 function renderSessionChecking(root) {

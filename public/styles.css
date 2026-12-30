@@ -1720,23 +1720,37 @@ a:hover { text-decoration: underline; }
   gap: 12px;
 }
 
-.till-box {
-  border: 1.5px solid #C5D7F2;
-  border-radius: 14px;
-  background: #FFFFFF;
-  padding: 14px 16px;
+.admin-user-list {
   display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-user-row {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 14px 16px;
+  background: var(--surface);
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  flex-wrap: wrap;
 }
 
-.till-number {
-  font-size: 22px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  color: var(--royal-deep);
+.admin-user-info {
+  min-width: 220px;
+  flex: 1 1 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.admin-user-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
 .btn-whatsapp {
