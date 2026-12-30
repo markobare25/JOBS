@@ -45,6 +45,28 @@ export const db = FIRESTORE_DATABASE_ID && FIRESTORE_DATABASE_ID !== '(default)'
   ? getFirestore(app, FIRESTORE_DATABASE_ID)
   : getFirestore(app);
 
+export function getActiveFirebaseInfo() {
+  return {
+    projectId: app.options.projectId || FIREBASE_CONFIG.projectId,
+    authDomain: app.options.authDomain || FIREBASE_CONFIG.authDomain,
+    appId: app.options.appId || FIREBASE_CONFIG.appId,
+    databaseId: FIRESTORE_DATABASE_ID,
+  };
+}
+
+export function logFirebaseError(operation, err) {
+  const info = getActiveFirebaseInfo();
+  console.error(`[Firebase] ${operation} failed`, {
+    code: err?.code || null,
+    message: err?.message || String(err || ''),
+    projectId: info.projectId,
+    authDomain: info.authDomain,
+    appId: info.appId,
+    databaseId: info.databaseId,
+    error: err,
+  });
+}
+
 export function isAdminEmail(email) {
   const normalized = String(email || '').trim().toLowerCase();
   return ADMIN_EMAILS.includes(normalized);
@@ -96,39 +118,15 @@ function buildAppUserFromSources(fbUser, docData = null, extras = {}) {
   };
 }
 
-export function formatFirebaseAuthError(err, fallback = 'Authentication failed. Please try again.') {
+export function formatFirebaseAuthError(err, fallback = 'Authentication failed.') {
   const code = String(err?.code || '').trim();
-  switch (code) {
-    case 'auth/invalid-credential':
-    case 'auth/wrong-password':
-    case 'auth/user-not-found':
-      return 'Invalid email or password. Please check your details and try again.';
-    case 'auth/invalid-email':
-      return 'Please enter a valid email address.';
-    case 'auth/email-already-in-use':
-      return 'An account with this email already exists. Please sign in instead.';
-    case 'auth/weak-password':
-      return 'Password is too weak. Please use at least 6 characters.';
-    case 'auth/too-many-requests':
-      return 'Too many attempts. Please wait a moment and try again.';
-    case 'auth/network-request-failed':
-      return 'Network error. Please check your internet connection and try again.';
-    case 'auth/user-disabled':
-      return 'This account has been disabled. Contact support@timestampcareers.com.';
-    case 'auth/operation-not-allowed':
-      return 'Email/Password sign-in is not enabled yet in Firebase Console for this project.';
-    case 'auth/missing-password':
-      return 'Please enter your password.';
-    case 'permission-denied':
-      return 'Access denied by database permissions.';
-    default: {
-      const msg = typeof err?.message === 'string' ? err.message.trim() : '';
-      if (msg) {
-        return msg.replace(/^Firebase:\s*/i, '').replace(/\s*\(auth\/[^)]+\)\.?$/i, '').trim() || fallback;
-      }
-      return fallback;
-    }
+  const message = typeof err?.message === 'string' ? err.message.trim() : '';
+  if (code && message) {
+    return message.includes(code) ? message : `${code}: ${message}`;
   }
+  if (code) return code;
+  if (message) return message;
+  return fallback;
 }
 
 export function observeAuthState(callback) {
@@ -175,7 +173,7 @@ export async function loadOrCreateUserDoc(fbUser, extras = {}) {
     await setDoc(userRef, newDoc);
     return buildAppUserFromSources(fbUser, newDoc, extras);
   } catch (err) {
-    console.warn('Firestore user profile sync skipped:', err);
+    logFirebaseError('loadOrCreateUserDoc', err);
     // Do not block sign-in if Firestore profile sync encounters a transient error;
     // keep paymentStatus strictly 'unpaid' unless verified from Firestore.
     return buildAppUserFromSources(fbUser, null, extras);
@@ -194,21 +192,32 @@ export async function fetchUserProfileDoc(fbUser) {
 
 export async function firebaseSignIn(email, password) {
   const cleanEmail = String(email || '').trim().toLowerCase();
-  const credential = await signInWithEmailAndPassword(auth, cleanEmail, String(password || ''));
-  const user = await loadOrCreateUserDoc(credential.user);
-  return user;
+  try {
+    const credential = await signInWithEmailAndPassword(auth, cleanEmail, String(password || ''));
+    const user = await loadOrCreateUserDoc(credential.user);
+    return user;
+  } catch (err) {
+    logFirebaseError('signInWithEmailAndPassword', err);
+    throw err;
+  }
 }
 
 export async function firebaseRegister({ fullName, country, dialCode, phone, email, password }) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   const cleanName = clampString(fullName, 120);
-  const credential = await createUserWithEmailAndPassword(auth, cleanEmail, String(password || ''));
+  let credential;
+  try {
+    credential = await createUserWithEmailAndPassword(auth, cleanEmail, String(password || ''));
+  } catch (err) {
+    logFirebaseError('createUserWithEmailAndPassword', err);
+    throw err;
+  }
 
   if (cleanName) {
     try {
       await updateProfile(credential.user, { displayName: cleanName });
     } catch (err) {
-      console.warn('Could not update Firebase Auth displayName:', err);
+      logFirebaseError('updateProfile', err);
     }
   }
 
@@ -248,30 +257,35 @@ export async function updateUserProfileDoc(uid, patch = {}) {
 }
 
 export async function listAllUsersForAdmin() {
-  const usersRef = collection(db, 'users');
-  const snapshot = await getDocs(usersRef);
-  const users = [];
-  snapshot.forEach((docSnap) => {
-    const data = docSnap.data() || {};
-    const callingCode = clampString(data.callingCode || '+254', 12) || '+254';
-    const paymentStatus = String(data.paymentStatus || 'unpaid').trim().toLowerCase();
-    users.push({
-      id: docSnap.id,
-      uid: data.uid || docSnap.id,
-      fullName: data.fullName || '',
-      email: data.email || '',
-      country: data.country || 'Kenya',
-      callingCode,
-      dialCode: callingCode,
-      phone: data.phone || '',
-      role: data.role === 'employer' ? 'hirer' : 'job_seeker',
-      paymentStatus,
-      paymentApproved: paymentStatus === 'paid' || paymentStatus === 'exempt',
-      profileCompleted: Boolean(data.profileCompleted),
+  try {
+    const usersRef = collection(db, 'users');
+    const snapshot = await getDocs(usersRef);
+    const users = [];
+    snapshot.forEach((docSnap) => {
+      const data = docSnap.data() || {};
+      const callingCode = clampString(data.callingCode || '+254', 12) || '+254';
+      const paymentStatus = String(data.paymentStatus || 'unpaid').trim().toLowerCase();
+      users.push({
+        id: docSnap.id,
+        uid: data.uid || docSnap.id,
+        fullName: data.fullName || '',
+        email: data.email || '',
+        country: data.country || 'Kenya',
+        callingCode,
+        dialCode: callingCode,
+        phone: data.phone || '',
+        role: data.role === 'employer' ? 'hirer' : 'job_seeker',
+        paymentStatus,
+        paymentApproved: paymentStatus === 'paid' || paymentStatus === 'exempt',
+        profileCompleted: Boolean(data.profileCompleted),
+      });
     });
-  });
-  users.sort((a, b) => String(a.fullName || a.email).localeCompare(String(b.fullName || b.email)));
-  return users;
+    users.sort((a, b) => String(a.fullName || a.email).localeCompare(String(b.fullName || b.email)));
+    return users;
+  } catch (err) {
+    logFirebaseError('listAllUsersForAdmin', err);
+    throw err;
+  }
 }
 
 export async function setUserPaymentStatus(uid, approved) {
@@ -279,9 +293,14 @@ export async function setUserPaymentStatus(uid, approved) {
   if (!cleanUid) throw new Error('Missing user ID.');
   const userRef = doc(db, 'users', cleanUid);
   const nextStatus = approved ? 'paid' : 'unpaid';
-  await updateDoc(userRef, {
-    paymentStatus: nextStatus,
-    updatedAt: serverTimestamp(),
-  });
-  return nextStatus;
+  try {
+    await updateDoc(userRef, {
+      paymentStatus: nextStatus,
+      updatedAt: serverTimestamp(),
+    });
+    return nextStatus;
+  } catch (err) {
+    logFirebaseError('setUserPaymentStatus', err);
+    throw err;
+  }
 }
