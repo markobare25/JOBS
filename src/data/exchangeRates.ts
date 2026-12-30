@@ -23,6 +23,7 @@ export const PAYMENT_COUNTRIES: PaymentCountryConfig[] = [
   { name: 'Germany', flag: '🇩🇪', callingCode: '+49', currency: 'EUR', region: 'Europe', methods: ['Card (Visa / Mastercard)'] },
   { name: 'Ireland', flag: '🇮🇪', callingCode: '+353', currency: 'EUR', region: 'Europe', methods: ['Card (Visa / Mastercard)'] },
   { name: 'Netherlands', flag: '🇳🇱', callingCode: '+31', currency: 'EUR', region: 'Europe', methods: ['Card (Visa / Mastercard)'] },
+  { name: 'Luxembourg', flag: '🇱🇺', callingCode: '+352', currency: 'EUR', region: 'Europe', methods: ['Card (Visa / Mastercard)'] },
   { name: 'France', flag: '🇫🇷', callingCode: '+33', currency: 'EUR', region: 'Europe', methods: ['Card (Visa / Mastercard)'] },
   { name: 'Sweden', flag: '🇸🇪', callingCode: '+46', currency: 'SEK', region: 'Europe', methods: ['Card (Visa / Mastercard)'] },
   { name: 'Switzerland', flag: '🇨🇭', callingCode: '+41', currency: 'CHF', region: 'Europe', methods: ['Card (Visa / Mastercard)'] },

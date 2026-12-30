@@ -51,6 +51,7 @@ const INTERNATIONAL_PRIORITY_COUNTRIES = new Set([
   'Qatar',
   'New Zealand',
   'Netherlands',
+  'Luxembourg',
   'Sweden',
 ]);
 
@@ -450,6 +451,7 @@ export function filterAndSortJobs(
     ksa: 'saudi arabia',
     swiss: 'switzerland',
     holland: 'netherlands',
+    lux: 'luxembourg',
   };
   const internRe = /\b(intern|internship|apprentice|apprenticeship|trainee|working student|graduate)\b/i;
 

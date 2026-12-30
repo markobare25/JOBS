@@ -34,7 +34,7 @@ export const AFRICAN_COUNTRIES: CountryInfo[] = [
 export const INTERNATIONAL_COUNTRIES: string[] = [
   'Kenya', 'Nigeria', 'Ghana', 'Uganda', 'Tanzania', 'South Africa', 'Rwanda',
   'Ethiopia', 'Botswana', 'Zambia', 'Zimbabwe', 'Egypt', 'Morocco',
-  'United Kingdom', 'Germany', 'Netherlands', 'Ireland', 'France', 'Sweden',
+  'United Kingdom', 'Germany', 'Netherlands', 'Luxembourg', 'Ireland', 'France', 'Sweden',
   'Norway', 'Denmark', 'Finland', 'Switzerland', 'Belgium', 'Poland', 'Portugal',
   'United States', 'Canada',
   'United Arab Emirates', 'Saudi Arabia', 'Qatar', 'Kuwait', 'Bahrain', 'Oman',
