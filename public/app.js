@@ -472,6 +472,103 @@ const capIcon = (size = 20) => svgIcon([
   { tag: 'path', attrs: { d: 'M6 12v5c3 3 9 3 12 0v-5' } },
 ], size);
 
+function filledIcon(paths, size = 24, viewBox = '0 0 24 24') {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('viewBox', viewBox);
+  svg.setAttribute('fill', 'currentColor');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const spec of paths) {
+    const child = document.createElementNS(ns, spec.tag);
+    for (const [k, v] of Object.entries(spec.attrs)) child.setAttribute(k, String(v));
+    svg.appendChild(child);
+  }
+  return svg;
+}
+
+const userIconFilled = (size = 24) => filledIcon([
+  { tag: 'circle', attrs: { cx: 12, cy: 8, r: 4.2 } },
+  { tag: 'path', attrs: { d: 'M4 20.2c0-3.8 3.6-6.2 8-6.2s8 2.4 8 6.2c0 .6-.4 1-1 1H5c-.6 0-1-.4-1-1z' } },
+], size);
+
+const briefcaseIconFilled = (size = 24) => filledIcon([
+  { tag: 'path', attrs: { d: 'M9 5.5A2.5 2.5 0 0 1 11.5 3h1A2.5 2.5 0 0 1 15 5.5V7h3.5A2.5 2.5 0 0 1 21 9.5v2.2l-9 2.4-9-2.4V9.5A2.5 2.5 0 0 1 5.5 7H9V5.5zm2 0V7h2V5.5a.5.5 0 0 0-.5-.5h-1a.5.5 0 0 0-.5.5z' } },
+  { tag: 'path', attrs: { d: 'M3 13.4V18a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-4.6l-8.4 2.24a2.2 2.2 0 0 1-1.2 0L3 13.4z' } },
+], size);
+
+const capIconFilled = (size = 24) => filledIcon([
+  { tag: 'path', attrs: { d: 'M12 3.5L1.5 9 12 14.5 20.5 10v6.2a1 1 0 1 0 2 0V9L12 3.5z' } },
+  { tag: 'path', attrs: { d: 'M5.5 12.8v4.3c0 1.9 2.9 3.4 6.5 3.4s6.5-1.5 6.5-3.4v-4.3l-6.5 3.4-6.5-3.4z' } },
+], size);
+
+const buildingIconFilled = (size = 24) => filledIcon([
+  { tag: 'path', attrs: { d: 'M4 21V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v3h3a2 2 0 0 1 2 2v11h-5v-4h-2v4H4zm3-14v2h2V7H7zm4 0v2h2V7h-2zm-4 4v2h2v-2H7zm4 0v2h2v-2h-2zm-4 4v2h2v-2H7zm10-3v2h2v-2h-2zm0 4v2h2v-2h-2z' } },
+], size);
+
+const chevronRightIcon = (size = 14) => svgIcon([
+  { tag: 'polyline', attrs: { points: '9 18 15 12 9 6' } },
+], size);
+
+function createHeroBackdropSvg() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const make = (tag, attrs = {}) => {
+    const node = document.createElementNS(ns, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+    return node;
+  };
+  const svg = make('svg', {
+    class: 'portal-hero-art',
+    viewBox: '0 0 680 280',
+    preserveAspectRatio: 'xMidYMid slice',
+    'aria-hidden': 'true',
+  });
+  const defs = make('defs');
+  const g1 = make('linearGradient', { id: 'heroWaveGrad1', x1: '0%', y1: '0%', x2: '100%', y2: '100%' });
+  g1.append(make('stop', { offset: '0%', 'stop-color': '#1A73FF' }), make('stop', { offset: '100%', 'stop-color': '#0038A8' }));
+  const g2 = make('linearGradient', { id: 'heroWaveGrad2', x1: '0%', y1: '100%', x2: '100%', y2: '0%' });
+  g2.append(make('stop', { offset: '0%', 'stop-color': '#0056E0' }), make('stop', { offset: '100%', 'stop-color': '#002D8A' }));
+  const bgCase = make('linearGradient', { id: 'heroCaseGrad', x1: '0%', y1: '0%', x2: '100%', y2: '100%' });
+  bgCase.append(make('stop', { offset: '0%', 'stop-color': '#133F8C' }), make('stop', { offset: '100%', 'stop-color': '#071E4A' }));
+  defs.append(g1, g2, bgCase);
+  svg.appendChild(defs);
+
+  // Top-left blue swoosh ribbon
+  svg.appendChild(make('path', { d: 'M-20 -10 L165 -10 C90 6 32 24 -20 56 Z', fill: 'url(#heroWaveGrad1)', opacity: '0.92' }));
+  // Subtle lower wave ribbon behind search bar
+  svg.appendChild(make('path', { d: 'M15 162 Q125 130 265 156 Q135 144 15 162 Z', fill: '#0052CC', opacity: '0.55' }));
+  svg.appendChild(make('path', { d: 'M-20 268 Q170 218 395 232 Q550 238 710 110 L710 295 L-20 295 Z', fill: 'url(#heroWaveGrad2)', opacity: '0.95' }));
+  svg.appendChild(make('path', { d: 'M245 278 Q490 215 705 168 L705 295 L245 295 Z', fill: '#003087', opacity: '0.35' }));
+
+  // Subtle dotted world-map texture on upper right
+  const dots = make('g', { fill: '#6FA3E8', opacity: '0.34' });
+  const rows = [
+    [325, 36, 12], [318, 44, 15], [322, 52, 13], [335, 60, 10], [348, 68, 7],
+    [398, 40, 10], [392, 48, 16], [388, 56, 19], [396, 64, 16], [408, 72, 11],
+    [418, 80, 9], [422, 88, 7], [425, 96, 6], [428, 104, 5],
+    [468, 42, 15], [462, 50, 20], [456, 58, 22], [462, 66, 19], [472, 74, 14],
+    [486, 82, 9], [505, 96, 6], [508, 104, 5],
+  ];
+  for (const [startX, y, count] of rows) {
+    for (let i = 0; i < count; i++) {
+      dots.appendChild(make('circle', { cx: startX + i * 7, cy: y, r: '1.7' }));
+    }
+  }
+  svg.appendChild(dots);
+
+  // Decorative sleek navy briefcase silhouette on right (matching reference)
+  const bCase = make('g', { transform: 'translate(525, 76) rotate(-4)' });
+  bCase.appendChild(make('path', { d: 'M38 14 C38 0 88 0 88 14', fill: 'none', stroke: '#0B2B68', 'stroke-width': '9', 'stroke-linecap': 'round' }));
+  bCase.appendChild(make('rect', { x: 0, y: 16, width: 126, height: 96, rx: 14, fill: 'url(#heroCaseGrad)' }));
+  bCase.appendChild(make('path', { d: 'M0 30 Q63 62 126 30 L126 60 Q63 82 0 60 Z', fill: '#18479B', opacity: '0.72' }));
+  bCase.appendChild(make('rect', { x: 54, y: 50, width: 18, height: 22, rx: 4, fill: '#9AB8E8', stroke: '#071E4A', 'stroke-width': '2' }));
+  bCase.appendChild(make('rect', { x: 59, y: 56, width: 8, height: 9, rx: 2, fill: '#0A2657' }));
+  svg.appendChild(bCase);
+
+  return svg;
+}
+
 function toast(message) {
   const t = document.getElementById('toastRoot');
   t.textContent = message;
@@ -927,16 +1024,20 @@ function buildJobRow(job) {
     className: 'job-row',
     onClick: () => openJobDrawer(job),
   },
+    el('span', { className: 'job-row-icon', 'aria-hidden': 'true' }, buildingIconFilled(24)),
     el('div', { className: 'job-row-main' },
       el('div', { className: 'job-row-title' }, job.title || 'Open Role'),
-      el('div', { className: 'job-row-sub' }, sub)
+      el('div', { className: 'job-row-sub' }, sub),
+      el('div', { className: 'job-row-badges' },
+        el('span', { className: 'job-row-type' }, jobType),
+        salary ? el('span', { className: 'job-row-salary' }, salary) : null
+      )
     ),
     el('div', { className: 'job-row-side' },
-      el('div', { className: 'job-row-meta' },
-        salary ? el('span', { className: 'job-row-salary' }, salary) : null,
-        el('span', { className: 'job-row-type' }, jobType)
-      ),
-      el('span', { className: `job-row-action ${applied ? 'applied' : ''}` }, applied ? 'Applied' : 'More Details')
+      el('span', { className: `job-row-action ${applied ? 'applied' : ''}` },
+        applied ? 'Applied' : 'More Details',
+        applied ? null : chevronRightIcon(13)
+      )
     )
   );
 }
@@ -1067,7 +1168,8 @@ function renderPortalHome(root) {
 
   // Greeting Card
   wrap.appendChild(el('section', { className: 'portal-greeting-card' },
-    el('h1', { className: 'portal-greeting-title' }, `Hello, ${firstName}`),
+    createHeroBackdropSvg(),
+    el('h1', { className: 'portal-greeting-title' }, 'Hello, ', el('span', { className: 'greeting-name' }, firstName)),
     el('p', { className: 'portal-greeting-sub' }, 'Find your next opportunity.'),
     el('form', {
       className: 'portal-search-pill',
@@ -1078,7 +1180,7 @@ function renderPortalHome(root) {
         navigatePortalTab('jobs');
       },
     },
-      el('span', { className: 'search-icon' }, searchIcon(17)),
+      el('span', { className: 'search-icon' }, searchIcon(20)),
       el('input', {
         type: 'search',
         placeholder: `Search ${formattedCount} jobs...`,
@@ -1096,44 +1198,48 @@ function renderPortalHome(root) {
       className: 'portal-tile portal-tile-profile',
       onClick: () => navigatePortalTab('profile'),
     },
-      el('span', { className: 'portal-tile-icon' }, userIcon(20)),
-      el('div', {},
+      el('span', { className: 'portal-tile-icon' }, userIconFilled(24)),
+      el('div', { className: 'portal-tile-text' },
         el('strong', {}, 'My Profile'),
         el('span', {}, isJobDetailsComplete() ? 'Profile complete' : 'Finish profile')
-      )
+      ),
+      el('span', { className: 'portal-tile-chevron', 'aria-hidden': 'true' }, chevronRightIcon(14))
     ),
     el('button', {
       type: 'button',
       className: 'portal-tile portal-tile-apps',
       onClick: () => navigatePortalTab('profile'),
     },
-      el('span', { className: 'portal-tile-icon' }, docIcon(20)),
-      el('div', {},
+      el('span', { className: 'portal-tile-icon' }, briefcaseIconFilled(24)),
+      el('div', { className: 'portal-tile-text' },
         el('strong', {}, 'My Applications'),
         el('span', {}, `${state.applications.length} submitted`)
-      )
+      ),
+      el('span', { className: 'portal-tile-chevron', 'aria-hidden': 'true' }, chevronRightIcon(14))
     ),
     el('button', {
       type: 'button',
       className: 'portal-tile portal-tile-scholarships',
       onClick: () => navigatePortalTab('scholarships'),
     },
-      el('span', { className: 'portal-tile-icon' }, capIcon(20)),
-      el('div', {},
+      el('span', { className: 'portal-tile-icon' }, capIconFilled(24)),
+      el('div', { className: 'portal-tile-text' },
         el('strong', {}, 'Scholarships'),
         el('span', {}, 'Apply in app')
-      )
+      ),
+      el('span', { className: 'portal-tile-chevron', 'aria-hidden': 'true' }, chevronRightIcon(14))
     ),
     el('button', {
       type: 'button',
       className: 'portal-tile portal-tile-jobs',
       onClick: () => navigatePortalTab('jobs'),
     },
-      el('span', { className: 'portal-tile-icon' }, briefcaseIcon(20)),
-      el('div', {},
+      el('span', { className: 'portal-tile-icon' }, briefcaseIconFilled(24)),
+      el('div', { className: 'portal-tile-text' },
         el('strong', {}, 'Open Jobs'),
         el('span', {}, '2000+ vacancies')
-      )
+      ),
+      el('span', { className: 'portal-tile-chevron', 'aria-hidden': 'true' }, chevronRightIcon(14))
     )
   ));
 
@@ -2004,13 +2110,19 @@ function renderScholarships(root) {
         className: 'job-row',
         onClick: () => openScholarshipDrawer(s),
       },
+        el('span', { className: 'job-row-icon scholarship-icon', 'aria-hidden': 'true' }, capIconFilled(23)),
         el('div', { className: 'job-row-main' },
           el('div', { className: 'job-row-title' }, s.title),
-          el('div', { className: 'job-row-sub' }, `${s.provider} · ${s.country}`)
+          el('div', { className: 'job-row-sub' }, `${s.provider} · ${s.country}`),
+          el('div', { className: 'job-row-badges' },
+            el('span', { className: 'job-row-type' }, s.funding)
+          )
         ),
         el('div', { className: 'job-row-side' },
-          el('span', { className: 'job-row-type' }, s.funding),
-          el('span', { className: `job-row-action ${applied ? 'applied' : ''}` }, applied ? 'Applied' : 'More Details')
+          el('span', { className: `job-row-action ${applied ? 'applied' : ''}` },
+            applied ? 'Applied' : 'More Details',
+            applied ? null : chevronRightIcon(13)
+          )
         )
       );
     })
