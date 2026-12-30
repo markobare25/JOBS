@@ -3,8 +3,8 @@ import type { ReactNode } from 'react';
 
 export function PillTag({
   text,
-  bgClass = 'bg-[#EEF4FF]',
-  textClass = 'text-[#071E46]',
+  bgClass = 'bg-[#F1F5F9]',
+  textClass = 'text-[#334155]',
 }: {
   text: string;
   bgClass?: string;
@@ -12,7 +12,7 @@ export function PillTag({
 }) {
   return (
     <span
-      className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold leading-none whitespace-nowrap max-w-full truncate ${bgClass} ${textClass}`}
+      className={`inline-flex items-center px-2 py-1 rounded-md text-[11px] font-medium leading-none whitespace-nowrap max-w-full truncate ${bgClass} ${textClass}`}
     >
       {text}
     </span>
@@ -32,22 +32,19 @@ export function SectionHeader({
 }) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <div className="min-w-0 flex items-center gap-2.5">
-        <span className="w-1.5 h-6 rounded-full bg-[#071E46] shrink-0" aria-hidden="true" />
-        <div className="min-w-0">
-          <h2 className="font-display text-[19px] font-extrabold text-[#071E46] leading-[24px] tracking-tight">
-            {title}
-          </h2>
-          {subtitle && (
-            <p className="text-[12px] text-[#5B6B84] leading-[17px] mt-0.5">{subtitle}</p>
-          )}
-        </div>
+      <div className="min-w-0">
+        <h2 className="font-display text-[18px] font-bold text-[#0F172A] leading-tight tracking-tight">
+          {title}
+        </h2>
+        {subtitle && (
+          <p className="text-[13px] text-[#64748B] leading-[18px] mt-0.5">{subtitle}</p>
+        )}
       </div>
       {actionLabel && onAction && (
         <button
           type="button"
           onClick={onAction}
-          className="text-[13px] font-bold text-[#1250D8] hover:text-[#071E46] whitespace-nowrap shrink-0 px-1.5 py-1 rounded-full transition-colors cursor-pointer"
+          className="text-[13px] font-semibold text-[#2563EB] hover:text-[#1D4ED8] whitespace-nowrap shrink-0 cursor-pointer"
         >
           {actionLabel} &rsaquo;
         </button>
@@ -71,13 +68,13 @@ export function SimpleSelectField({
 }) {
   return (
     <label className="block w-full" htmlFor={id}>
-      <span className="block text-[12px] font-semibold text-[#071E46] mb-1.5">{label}</span>
+      <span className="block text-[12px] font-medium text-[#334155] mb-1.5">{label}</span>
       <div className="relative">
         <select
           id={id}
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          className="w-full appearance-none rounded-[14px] border border-[#D4DFEE] bg-white px-3.5 py-3 pr-10 text-[14px] text-[#071E46] focus:border-[#1250D8] focus:outline-none focus:ring-2 focus:ring-[#1250D8]/15 transition-colors cursor-pointer"
+          className="w-full appearance-none rounded-lg border border-[#D5DCE6] bg-white px-3 py-2.5 pr-9 text-[13.5px] text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15 transition-colors cursor-pointer"
         >
           {options.map((opt) => (
             <option key={opt} value={opt}>
@@ -86,8 +83,8 @@ export function SimpleSelectField({
           ))}
         </select>
         <ChevronDown
-          size={18}
-          className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#5B6B84]"
+          size={16}
+          className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64748B]"
           aria-hidden="true"
         />
       </div>
@@ -117,11 +114,11 @@ export function TextField({
   testId?: string;
 }) {
   const sharedClass =
-    'w-full rounded-[14px] border border-[#D4DFEE] bg-white px-3.5 py-3 text-[14px] text-[#071E46] placeholder:text-[#8B98AC] focus:border-[#1250D8] focus:outline-none focus:ring-2 focus:ring-[#1250D8]/15 transition-colors';
+    'w-full rounded-lg border border-[#D5DCE6] bg-white px-3 py-2.5 text-[13.5px] text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15 transition-colors';
 
   return (
     <label className="block w-full">
-      <span className="block text-[12px] font-semibold text-[#071E46] mb-1.5">
+      <span className="block text-[12px] font-medium text-[#334155] mb-1.5">
         {label}
         {required && ' *'}
       </span>
@@ -159,14 +156,14 @@ export function StatusBanner({
 }) {
   return (
     <div
-      className={`w-full rounded-[14px] border px-3.5 py-3 flex items-start gap-2.5 ${
+      className={`w-full rounded-lg border px-3.5 py-2.5 flex items-start gap-2.5 ${
         isError
           ? 'bg-[#FEF2F2] border-[#FECACA] text-[#B91C1C]'
-          : 'bg-[#E8F5EE] border-[#BBF7D0] text-[#146C43]'
+          : 'bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]'
       }`}
     >
-      <CheckCircle2 size={18} className="shrink-0 mt-0.5" aria-hidden="true" />
-      <div className="text-[13px] leading-[19px]">{children || text}</div>
+      <CheckCircle2 size={17} className="shrink-0 mt-0.5" aria-hidden="true" />
+      <div className="text-[13px] leading-[18px]">{children || text}</div>
     </div>
   );
 }
@@ -186,10 +183,10 @@ export function FilterChipButton({
     <button
       type="button"
       onClick={onClick}
-      className={`min-h-[38px] px-4 py-1.5 rounded-full text-[13px] font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
+      className={`min-h-[34px] px-3 py-1.5 rounded-lg text-[12.5px] font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
         selected
-          ? 'bg-[#071E46] border-[#071E46] text-white shadow-sm'
-          : 'bg-white border-[#D4DFEE] text-[#071E46] hover:border-[#1250D8] hover:bg-[#EEF4FF]'
+          ? 'bg-[#EFF6FF] border-[#2563EB] text-[#1D4ED8]'
+          : 'bg-white border-[#E6EAF0] text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A]'
       }`}
     >
       {icon}

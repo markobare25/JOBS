@@ -1,13 +1,7 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
-import {
-  browserLocalPersistence,
-  getAuth,
-  inMemoryPersistence,
-  setPersistence,
-} from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 
-// Preserves the project's existing public browser Firebase configuration (no server-side SESSION_SECRET).
+// Public browser Firebase configuration used solely to read approved job listings.
 const firebaseConfig = {
   apiKey:
     (import.meta.env.VITE_FIREBASE_API_KEY as string | undefined) ||
@@ -30,40 +24,15 @@ const firebaseConfig = {
 };
 
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
-export const FIREBASE_API_KEY = firebaseConfig.apiKey;
-
 export const FIRESTORE_DATABASE_ID =
   (import.meta.env.VITE_FIRESTORE_DATABASE_ID as string | undefined) ||
   'ai-studio-android-jobs-bf65f6d6-5f78-415c-8da1-5a3a3fc93d9c';
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
-export const auth = getAuth(app);
 export const db =
   FIRESTORE_DATABASE_ID && FIRESTORE_DATABASE_ID !== '(default)'
     ? getFirestore(app, FIRESTORE_DATABASE_ID)
     : getFirestore(app);
-
-let persistencePromise: Promise<void> | null = null;
-
-/**
- * Ensures Firebase Auth persists sessions across page reloads and browser restarts.
- * Falls back cleanly to in-memory persistence if storage is blocked by browser privacy settings.
- */
-export function ensureAuthPersistenceReady(): Promise<void> {
-  if (!persistencePromise) {
-    persistencePromise = setPersistence(auth, browserLocalPersistence).catch(async () => {
-      try {
-        await setPersistence(auth, inMemoryPersistence);
-      } catch {
-        // Leave Firebase default persistence if even in-memory fallback rejects.
-      }
-    });
-  }
-  return persistencePromise;
-}
-
-// Kick off persistence setup immediately on module load.
-void ensureAuthPersistenceReady();
 
 let connectionTested = false;
 
@@ -72,10 +41,9 @@ export async function testConnection(): Promise<void> {
   connectionTested = true;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
+  } catch {
+    // Public catalog gracefully falls back to bundled verified jobs dataset.
   }
 }
+
 

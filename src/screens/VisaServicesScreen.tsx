@@ -16,208 +16,236 @@ export function VisaServicesScreen({ onNotice }: { onNotice: (msg: string) => vo
   const [openFaq, setOpenFaq] = useState<number>(0);
   const [imgFailed, setImgFailed] = useState(false);
 
-  const activeGuide = COUNTRY_GUIDES.find((g) => g.shortName === selectedGuide) || COUNTRY_GUIDES[0];
-  const pathwayColors = [
-    'bg-[#EEF4FF] border-[#C7D7EE]',
-    'bg-[#F1ECFF] border-[#DDD2FF]',
-    'bg-[#E8F5EE] border-[#C4E6D3]',
-    'bg-[#FFF2E2] border-[#FAD7AE]',
-  ];
+  const activeGuide =
+    COUNTRY_GUIDES.find((g) => g.shortName === selectedGuide) || COUNTRY_GUIDES[0];
 
   return (
-    <div className="space-y-5 pb-8">
-      {/* Hero */}
-      <section className="rounded-[24px] bg-white border border-[#E1E8F2] shadow-[0_6px_22px_rgba(7,30,70,0.06)] overflow-hidden">
-        <div className="w-full h-[176px] bg-gradient-to-br from-[#071E46] to-[#1250D8] overflow-hidden">
-          {!imgFailed && (
-            <img
-              src="/images/visa_journey.jpg"
-              alt="Organized passport and travel documents"
-              referrerPolicy="no-referrer"
-              onError={() => setImgFailed(true)}
-              className="w-full h-full object-cover"
-            />
-          )}
-        </div>
-        <div className="p-5 space-y-1.5">
-          <p className="text-[12.5px] font-bold text-[#1250D8]">
-            Work Visas &amp; Immigration Guidance
-          </p>
-          <h1 className="font-display text-[22px] font-extrabold text-[#071E46] leading-[28px]">
-            Your Guide to International Work Visas
-          </h1>
-          <p className="text-[13px] text-[#5B6B84] leading-[19px]">
+    <div className="w-full">
+      {/* Clean White Page Header */}
+      <section className="w-full bg-white border-b border-[#E6EAF0]">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-5">
+          <div className="flex items-center gap-2">
+            <Globe2 size={20} className="text-[#2563EB]" />
+            <h1 className="font-display text-[21px] font-bold text-[#0F172A]">
+              Visa &amp; Immigration Guidance
+            </h1>
+          </div>
+          <p className="text-[13px] text-[#64748B] mt-1 max-w-2xl">
             Explore work visa categories, country-specific requirements, travel documents, and
-            relocation essentials.
+            relocation guidance.
           </p>
         </div>
       </section>
 
-      {/* 4 Pathways */}
-      <section className="space-y-2.5">
-        <h2 className="font-display text-[18px] font-bold text-[#071E46]">Work Visa Pathways</h2>
-        {VISA_PATHWAYS.map((item, idx) => (
-          <div
-            key={item.title}
-            className={`${pathwayColors[idx % pathwayColors.length]} border rounded-[18px] p-4 space-y-1`}
-          >
-            <h3 className="font-display text-[15px] font-bold text-[#071E46]">{item.title}</h3>
-            <p className="text-[13px] text-[#334666] leading-[19px]">{item.description}</p>
-          </div>
-        ))}
-      </section>
-
-      {/* Country-Specific Guides */}
-      <section className="rounded-[24px] bg-white border border-[#E1E8F2] p-5 space-y-3">
-        <div className="flex items-center gap-2">
-          <Globe2 size={20} className="text-[#1250D8]" />
-          <h2 className="font-display text-[17px] font-bold text-[#071E46]">
-            Country-Specific Guides
-          </h2>
-        </div>
-
-        <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-          {COUNTRY_GUIDES.map((guide) => (
-            <FilterChipButton
-              key={guide.shortName}
-              label={guide.shortName}
-              selected={selectedGuide === guide.shortName}
-              onClick={() => setSelectedGuide(guide.shortName)}
-            />
-          ))}
-        </div>
-
-        <div className="rounded-[18px] bg-[#F4F7FC] border border-[#DCE6F5] p-4 space-y-2.5">
-          <div>
-            <h3 className="font-display text-[17px] font-bold text-[#071E46]">
-              {activeGuide.fullName}
-            </h3>
-            <p className="text-[12px] font-bold text-[#1250D8] mt-0.5">{activeGuide.pathway}</p>
-          </div>
-          <ul className="space-y-2">
-            {activeGuide.highlights.map((bullet) => (
-              <li
-                key={bullet}
-                className="flex items-start gap-2 text-[13px] text-[#071E46] leading-[19px]"
-              >
-                <CheckCircle2
-                  size={16}
-                  className="text-[#1250D8] shrink-0 mt-0.5"
-                  aria-hidden="true"
-                />
-                <span>{bullet}</span>
-              </li>
-            ))}
-          </ul>
-          <a
-            href={activeGuide.officialUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-full min-h-[46px] mt-1 rounded-full bg-[#071E46] hover:bg-[#0D2F6B] text-white text-[13px] font-bold flex items-center justify-center gap-1.5 transition-colors"
-          >
-            <span>Official Government Site</span>
-            <ExternalLink size={15} />
-          </a>
-        </div>
-      </section>
-
-      {/* Required Documents */}
-      <section className="rounded-[24px] bg-white border border-[#E1E8F2] p-5 space-y-2.5">
-        <h2 className="font-display text-[17px] font-bold text-[#071E46]">
-          Required Travel Documents
-        </h2>
-        <ul className="space-y-2">
-          {REQUIRED_DOCUMENTS.map((doc) => (
-            <li
-              key={doc}
-              className="flex items-start gap-2 text-[13px] text-[#071E46] leading-[19px]"
-            >
-              <CheckCircle2
-                size={16}
-                className="text-[#146C43] shrink-0 mt-0.5"
-                aria-hidden="true"
-              />
-              <span>{doc}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      {/* 8-Step Journey */}
-      <section className="space-y-2">
-        <h2 className="font-display text-[17px] font-bold text-[#071E46]">
-          8-Step Employment Journey
-        </h2>
-        {JOURNEY_STEPS.map((step, idx) => (
-          <div
-            key={step}
-            className="rounded-[16px] bg-white border border-[#E1E8F2] p-3.5 flex items-center gap-3"
-          >
-            <span className="font-display text-[15px] font-extrabold text-[#1250D8] tabular-nums shrink-0">
-              0{idx + 1}
+      <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-6 space-y-6">
+        {/* Hero Overview Card */}
+        <section className="rounded-xl bg-white border border-[#E6EAF0] shadow-[0_1px_3px_rgba(15,23,42,0.03)] overflow-hidden grid grid-cols-1 md:grid-cols-[1.4fr_1fr]">
+          <div className="p-5 sm:p-6 flex flex-col justify-center space-y-2.5">
+            <span className="inline-flex w-fit px-2.5 py-1 rounded-md bg-[#EFF6FF] border border-[#DBEAFE] text-[#1D4ED8] text-[11.5px] font-semibold">
+              Global Mobility Guide
             </span>
-            <span className="text-[13px] text-[#071E46] leading-[19px]">{step}</span>
+            <h2 className="font-display text-[22px] font-bold text-[#0F172A] leading-snug">
+              Your Guide to International Work Visas
+            </h2>
+            <p className="text-[13.5px] text-[#475569] leading-[21px]">
+              Review verified embassy pathways, required documents, and transparent fee disclosures
+              before preparing your international application.
+            </p>
           </div>
-        ))}
-      </section>
+          <div className="min-h-[180px] bg-[#EFF6FF] overflow-hidden">
+            {!imgFailed && (
+              <img
+                src="/images/visa_journey.jpg"
+                alt="Organized passport and travel documents"
+                referrerPolicy="no-referrer"
+                onError={() => setImgFailed(true)}
+                className="w-full h-full object-cover"
+              />
+            )}
+          </div>
+        </section>
 
-      {/* Support & Fee Disclosures */}
-      <section className="space-y-2.5">
-        <h2 className="font-display text-[17px] font-bold text-[#071E46]">
-          Support &amp; Fee Disclosures
-        </h2>
-        {DEFAULT_VISA_SERVICES.map((svc) => (
-          <article
-            key={svc.id}
-            className="rounded-[20px] bg-white border border-[#E1E8F2] p-4 space-y-1.5"
-          >
-            <h3 className="font-display text-[15px] font-bold text-[#071E46]">{svc.title}</h3>
-            <p className="text-[13px] text-[#5B6B84] leading-[19px]">{svc.summary}</p>
-            <p className="text-[12px] text-[#071E46] pt-1">
-              <span className="font-bold">Provider:</span> {svc.provider}
-            </p>
-            <p className="text-[12px] text-[#5B6B84]">
-              <span className="font-semibold text-[#071E46]">Charges:</span> {svc.feeDisclosure}
-            </p>
-            <p className="text-[12px] text-[#5B6B84]">
-              <span className="font-semibold text-[#071E46]">Refund terms:</span> {svc.refundPolicy}
-            </p>
-          </article>
-        ))}
-      </section>
-
-      {/* FAQs */}
-      <section className="rounded-[24px] bg-white border border-[#E1E8F2] p-5 space-y-2">
-        <h2 className="font-display text-[17px] font-bold text-[#071E46]">
-          Frequently Asked Questions
-        </h2>
-        <div className="divide-y divide-[#E8EEF6]">
-          {VISA_FAQS.map((faq, idx) => {
-            const expanded = openFaq === idx;
-            return (
-              <div key={faq.question} className="py-2.5">
-                <button
-                  type="button"
-                  onClick={() => setOpenFaq(expanded ? -1 : idx)}
-                  className="w-full flex items-center justify-between gap-3 text-left cursor-pointer"
-                >
-                  <span className="text-[13px] font-bold text-[#071E46]">{faq.question}</span>
-                  {expanded ? (
-                    <ChevronUp size={18} className="text-[#1250D8] shrink-0" />
-                  ) : (
-                    <ChevronDown size={18} className="text-[#1250D8] shrink-0" />
-                  )}
-                </button>
-                {expanded && (
-                  <p className="text-[13px] text-[#5B6B84] leading-[19px] mt-1.5">{faq.answer}</p>
-                )}
+        {/* 4 Work Visa Pathways */}
+        <section className="space-y-3">
+          <h2 className="font-display text-[17px] font-bold text-[#0F172A]">Work Visa Pathways</h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+            {VISA_PATHWAYS.map((item) => (
+              <div
+                key={item.title}
+                className="rounded-xl bg-white border border-[#E6EAF0] shadow-[0_1px_3px_rgba(15,23,42,0.03)] p-4 space-y-1.5"
+              >
+                <h3 className="font-display text-[14.5px] font-bold text-[#0F172A]">
+                  {item.title}
+                </h3>
+                <p className="text-[12.5px] text-[#64748B] leading-[19px]">{item.description}</p>
               </div>
-            );
-          })}
-        </div>
-      </section>
+            ))}
+          </div>
+        </section>
 
-      <ContactBrandCard onNotice={onNotice} />
+        {/* Country-Specific Guides & Required Docs */}
+        <div className="grid grid-cols-1 lg:grid-cols-[1.35fr_1fr] gap-6 items-start">
+          <section className="rounded-xl bg-white border border-[#E6EAF0] p-5 space-y-4">
+            <h2 className="font-display text-[16.5px] font-bold text-[#0F172A]">
+              Country-Specific Guides
+            </h2>
+
+            <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+              {COUNTRY_GUIDES.map((guide) => (
+                <FilterChipButton
+                  key={guide.shortName}
+                  label={guide.shortName}
+                  selected={selectedGuide === guide.shortName}
+                  onClick={() => setSelectedGuide(guide.shortName)}
+                />
+              ))}
+            </div>
+
+            <div className="rounded-xl bg-[#F8FAFC] border border-[#E6EAF0] p-4 space-y-3">
+              <div>
+                <h3 className="font-display text-[17px] font-bold text-[#0F172A]">
+                  {activeGuide.fullName}
+                </h3>
+                <p className="text-[12.5px] font-semibold text-[#2563EB] mt-0.5">
+                  {activeGuide.pathway}
+                </p>
+              </div>
+              <ul className="space-y-2">
+                {activeGuide.highlights.map((bullet) => (
+                  <li
+                    key={bullet}
+                    className="flex items-start gap-2 text-[13px] text-[#334155] leading-[19px]"
+                  >
+                    <CheckCircle2
+                      size={15}
+                      className="text-[#2563EB] shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <span>{bullet}</span>
+                  </li>
+                ))}
+              </ul>
+              <a
+                href={activeGuide.officialUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[13px] font-semibold transition-colors"
+              >
+                <span>Official Government Site</span>
+                <ExternalLink size={14} />
+              </a>
+            </div>
+          </section>
+
+          <section className="rounded-xl bg-white border border-[#E6EAF0] p-5 space-y-3">
+            <h2 className="font-display text-[16.5px] font-bold text-[#0F172A]">
+              Required Travel Documents
+            </h2>
+            <ul className="space-y-2.5">
+              {REQUIRED_DOCUMENTS.map((doc) => (
+                <li
+                  key={doc}
+                  className="flex items-start gap-2 text-[13px] text-[#334155] leading-[19px]"
+                >
+                  <CheckCircle2
+                    size={15}
+                    className="text-[#047857] shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <span>{doc}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+
+        {/* 8-Step Employment Journey */}
+        <section className="space-y-3">
+          <h2 className="font-display text-[17px] font-bold text-[#0F172A]">
+            8-Step Employment Journey
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+            {JOURNEY_STEPS.map((step, idx) => (
+              <div
+                key={step}
+                className="rounded-xl bg-white border border-[#E6EAF0] p-3.5 flex items-start gap-3"
+              >
+                <span className="w-7 h-7 rounded-lg bg-[#EFF6FF] border border-[#DBEAFE] font-display text-[12px] font-bold text-[#1D4ED8] flex items-center justify-center shrink-0">
+                  0{idx + 1}
+                </span>
+                <span className="text-[12.5px] text-[#334155] leading-[18px]">{step}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Support & Fee Disclosures */}
+        <section className="space-y-3">
+          <h2 className="font-display text-[17px] font-bold text-[#0F172A]">
+            Support &amp; Fee Disclosures
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {DEFAULT_VISA_SERVICES.map((svc) => (
+              <article
+                key={svc.id}
+                className="rounded-xl bg-white border border-[#E6EAF0] p-4 space-y-1.5"
+              >
+                <h3 className="font-display text-[14.5px] font-bold text-[#0F172A]">
+                  {svc.title}
+                </h3>
+                <p className="text-[12.5px] text-[#64748B] leading-[19px]">{svc.summary}</p>
+                <p className="text-[12px] text-[#334155] pt-1">
+                  <span className="font-semibold text-[#0F172A]">Provider:</span> {svc.provider}
+                </p>
+                <p className="text-[12px] text-[#64748B]">
+                  <span className="font-semibold text-[#0F172A]">Charges:</span> {svc.feeDisclosure}
+                </p>
+                <p className="text-[12px] text-[#64748B]">
+                  <span className="font-semibold text-[#0F172A]">Refund terms:</span>{' '}
+                  {svc.refundPolicy}
+                </p>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        {/* FAQs */}
+        <section className="rounded-xl bg-white border border-[#E6EAF0] p-5 space-y-2">
+          <h2 className="font-display text-[16.5px] font-bold text-[#0F172A]">
+            Frequently Asked Questions
+          </h2>
+          <div className="divide-y divide-[#F1F5F9]">
+            {VISA_FAQS.map((faq, idx) => {
+              const expanded = openFaq === idx;
+              return (
+                <div key={faq.question} className="py-3">
+                  <button
+                    type="button"
+                    onClick={() => setOpenFaq(expanded ? -1 : idx)}
+                    className="w-full flex items-center justify-between gap-3 text-left cursor-pointer"
+                  >
+                    <span className="text-[13.5px] font-semibold text-[#0F172A]">
+                      {faq.question}
+                    </span>
+                    {expanded ? (
+                      <ChevronUp size={17} className="text-[#2563EB] shrink-0" />
+                    ) : (
+                      <ChevronDown size={17} className="text-[#64748B] shrink-0" />
+                    )}
+                  </button>
+                  {expanded && (
+                    <p className="text-[13px] text-[#64748B] leading-[19px] mt-1.5">
+                      {faq.answer}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        <ContactBrandCard onNotice={onNotice} />
+      </div>
     </div>
   );
 }
