@@ -646,51 +646,89 @@ function createHeroBackdropSvg() {
   };
   const svg = make('svg', {
     class: 'portal-hero-art',
-    viewBox: '0 0 680 280',
-    preserveAspectRatio: 'xMidYMid slice',
+    viewBox: '0 0 760 280',
+    preserveAspectRatio: 'xMaxYMid slice',
     'aria-hidden': 'true',
   });
   const defs = make('defs');
-  const g1 = make('linearGradient', { id: 'heroWaveGrad1', x1: '0%', y1: '0%', x2: '100%', y2: '100%' });
-  g1.append(make('stop', { offset: '0%', 'stop-color': '#1A73FF' }), make('stop', { offset: '100%', 'stop-color': '#0038A8' }));
-  const g2 = make('linearGradient', { id: 'heroWaveGrad2', x1: '0%', y1: '100%', x2: '100%', y2: '0%' });
-  g2.append(make('stop', { offset: '0%', 'stop-color': '#0056E0' }), make('stop', { offset: '100%', 'stop-color': '#002D8A' }));
-  const bgCase = make('linearGradient', { id: 'heroCaseGrad', x1: '0%', y1: '0%', x2: '100%', y2: '100%' });
-  bgCase.append(make('stop', { offset: '0%', 'stop-color': '#133F8C' }), make('stop', { offset: '100%', 'stop-color': '#071E4A' }));
-  defs.append(g1, g2, bgCase);
+
+  // Soft sky fade from left white to pale ice blue
+  const fadeMaskGrad = make('linearGradient', { id: 'skyFadeX', x1: '0%', y1: '0%', x2: '100%', y2: '0%' });
+  fadeMaskGrad.append(
+    make('stop', { offset: '0%', 'stop-color': '#FFFFFF', 'stop-opacity': '0' }),
+    make('stop', { offset: '36%', 'stop-color': '#FFFFFF', 'stop-opacity': '0.18' }),
+    make('stop', { offset: '62%', 'stop-color': '#FFFFFF', 'stop-opacity': '0.88' }),
+    make('stop', { offset: '100%', 'stop-color': '#FFFFFF', 'stop-opacity': '1' })
+  );
+  const fadeMask = make('mask', { id: 'cityFadeMask' });
+  fadeMask.append(make('rect', { x: 0, y: 0, width: 760, height: 280, fill: 'url(#skyFadeX)' }));
+
+  const towerDark = make('linearGradient', { id: 'towerDarkGrad', x1: '0%', y1: '0%', x2: '100%', y2: '100%' });
+  towerDark.append(make('stop', { offset: '0%', 'stop-color': '#4F77AC' }), make('stop', { offset: '100%', 'stop-color': '#183B70' }));
+
+  const towerMid = make('linearGradient', { id: 'towerMidGrad', x1: '0%', y1: '0%', x2: '100%', y2: '100%' });
+  towerMid.append(make('stop', { offset: '0%', 'stop-color': '#7FA4D1' }), make('stop', { offset: '100%', 'stop-color': '#2E588F' }));
+
+  const towerLight = make('linearGradient', { id: 'towerLightGrad', x1: '0%', y1: '0%', x2: '100%', y2: '100%' });
+  towerLight.append(make('stop', { offset: '0%', 'stop-color': '#BED3EC' }), make('stop', { offset: '100%', 'stop-color': '#6F95C4' }));
+
+  const waveNavy = make('linearGradient', { id: 'heroNavyCurve', x1: '0%', y1: '100%', x2: '100%', y2: '0%' });
+  waveNavy.append(make('stop', { offset: '0%', 'stop-color': '#0A2557' }), make('stop', { offset: '100%', 'stop-color': '#061A3E' }));
+
+  defs.append(fadeMaskGrad, fadeMask, towerDark, towerMid, towerLight, waveNavy);
   svg.appendChild(defs);
 
-  // Top-left blue swoosh ribbon
-  svg.appendChild(make('path', { d: 'M-20 -10 L165 -10 C90 6 32 24 -20 56 Z', fill: 'url(#heroWaveGrad1)', opacity: '0.92' }));
-  // Subtle lower wave ribbon behind search bar
-  svg.appendChild(make('path', { d: 'M15 162 Q125 130 265 156 Q135 144 15 162 Z', fill: '#0052CC', opacity: '0.55' }));
-  svg.appendChild(make('path', { d: 'M-20 268 Q170 218 395 232 Q550 238 710 110 L710 295 L-20 295 Z', fill: 'url(#heroWaveGrad2)', opacity: '0.95' }));
-  svg.appendChild(make('path', { d: 'M245 278 Q490 215 705 168 L705 295 L245 295 Z', fill: '#003087', opacity: '0.35' }));
+  // Architectural glass office skyline on right side (fades gently toward headline)
+  const skyline = make('g', { mask: 'url(#cityFadeMask)', opacity: '0.88' });
 
-  // Subtle dotted world-map texture on upper right
-  const dots = make('g', { fill: '#6FA3E8', opacity: '0.34' });
-  const rows = [
-    [325, 36, 12], [318, 44, 15], [322, 52, 13], [335, 60, 10], [348, 68, 7],
-    [398, 40, 10], [392, 48, 16], [388, 56, 19], [396, 64, 16], [408, 72, 11],
-    [418, 80, 9], [422, 88, 7], [425, 96, 6], [428, 104, 5],
-    [468, 42, 15], [462, 50, 20], [456, 58, 22], [462, 66, 19], [472, 74, 14],
-    [486, 82, 9], [505, 96, 6], [508, 104, 5],
-  ];
-  for (const [startX, y, count] of rows) {
-    for (let i = 0; i < count; i++) {
-      dots.appendChild(make('circle', { cx: startX + i * 7, cy: y, r: '1.7' }));
-    }
+  // Soft atmospheric diagonal light beams
+  skyline.append(make('path', { d: 'M180 0 L420 0 L240 280 L60 280 Z', fill: '#E3EEF9', opacity: '0.55' }));
+  skyline.append(make('path', { d: 'M360 0 L560 0 L390 280 L220 280 Z', fill: '#DCE9F8', opacity: '0.45' }));
+
+  // Distant left tower
+  skyline.append(make('polygon', { points: '425,112 490,94 490,248 425,248', fill: 'url(#towerLightGrad)', opacity: '0.72' }));
+
+  // Middle glass tower
+  skyline.append(make('polygon', { points: '496,68 576,40 576,248 496,248', fill: 'url(#towerMidGrad)', opacity: '0.85' }));
+  skyline.append(make('polygon', { points: '478,78 496,68 496,248 478,248', fill: '#A8C5E5', opacity: '0.75' }));
+
+  // Tall right hero glass facade
+  skyline.append(make('polygon', { points: '586,28 770,-28 770,256 586,256', fill: 'url(#towerDarkGrad)' }));
+  skyline.append(make('polygon', { points: '558,42 586,28 586,256 558,256', fill: '#C5D8EE', opacity: '0.9' }));
+
+  // Crisp glass curtain-wall window grid lines on main right tower
+  const grid = make('g', { stroke: '#DCEBFF', 'stroke-width': '1.2', opacity: '0.52' });
+  for (let i = 0; i <= 7; i++) {
+    const x = 592 + i * 24;
+    grid.append(make('line', { x1: x, y1: 28 - i * 7, x2: x, y2: 256 }));
   }
-  svg.appendChild(dots);
+  for (let j = 0; j < 9; j++) {
+    const yLeft = 40 + j * 24;
+    const yRight = -16 + j * 24;
+    grid.append(make('line', { x1: 586, y1: yLeft, x2: 770, y2: yRight }));
+  }
+  skyline.append(grid);
 
-  // Decorative sleek navy briefcase silhouette on right (matching reference)
-  const bCase = make('g', { transform: 'translate(525, 76) rotate(-4)' });
-  bCase.appendChild(make('path', { d: 'M38 14 C38 0 88 0 88 14', fill: 'none', stroke: '#0B2B68', 'stroke-width': '9', 'stroke-linecap': 'round' }));
-  bCase.appendChild(make('rect', { x: 0, y: 16, width: 126, height: 96, rx: 14, fill: 'url(#heroCaseGrad)' }));
-  bCase.appendChild(make('path', { d: 'M0 30 Q63 62 126 30 L126 60 Q63 82 0 60 Z', fill: '#18479B', opacity: '0.72' }));
-  bCase.appendChild(make('rect', { x: 54, y: 50, width: 18, height: 22, rx: 4, fill: '#9AB8E8', stroke: '#071E4A', 'stroke-width': '2' }));
-  bCase.appendChild(make('rect', { x: 59, y: 56, width: 8, height: 9, rx: 2, fill: '#0A2657' }));
-  svg.appendChild(bCase);
+  // Subtle window grid lines on middle tower
+  const gridMid = make('g', { stroke: '#E9F2FC', 'stroke-width': '1', opacity: '0.52' });
+  for (let i = 1; i <= 4; i++) {
+    const x = 496 + i * 16;
+    gridMid.append(make('line', { x1: x, y1: 68 - i * 5.6, x2: x, y2: 248 }));
+  }
+  for (let j = 1; j < 7; j++) {
+    gridMid.append(make('line', { x1: 496, y1: 70 + j * 24, x2: 576, y2: 42 + j * 24 }));
+  }
+  skyline.append(gridMid);
+
+  // Glossy glass highlight reflection band
+  skyline.append(make('polygon', { points: '615,20 676,2 624,250 586,250', fill: '#FFFFFF', opacity: '0.16' }));
+
+  svg.appendChild(skyline);
+
+  // Soft steel-blue sweeping accent behind main deep navy curve
+  svg.append(make('path', { d: 'M320 282 Q560 250 765 162 L765 290 L320 290 Z', fill: '#D0DDF0', opacity: '0.9' }));
+  // Signature deep navy bottom-right curved ribbon
+  svg.append(make('path', { d: 'M250 286 Q530 256 765 186 L765 292 L250 292 Z', fill: 'url(#heroNavyCurve)' }));
 
   return svg;
 }
