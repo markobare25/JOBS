@@ -110,23 +110,87 @@ const DEFAULT_COUNTRIES = [
 ];
 
 const SCHOLARSHIPS = [
-  { id: 'chevening', title: 'Chevening Scholarships', provider: 'UK FCDO', country: 'United Kingdom', funding: 'Fully Funded', url: 'https://www.chevening.org/scholarships/' },
-  { id: 'commonwealth', title: 'Commonwealth Scholarships', provider: 'CSC (UK)', country: 'United Kingdom', funding: 'Fully Funded', url: 'https://cscuk.fcdo.gov.uk/scholarships/' },
-  { id: 'daad', title: 'DAAD International Scholarships', provider: 'DAAD Germany', country: 'Germany', funding: 'Varies', url: 'https://www2.daad.de/deutschland/stipendium/datenbank/en/21148-scholarship-database/' },
-  { id: 'erasmus', title: 'Erasmus Mundus Joint Masters', provider: 'European Union', country: 'Europe', funding: 'Fully Funded', url: 'https://www.eacea.ec.europa.eu/scholarships/erasmus-mundus-catalogue_en' },
-  { id: 'fulbright', title: 'Fulbright Foreign Student Program', provider: 'U.S. Department of State', country: 'United States', funding: 'Varies', url: 'https://foreign.fulbrightonline.org/' },
-  { id: 'australia-awards', title: 'Australia Awards Scholarships', provider: 'Australian DFAT', country: 'Australia', funding: 'Fully Funded', url: 'https://www.dfat.gov.au/people-to-people/australia-awards/australia-awards-scholarships' },
-  { id: 'ireland', title: 'Government of Ireland Scholarships', provider: 'HEA Ireland', country: 'Ireland', funding: 'Partially Funded', url: 'https://hea.ie/policy/internationalisation/goi-ies/' },
-  { id: 'vanier', title: 'Vanier Canada Graduate Scholarships', provider: 'Government of Canada', country: 'Canada', funding: 'Fully Funded', url: 'https://vanier.gc.ca/' },
+  {
+    id: 'chevening',
+    title: 'Chevening Scholarships',
+    provider: 'UK FCDO',
+    country: 'United Kingdom',
+    funding: 'Fully Funded',
+    description: 'Postgraduate master’s scholarship covering tuition, living allowance, and return travel for emerging leaders.',
+    requirements: 'Undergraduate degree, at least 2 years of work experience, and readiness to pursue a one-year master’s program in the UK.',
+  },
+  {
+    id: 'commonwealth',
+    title: 'Commonwealth Scholarships',
+    provider: 'CSC (UK)',
+    country: 'United Kingdom',
+    funding: 'Fully Funded',
+    description: 'Funded master’s and doctoral study opportunities for candidates from eligible Commonwealth countries.',
+    requirements: 'Strong academic record, relevant degree, and demonstrated potential to contribute to national development.',
+  },
+  {
+    id: 'daad',
+    title: 'DAAD International Scholarships',
+    provider: 'DAAD Germany',
+    country: 'Germany',
+    funding: 'Varies',
+    description: 'Study and research awards supporting international graduates across engineering, health, science, and public policy.',
+    requirements: 'Recognized bachelor’s degree, clear study proposal, and English or German proficiency depending on the program.',
+  },
+  {
+    id: 'erasmus',
+    title: 'Erasmus Mundus Joint Masters',
+    provider: 'European Union',
+    country: 'Europe',
+    funding: 'Fully Funded',
+    description: 'Multi-country European master’s programs offering full scholarships, tuition waivers, and monthly stipends.',
+    requirements: 'Completed bachelor’s degree, academic transcripts, recommendation letters, and motivation statement.',
+  },
+  {
+    id: 'fulbright',
+    title: 'Fulbright Foreign Student Program',
+    provider: 'U.S. Department of State',
+    country: 'United States',
+    funding: 'Varies',
+    description: 'Graduate study and research fellowship for international students, professionals, and scholars in the United States.',
+    requirements: 'Bachelor’s degree or equivalent, strong English proficiency, and leadership commitment.',
+  },
+  {
+    id: 'australia-awards',
+    title: 'Australia Awards Scholarships',
+    provider: 'Australian DFAT',
+    country: 'Australia',
+    funding: 'Fully Funded',
+    description: 'Long-term development awards covering full tuition, travel, accommodation allowance, and academic support.',
+    requirements: 'Meets partner-country eligibility criteria, relevant academic background, and work experience.',
+  },
+  {
+    id: 'ireland',
+    title: 'Government of Ireland Scholarships',
+    provider: 'HEA Ireland',
+    country: 'Ireland',
+    funding: 'Partially Funded',
+    description: 'Merit-based scholarships supporting one year of full-time study at eligible Irish higher education institutions.',
+    requirements: 'High academic achievement, personal statement, and readiness to begin study in Ireland.',
+  },
+  {
+    id: 'vanier',
+    title: 'Vanier Canada Graduate Scholarships',
+    provider: 'Government of Canada',
+    country: 'Canada',
+    funding: 'Fully Funded',
+    description: 'Prestigious doctoral fellowship supporting world-class research in health, natural sciences, and social sciences.',
+    requirements: 'Academic excellence, strong research potential, and demonstrated leadership.',
+  },
 ];
 
 const VISA_GUIDES = [
-  { short: 'UK', full: 'United Kingdom', pathway: 'Skilled Worker / Health & Care Worker Visa', url: 'https://www.gov.uk/skilled-worker-visa', points: ['Valid job offer and Certificate of Sponsorship from a licensed UK sponsor.', 'Approved English proof where required.', 'Salary threshold and TB test for listed countries.'] },
-  { short: 'USA', full: 'United States', pathway: 'H-1B / H-2B / EB-3 Pathways', url: 'https://travel.state.gov/content/travel/en/us-visas/employment.html', points: ['Employer petition filed with USCIS before interview.', 'Degree equivalency or verified work experience.', 'Annual caps apply to categories such as H-1B.'] },
-  { short: 'Canada', full: 'Canada', pathway: 'Express Entry / PNP / Work Permit', url: 'https://www.canada.ca/en/immigration-refugees-citizenship/services/work-canada.html', points: ['Language results and credential assessment.', 'Employer permits typically require an LMIA.', 'Proof of funds and police clearance.'] },
-  { short: 'Australia', full: 'Australia', pathway: 'Skills in Demand (Subclass 482) / 189 / 190', url: 'https://immi.homeaffairs.gov.au/visas/working-in-australia', points: ['Eligible skilled occupation listing.', 'Skills assessment and employer nomination.', 'Health and character clearances.'] },
-  { short: 'Germany', full: 'Germany', pathway: 'EU Blue Card / Opportunity Card', url: 'https://www.make-it-in-germany.com/en/visa-residence', points: ['Recognized degree or vocational qualification.', 'Employment contract meeting salary threshold.', 'Health insurance proof required.'] },
-  { short: 'Ireland', full: 'Ireland', pathway: 'Critical Skills / General Employment Permit', url: 'https://enterprise.gov.ie/en/what-we-do/workplace-and-skills/employment-permits/', points: ['Job offer from an Irish-registered employer.', 'Permit approved prior to entry visa if needed.', 'Registration required for regulated roles.'] },
+  { short: 'UK', full: 'United Kingdom', pathway: 'Skilled Worker / Health & Care Worker Visa', points: ['Valid job offer and Certificate of Sponsorship from a licensed UK sponsor.', 'Approved English proof where required.', 'Salary threshold and TB test for listed countries.'] },
+  { short: 'USA', full: 'United States', pathway: 'H-1B / H-2B / EB-3 Pathways', points: ['Employer petition filed with USCIS before interview.', 'Degree equivalency or verified work experience.', 'Annual caps apply to categories such as H-1B.'] },
+  { short: 'Canada', full: 'Canada', pathway: 'Express Entry / PNP / Work Permit', points: ['Language results and credential assessment.', 'Employer permits typically require an LMIA.', 'Proof of funds and police clearance.'] },
+  { short: 'Australia', full: 'Australia', pathway: 'Skills in Demand (Subclass 482) / 189 / 190', points: ['Eligible skilled occupation listing.', 'Skills assessment and employer nomination.', 'Health and character clearances.'] },
+  { short: 'Germany', full: 'Germany', pathway: 'EU Blue Card / Opportunity Card', points: ['Recognized degree or vocational qualification.', 'Employment contract meeting salary threshold.', 'Health insurance proof required.'] },
+  { short: 'Ireland', full: 'Ireland', pathway: 'Critical Skills / General Employment Permit', points: ['Job offer from an Irish-registered employer.', 'Permit approved prior to entry visa if needed.', 'Registration required for regulated roles.'] },
 ];
 
 function loadJson(key, fallback) {
@@ -148,6 +212,8 @@ const defaultNotifs = [
 
 const initialUser = loadJson(USER_KEY, null);
 
+const APP_RECORDS_KEY = 'tsc_app_records_v1';
+
 const state = {
   route: readRouteFromPath(),
   portalTab: 'home', // home | jobs | scholarships | visa | profile
@@ -162,6 +228,7 @@ const state = {
   authCountry: initialUser?.country || 'Kenya',
   authError: '',
   pendingApplyJobId: null,
+  pendingApplyItem: null, // { type: 'job'|'scholarship'|'visa', id, title, provider, country }
   profileCountry: initialUser?.country || 'Kenya',
   profileNotice: '',
   profileError: '',
@@ -177,6 +244,7 @@ const state = {
   payment: loadJson(PAYMENT_KEY, { status: 'pending', paidAt: null, method: null, reference: null, currency: 'USD', amountLocal: null }),
   savedIds: loadJson(SAVED_KEY, []),
   applications: loadJson(APPLICATIONS_KEY, []),
+  appRecords: loadJson(APP_RECORDS_KEY, []),
   submissions: loadJson(SUBMISSIONS_KEY, []),
   notifications: loadJson(NOTIFS_KEY, defaultNotifs),
   // Admin auth state kept strictly in JS memory
@@ -186,14 +254,28 @@ const state = {
   adminBusy: false,
 };
 
-function safeUrl(raw) {
-  if (!raw) return null;
-  try {
-    const parsed = new URL(String(raw), window.location.origin);
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.href;
-    return null;
-  } catch {
-    return null;
+function getUserRole() {
+  if (!state.user) return null;
+  return state.user.role === 'hirer' ? 'hirer' : 'job_seeker';
+}
+
+function getOwnHomeRoute() {
+  const role = getUserRole();
+  if (role === 'hirer') return 'employer';
+  if (role === 'job_seeker') return 'portal';
+  return 'home';
+}
+
+function goToOwnHome(push = true) {
+  const role = getUserRole();
+  if (role === 'hirer') {
+    state.employerSubmitted = false;
+    navigate('employer', push);
+  } else if (role === 'job_seeker') {
+    state.portalTab = 'home';
+    navigate('portal', push);
+  } else {
+    navigate('home', push);
   }
 }
 
@@ -270,14 +352,30 @@ function updateChrome() {
     mobileAuthBtn.dataset.nav = state.user ? 'portal' : 'auth';
   }
 
+  const brandLink = document.querySelector('.brand');
+  if (brandLink) {
+    const homeRoute = getOwnHomeRoute();
+    brandLink.setAttribute('href', homeRoute === 'home' ? '/' : `/${homeRoute}`);
+  }
+
   document.querySelectorAll('.nav-link, .mobile-nav-link').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.nav === state.route);
+    const target = btn.dataset.nav;
+    const isActive = state.route === target ||
+      (state.route === 'portal' && state.portalTab === 'jobs' && target === 'home') ||
+      (state.route === 'portal' && state.portalTab === target);
+    btn.classList.toggle('active', isActive);
   });
 }
 
 function navigate(route, push = true) {
-  state.route = route;
-  const path = route === 'home' ? '/' : `/${route}`;
+  let effectiveRoute = route;
+  // Keep logged-in users inside their own portal — never redirect to public landing page
+  if (state.user && effectiveRoute === 'home') {
+    effectiveRoute = getOwnHomeRoute();
+    if (effectiveRoute === 'portal') state.portalTab = 'home';
+  }
+  state.route = effectiveRoute;
+  const path = effectiveRoute === 'home' ? '/' : `/${effectiveRoute}`;
   if (push && window.location.pathname !== path) {
     window.history.pushState({}, '', path);
   }
@@ -463,10 +561,11 @@ function formatFileSize(bytes) {
   return `${b} B`;
 }
 
-function buildWhatsAppPaymentUrl(pendingJob) {
+function buildWhatsAppPaymentUrl(pendingItem) {
   const u = state.user || {};
   const country = u.country || state.paymentCountry || 'International';
-  const roleLabel = pendingJob ? `${pendingJob.title} (${pendingJob.companyName || 'Employer'})` : 'Agency Registration Fee';
+  const provider = pendingItem ? (pendingItem.provider || pendingItem.companyName || '') : '';
+  const roleLabel = pendingItem ? `${pendingItem.title}${provider ? ` (${provider})` : ''}` : 'Agency Registration Fee';
   const lines = [
     `Hello ${APP_NAME}, I would like to pay the USD ${AGENCY_FEE_USD} agency fee for manual verification.`,
     `Name: ${u.fullName || 'Not provided'}`,
@@ -581,22 +680,64 @@ function openNotificationsDrawer() {
   root.replaceChildren(backdrop);
 }
 
-function completeApplication(job) {
-  if (!state.applications.includes(job.id)) {
-    state.applications.push(job.id);
-    saveJson(APPLICATIONS_KEY, state.applications);
-    addNotification('Application submitted', `You applied for ${job.title} at ${job.companyName}.`);
-  }
-  state.pendingApplyJobId = null;
-  toast(`Applied to ${job.title}!`);
-  closeDrawer();
-  render();
+function normalizeApplyItem(item) {
+  if (!item) return null;
+  if (item.type === 'scholarship' || item.type === 'visa' || item.type === 'job') return item;
+  return {
+    type: 'job',
+    id: item.id,
+    title: item.title || 'Open Role',
+    provider: item.companyName || 'Employer',
+    country: item.destinationCountry || 'International',
+  };
 }
 
-function handleApplyClick(job) {
-  // 1. Not signed in → remember job and go directly to Sign In / Register
+function getPendingApplyItem() {
+  if (state.pendingApplyItem) return state.pendingApplyItem;
+  if (state.pendingApplyJobId) {
+    const found = state.jobs.find((j) => j.id === state.pendingApplyJobId);
+    if (found) return normalizeApplyItem(found);
+  }
+  return null;
+}
+
+function completeApplication(item) {
+  const target = normalizeApplyItem(item);
+  if (!target) return;
+  if (!state.applications.includes(target.id)) {
+    state.applications.push(target.id);
+    saveJson(APPLICATIONS_KEY, state.applications);
+    state.appRecords.unshift({
+      id: target.id,
+      type: target.type,
+      title: target.title,
+      provider: target.provider,
+      country: target.country,
+      appliedAt: new Date().toISOString().slice(0, 10),
+    });
+    saveJson(APP_RECORDS_KEY, state.appRecords);
+    addNotification('Application submitted', `You applied for ${target.title} (${target.provider}).`);
+  }
+  state.pendingApplyJobId = null;
+  state.pendingApplyItem = null;
+  toast(`Applied to ${target.title}!`);
+  closeDrawer();
+  if (state.user) {
+    state.portalTab = 'profile';
+    navigate('portal');
+  } else {
+    render();
+  }
+}
+
+function handleApplyClick(item) {
+  const target = normalizeApplyItem(item);
+  if (!target) return;
+
+  // 1. Not signed in → remember item and go directly to Sign In / Register
   if (!state.user) {
-    state.pendingApplyJobId = job.id;
+    state.pendingApplyItem = target;
+    state.pendingApplyJobId = target.type === 'job' ? target.id : null;
     state.authMode = 'signin';
     state.authError = '';
     closeDrawer();
@@ -605,29 +746,87 @@ function handleApplyClick(job) {
     return;
   }
 
-  // 2. Require Job Details + CV upload before submitting any job application
-  //    (Note: users are still allowed to pay the USD 10 fee anytime beforehand.)
-  if (!isJobDetailsComplete()) {
-    state.pendingApplyJobId = job.id;
-    const missing = missingJobDetailsItems().join(', ');
-    state.profileNotice = `Complete your Job Details & upload your CV (${missing}) before applying to ${job.title}.`;
-    closeDrawer();
-    toast('Please complete your Job Details & CV before applying.');
-    navigatePortalTab('profile');
-    return;
-  }
-
-  // 3. Signed in and Job Details complete, check agency fee status
+  // 2. Signed in & USD 10 fee pending → show ONLY the agency fee payment window
+  //    (Personal/Job Details and CV upload are NOT required or shown inside payment.)
   if (!isFeePaid()) {
-    state.pendingApplyJobId = job.id;
+    state.pendingApplyItem = target;
+    state.pendingApplyJobId = target.type === 'job' ? target.id : null;
+    state.paymentError = '';
+    state.paymentMessage = '';
     closeDrawer();
     toast('Click PAY NOW to complete the USD 10 agency fee.');
     navigate('payment');
     return;
   }
 
-  // 4. Signed in, Job Details + CV complete, and paid → submit in-app application
-  completeApplication(job);
+  // 3. Signed in and paid → submit in-app application right away
+  completeApplication(target);
+}
+
+function openScholarshipDrawer(scholarship) {
+  const root = document.getElementById('drawerRoot');
+  const item = {
+    type: 'scholarship',
+    id: `sch_${scholarship.id}`,
+    title: scholarship.title,
+    provider: scholarship.provider,
+    country: scholarship.country,
+  };
+  const applied = state.applications.includes(item.id);
+
+  const backdrop = el('div', {
+    className: 'drawer-backdrop',
+    onClick: (e) => { if (e.target === backdrop) closeDrawer(); },
+  },
+    el('aside', { className: 'drawer-panel', role: 'dialog', 'aria-modal': 'true', 'aria-label': scholarship.title },
+      el('div', { className: 'drawer-head' },
+        el('div', {},
+          el('h2', { className: 'drawer-title' }, scholarship.title),
+          el('p', { className: 'drawer-company' }, `${scholarship.provider} · ${scholarship.country}`)
+        ),
+        el('button', { type: 'button', className: 'drawer-close', 'aria-label': 'Close', onClick: closeDrawer }, '×')
+      ),
+      el('div', { className: 'drawer-facts' },
+        el('div', { className: 'drawer-fact' },
+          el('span', {}, 'Funding'),
+          el('strong', {}, scholarship.funding)
+        ),
+        el('div', { className: 'drawer-fact' },
+          el('span', {}, 'Destination'),
+          el('strong', {}, scholarship.country)
+        )
+      ),
+      el('div', { className: 'drawer-section' },
+        el('h3', {}, 'Program Overview'),
+        el('p', {}, scholarship.description)
+      ),
+      el('div', { className: 'drawer-section' },
+        el('h3', {}, 'Key Eligibility'),
+        el('p', {}, scholarship.requirements)
+      ),
+      !isFeePaid() && !applied
+        ? el('div', { className: 'banner banner-info' }, 'All scholarship applications are handled inside TimeStamp Careers. A one-time USD 10 agency fee applies.')
+        : null,
+      el('div', { className: 'drawer-footer' },
+        el('button', {
+          type: 'button',
+          className: 'btn btn-primary',
+          style: 'width:100%;',
+          disabled: applied,
+          onClick: () => handleApplyClick(item),
+        }, applied ? 'Applied' : 'APPLY NOW'),
+        el('div', { className: 'drawer-secondary-row' },
+          el('button', {
+            type: 'button',
+            className: 'clear-link',
+            onClick: () => shareBrand(`${scholarship.title} — ${APP_NAME}`, `${scholarship.title} (${scholarship.country}) on ${APP_NAME}`),
+          }, 'Share')
+        )
+      )
+    )
+  );
+
+  root.replaceChildren(backdrop);
 }
 
 function openJobDrawer(job) {
@@ -922,7 +1121,7 @@ function renderPortalHome(root) {
       el('span', { className: 'portal-tile-icon' }, capIcon(20)),
       el('div', {},
         el('strong', {}, 'Scholarships'),
-        el('span', {}, 'Official portals')
+        el('span', {}, 'Apply in app')
       )
     ),
     el('button', {
@@ -1084,7 +1283,7 @@ function renderPortalProfile(root) {
     el('div', { className: 'row-wrap', style: 'justify-content:space-between;' },
       el('div', {},
         el('h2', { style: 'font-size:16px;' }, 'Job Details'),
-        el('p', { className: 'muted' }, 'Required along with your CV before submitting a job application.')
+        el('p', { className: 'muted' }, 'Complete your details and upload your CV anytime (before or after fee payment).')
       ),
       el('span', { className: `pill ${detailsDone ? 'pill-ok' : 'pill-warn'}` }, detailsDone ? 'Complete' : 'Incomplete')
     ),
@@ -1245,11 +1444,25 @@ function renderPortalProfile(root) {
   ));
 
   const appliedJobs = state.jobs.filter((j) => state.applications.includes(j.id));
+  const extraRecords = state.appRecords.filter((r) => r.type !== 'job' && state.applications.includes(r.id));
+  const totalApps = appliedJobs.length + extraRecords.length;
   wrap.appendChild(el('section', { className: 'stack' },
-    el('h2', { style: 'font-size:17px;' }, `My Applications (${appliedJobs.length})`),
-    appliedJobs.length === 0
+    el('h2', { style: 'font-size:17px;' }, `My Applications (${totalApps})`),
+    totalApps === 0
       ? el('div', { className: 'job-list' }, el('div', { className: 'empty-state' }, '0 submitted yet.'))
-      : el('div', { className: 'job-list' }, ...appliedJobs.map(buildJobRow))
+      : el('div', { className: 'job-list' },
+          ...extraRecords.map((rec) => el('div', { className: 'job-row', style: 'cursor:default;' },
+            el('div', { className: 'job-row-main' },
+              el('div', { className: 'job-row-title' }, rec.title),
+              el('div', { className: 'job-row-sub' }, `${rec.provider} · ${rec.country}`)
+            ),
+            el('div', { className: 'job-row-side' },
+              el('span', { className: 'job-row-type' }, rec.type === 'scholarship' ? 'Scholarship' : 'Visa'),
+              el('span', { className: 'job-row-action applied' }, 'Applied')
+            )
+          )),
+          ...appliedJobs.map(buildJobRow)
+        )
   ));
 
   const savedJobs = state.jobs.filter((j) => state.savedIds.includes(j.id));
@@ -1273,7 +1486,7 @@ function renderPortal(root) {
 
 function renderAuth(root) {
   const isReg = state.authMode === 'register';
-  const pendingJob = state.pendingApplyJobId ? state.jobs.find((j) => j.id === state.pendingApplyJobId) : null;
+  const pendingItem = getPendingApplyItem();
   const selectedCountry = state.authCountry || 'Kenya';
   const selectedDial = getDialCode(selectedCountry);
 
@@ -1281,8 +1494,8 @@ function renderAuth(root) {
     el('div', {},
       el('h1', { style: 'font-size:22px;' }, isReg ? 'Create Account' : 'Sign In'),
       el('p', { className: 'muted', style: 'margin-top:4px;' },
-        pendingJob
-          ? `Continue to apply for ${pendingJob.title} at ${pendingJob.companyName}.`
+        pendingItem
+          ? `Continue to apply for ${pendingItem.title}${pendingItem.provider ? ` (${pendingItem.provider})` : ''}.`
           : `Access your ${APP_NAME} Job Seeker Portal.`
       )
     ),
@@ -1353,6 +1566,7 @@ function renderAuth(root) {
         // Never persist plaintext password to localStorage
         state.user = {
           ...(existing && existing.email === email ? existing : {}),
+          role: existing && existing.email === email && existing.role === 'hirer' ? 'hirer' : 'job_seeker',
           fullName: derivedName,
           firstName,
           email,
@@ -1370,13 +1584,17 @@ function renderAuth(root) {
         state.authError = '';
         toast(`Welcome, ${firstName}!`);
 
-        if (pendingJob) {
-          state.portalTab = 'home';
-          navigate('portal');
-          setTimeout(() => openJobDrawer(pendingJob), 120);
+        const pendingTarget = getPendingApplyItem();
+        if (pendingTarget) {
+          if (!isFeePaid()) {
+            state.paymentError = '';
+            state.paymentMessage = '';
+            navigate('payment');
+          } else {
+            completeApplication(pendingTarget);
+          }
         } else {
-          state.portalTab = 'home';
-          navigate('portal');
+          goToOwnHome();
         }
       },
     },
@@ -1456,7 +1674,7 @@ async function handleMpesaStkSubmit(e, pendingJob) {
         phone,
         name: state.user?.fullName || 'Job Seeker',
         email: state.user?.email || '',
-        role: pendingJob ? `${pendingJob.title} (${pendingJob.companyName})` : 'Agency Registration Fee',
+        role: pendingJob ? `${pendingJob.title} (${pendingJob.provider || pendingJob.companyName || ''})` : 'Agency Registration Fee',
       }),
     });
     const data = await res.json().catch(() => ({}));
@@ -1511,7 +1729,7 @@ async function handleMpesaReceiptSubmit(e, pendingJob) {
         email: state.user?.email || '',
         country: state.user?.country || 'Kenya',
         phone: formatFullPhone(state.user),
-        role: pendingJob ? `${pendingJob.title} (${pendingJob.companyName})` : 'Agency Registration Fee',
+        role: pendingJob ? `${pendingJob.title} (${pendingJob.provider || pendingJob.companyName || ''})` : 'Agency Registration Fee',
       }),
     });
     const data = await res.json().catch(() => ({}));
@@ -1548,20 +1766,21 @@ function renderPayment(root) {
   const activeCountryName = state.user?.country || state.paymentCountry || 'Kenya';
   const countryCfg = getCountryEntry(activeCountryName);
   const isKenya = isKenyaCountry(countryCfg.name, state.user?.dialCode || countryCfg.dialCode);
-  const pendingJob = state.pendingApplyJobId ? state.jobs.find((j) => j.id === state.pendingApplyJobId) : null;
+  const pendingItem = getPendingApplyItem();
   const wrap = el('div', { className: 'portal-wrap' });
   const kesLabel = `KES ${Number(state.paymentConfig.feeKes || 1295).toLocaleString('en-US')}`;
   const statusPillClass = paid ? 'pill-ok' : 'pill-warn';
   const statusPillText = paid ? 'Paid' : awaitingVerification ? 'Verification pending' : `USD ${AGENCY_FEE_USD} fee pending`;
 
+  // Payment-only window: strictly NO personal/job details form or CV upload here.
   wrap.appendChild(el('section', { className: 'panel' },
     el('div', { className: 'row-wrap', style: 'justify-content:space-between;' },
       el('div', {},
         el('h1', { style: 'font-size:22px;' }, 'Agency Fee Payment'),
         el('p', { className: 'muted' },
-          pendingJob
-            ? `One-time fee for ${pendingJob.title}. You can pay before finishing your Job Details.`
-            : 'Pay anytime — you do not need to finish Job Details or CV first.'
+          pendingItem
+            ? `One-time fee to continue applying for ${pendingItem.title}.`
+            : 'One-time agency fee for jobs, scholarships, and visa applications.'
         )
       ),
       el('span', { className: `pill ${statusPillClass}` }, statusPillText)
@@ -1607,7 +1826,7 @@ function renderPayment(root) {
             el('div', { className: 'payment-method-card' },
               el('h2', { style: 'font-size:16px;' }, 'M-PESA STK Push (Kenya +254)'),
               el('p', { className: 'muted' }, `Receive an instant M-PESA prompt on your phone for ${kesLabel}.`),
-              el('form', { className: 'stack', onSubmit: (e) => handleMpesaStkSubmit(e, pendingJob) },
+              el('form', { className: 'stack', onSubmit: (e) => handleMpesaStkSubmit(e, pendingItem) },
                 el('div', { className: 'field' },
                   el('label', { for: 'mpesaPhoneInput' }, 'M-PESA phone number'),
                   el('div', { className: 'phone-row' },
@@ -1653,7 +1872,7 @@ function renderPayment(root) {
                     }, 'Copy Till')
                   )
                 : el('div', { className: 'banner banner-info' }, 'Set MPESA_TILL_NUMBER (or MPESA_SHORTCODE) in Vercel Environment Variables to display your live Till number here.'),
-              el('form', { className: 'stack', onSubmit: (e) => handleMpesaReceiptSubmit(e, pendingJob) },
+              el('form', { className: 'stack', onSubmit: (e) => handleMpesaReceiptSubmit(e, pendingItem) },
                 el('div', { className: 'field' },
                   el('label', { for: 'mpesaReceiptInput' }, 'Already paid? Enter M-PESA receipt code'),
                   el('input', {
@@ -1677,14 +1896,8 @@ function renderPayment(root) {
         : el('div', { className: 'payment-method-card' },
             el('h2', { style: 'font-size:16px;' }, `Manual Payment Verification (${countryCfg.name})`),
             el('p', { className: 'muted' }, 'Click PAY NOW to open WhatsApp with your details pre-filled for payment verification.'),
-            el('div', { className: 'drawer-facts' },
-              el('div', { className: 'drawer-fact' }, el('span', {}, 'Name'), el('strong', {}, state.user?.fullName || 'Not set')),
-              el('div', { className: 'drawer-fact' }, el('span', {}, 'Country'), el('strong', {}, countryCfg.name)),
-              el('div', { className: 'drawer-fact' }, el('span', {}, 'Phone'), el('strong', {}, formatFullPhone(state.user))),
-              el('div', { className: 'drawer-fact' }, el('span', {}, 'Role'), el('strong', {}, pendingJob ? pendingJob.title : 'Registration Fee'))
-            ),
             el('a', {
-              href: buildWhatsAppPaymentUrl(pendingJob),
+              href: buildWhatsAppPaymentUrl(pendingItem),
               target: '_blank',
               rel: 'noopener noreferrer',
               className: 'btn btn-whatsapp',
@@ -1695,7 +1908,7 @@ function renderPayment(root) {
       type: 'button',
       className: 'btn btn-outline',
       style: 'align-self:flex-start;',
-      onClick: () => navigatePortalTab('home'),
+      onClick: () => goToOwnHome(),
     }, '← Back to Portal')
   ));
 
@@ -1703,14 +1916,34 @@ function renderPayment(root) {
 }
 
 function renderEmployer(root) {
+  if (state.employerSubmitted) {
+    root.appendChild(el('section', { className: 'panel', style: 'max-width:560px;width:100%;margin:24px auto;text-align:center;align-items:center;' },
+      el('div', {
+        style: 'width:52px;height:52px;border-radius:50%;background:var(--ok-bg);color:var(--ok-ink);border:1px solid var(--ok-border);display:inline-flex;align-items:center;justify-content:center;font-size:22px;font-weight:700;',
+        'aria-hidden': 'true',
+      }, '✓'),
+      el('h1', { style: 'font-size:22px;' }, 'Submission Received'),
+      el('p', { style: 'font-size:15px;color:var(--ink);max-width:440px;' },
+        'Successfully submitted for review. The team is reviewing your submission—please wait for feedback.'
+      ),
+      el('button', {
+        type: 'button',
+        className: 'btn btn-primary',
+        style: 'margin-top:8px;',
+        onClick: () => {
+          state.employerSubmitted = false;
+          goToOwnHome();
+        },
+      }, state.user ? 'Return to Portal' : 'Back to Home')
+    ));
+    return;
+  }
+
   root.appendChild(el('section', { className: 'panel', style: 'max-width:680px;width:100%;margin:0 auto;' },
     el('div', {},
       el('h1', { style: 'font-size:24px;' }, 'Post a Job'),
       el('p', { className: 'muted', style: 'margin-top:4px;' }, 'Submit your company details for review.')
     ),
-    state.employerSubmitted
-      ? el('div', { className: 'banner banner-warn' }, el('strong', {}, 'Your details have been submitted and are under review.'))
-      : null,
     el('form', {
       className: 'form-grid',
       onSubmit: (e) => {
@@ -1738,7 +1971,7 @@ function renderEmployer(root) {
         state.submissions.unshift(entry);
         saveJson(SUBMISSIONS_KEY, state.submissions);
         state.employerSubmitted = true;
-        toast('Your details have been submitted and are under review.');
+        toast('Successfully submitted for review.');
         render();
       },
     },
@@ -1752,7 +1985,7 @@ function renderEmployer(root) {
       el('div', { className: 'field' }, el('label', {}, 'Business email *'), el('input', { name: 'contactEmail', type: 'email', className: 'input', required: true })),
       el('div', { className: 'field field-full' }, el('label', {}, 'Phone number'), el('input', { name: 'contactPhone', className: 'input' })),
       el('div', { className: 'field field-full' }, el('label', {}, 'Role or organization summary'), el('textarea', { name: 'description', rows: '3', className: 'textarea' })),
-      el('div', { className: 'field field-full' }, el('button', { type: 'submit', className: 'btn btn-primary', style: 'width:100%;' }, 'Submit for Review'))
+      el('div', { className: 'field field-full' }, el('button', { type: 'submit', className: 'btn btn-primary', style: 'width:100%;' }, 'Submit for review'))
     )
   ));
 }
@@ -1760,17 +1993,16 @@ function renderEmployer(root) {
 function renderScholarships(root) {
   root.appendChild(el('section', { className: 'intro-section' },
     el('h1', { className: 'intro-title' }, 'Scholarships'),
-    el('p', { className: 'intro-subtitle' }, 'Direct links to official government and university portals.')
+    el('p', { className: 'intro-subtitle' }, 'Apply to international scholarships directly inside TimeStamp Careers.')
   ));
 
   root.appendChild(el('section', { className: 'job-list' },
     ...SCHOLARSHIPS.map((s) => {
-      const href = safeUrl(s.url);
-      return el('a', {
+      const applied = state.applications.includes(`sch_${s.id}`);
+      return el('button', {
+        type: 'button',
         className: 'job-row',
-        href: href || '#',
-        target: '_blank',
-        rel: 'noopener noreferrer',
+        onClick: () => openScholarshipDrawer(s),
       },
         el('div', { className: 'job-row-main' },
           el('div', { className: 'job-row-title' }, s.title),
@@ -1778,7 +2010,7 @@ function renderScholarships(root) {
         ),
         el('div', { className: 'job-row-side' },
           el('span', { className: 'job-row-type' }, s.funding),
-          el('span', { className: 'job-row-action' }, 'Visit')
+          el('span', { className: `job-row-action ${applied ? 'applied' : ''}` }, applied ? 'Applied' : 'More Details')
         )
       );
     })
@@ -1787,11 +2019,18 @@ function renderScholarships(root) {
 
 function renderVisa(root) {
   const active = VISA_GUIDES.find((g) => g.short === state.visaGuide) || VISA_GUIDES[0];
-  const href = safeUrl(active.url);
+  const visaItem = {
+    type: 'visa',
+    id: `visa_${active.short.toLowerCase()}`,
+    title: `${active.full} Visa Application`,
+    provider: active.pathway,
+    country: active.full,
+  };
+  const applied = state.applications.includes(visaItem.id);
 
   root.appendChild(el('section', { className: 'intro-section' },
     el('h1', { className: 'intro-title' }, 'Visa Guide'),
-    el('p', { className: 'intro-subtitle' }, 'Work permit pathways and official government links.')
+    el('p', { className: 'intro-subtitle' }, 'Explore work permit pathways and apply inside TimeStamp Careers.')
   ));
 
   root.appendChild(el('div', { className: 'filter-row' },
@@ -1806,7 +2045,16 @@ function renderVisa(root) {
     el('h2', { style: 'font-size:20px;' }, active.full),
     el('p', { className: 'muted' }, active.pathway),
     el('ul', { className: 'bullets' }, ...active.points.map((p) => el('li', {}, p))),
-    href ? el('a', { href, target: '_blank', rel: 'noopener noreferrer', className: 'btn btn-outline', style: 'align-self:flex-start;' }, 'Official site →') : null
+    !isFeePaid() && !applied
+      ? el('div', { className: 'banner banner-info' }, 'All visa applications are processed inside TimeStamp Careers. A one-time USD 10 agency fee applies.')
+      : null,
+    el('button', {
+      type: 'button',
+      className: 'btn btn-primary',
+      style: 'align-self:flex-start;',
+      disabled: applied,
+      onClick: () => handleApplyClick(visaItem),
+    }, applied ? 'Applied' : 'APPLY NOW')
   ));
 }
 
@@ -1942,7 +2190,24 @@ async function init() {
     node.addEventListener('click', (e) => {
       e.preventDefault();
       const target = node.dataset.nav;
-      if (target === 'portal') state.portalTab = 'home';
+      if (target === 'home') {
+        goToOwnHome();
+        return;
+      }
+      if (target === 'portal') {
+        if (getUserRole() === 'hirer') {
+          navigate('employer');
+        } else {
+          state.portalTab = 'home';
+          navigate('portal');
+        }
+        return;
+      }
+      if (state.user && getUserRole() === 'job_seeker' && (target === 'scholarships' || target === 'visa')) {
+        navigatePortalTab(target);
+        return;
+      }
+      if (target === 'employer') state.employerSubmitted = false;
       navigate(target);
     });
   });
