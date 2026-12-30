@@ -21,18 +21,14 @@ const POPULAR_CATEGORIES = [
 ];
 
 const DESTINATIONS = [
-  { name: 'United Kingdom', flag: '🇬🇧', note: 'Healthcare, care, IT & hospitality' },
-  { name: 'Canada', flag: '🇨🇦', note: 'Hospitality, trades & logistics' },
-  { name: 'United States', flag: '🇺🇸', note: 'Tech, engineering & nursing' },
-  { name: 'Germany', flag: '🇩🇪', note: 'Visa sponsorship, IT & engineering' },
-  { name: 'Australia', flag: '🇦🇺', note: 'Warehouse, nursing & trades' },
-  { name: 'New Zealand', flag: '🇳🇿', note: 'Agriculture & healthcare' },
-  { name: 'Ireland', flag: '🇮🇪', note: 'Caregiving, IT & hospitality' },
-  { name: 'Netherlands', flag: '🇳🇱', note: 'Technology & logistics' },
-  { name: 'Sweden', flag: '🇸🇪', note: 'Engineering, tech & healthcare' },
-  { name: 'United Arab Emirates', flag: '🇦🇪', note: 'Hospitality, aviation & tech' },
-  { name: 'Saudi Arabia', flag: '🇸🇦', note: 'Healthcare, oil & gas & IT' },
-  { name: 'Singapore', flag: '🇸🇬', note: 'Finance, tech & logistics' },
+  { name: 'United Kingdom', flag: '🇬🇧' },
+  { name: 'Canada', flag: '🇨🇦' },
+  { name: 'United States', flag: '🇺🇸' },
+  { name: 'Germany', flag: '🇩🇪' },
+  { name: 'Australia', flag: '🇦🇺' },
+  { name: 'Ireland', flag: '🇮🇪' },
+  { name: 'United Arab Emirates', flag: '🇦🇪' },
+  { name: 'Singapore', flag: '🇸🇬' },
 ];
 
 const INDUSTRIES = [
@@ -94,6 +90,7 @@ const VISA_GUIDES = [
 const state = {
   route: readRouteFromPath(),
   jobs: [],
+  countryCounts: {},
   loading: true,
   stats: { totalJobs: 0, totalCountries: 0, totalCompanies: 0, totalVisa: 0 },
   filters: { q: '', country: 'All', category: 'All', visaOnly: false, savedOnly: false },
@@ -105,6 +102,11 @@ const state = {
   savedIds: loadJson(SAVED_KEY, []),
   applications: loadJson(APPLICATIONS_KEY, []),
   submissions: loadJson(SUBMISSIONS_KEY, []),
+  // Admin auth state kept strictly in JS memory (never persisted to browser storage)
+  adminToken: null,
+  adminEmail: '',
+  adminError: '',
+  adminBusy: false,
 };
 
 function loadJson(key, fallback) {
@@ -120,14 +122,47 @@ function saveJson(key, val) {
   try { localStorage.setItem(key, JSON.stringify(val)); } catch { /* ignore */ }
 }
 
+function safeUrl(raw) {
+  if (!raw) return null;
+  try {
+    const parsed = new URL(String(raw), window.location.origin);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.href;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 function readRouteFromPath() {
   const p = window.location.pathname.toLowerCase();
   if (p.startsWith('/jobs')) return 'jobs';
   if (p.startsWith('/scholarships')) return 'scholarships';
   if (p.startsWith('/visa')) return 'visa';
   if (p.startsWith('/employer')) return 'employer';
-  if (p.startsWith('/admin')) return 'admin';
+  if (p === '/admin' || p.startsWith('/admin/')) return 'admin';
   return 'home';
+}
+
+function closeMobileMenu() {
+  const drawer = document.getElementById('mobileNav');
+  const toggle = document.getElementById('menuToggleBtn');
+  if (drawer) drawer.hidden = true;
+  if (toggle) {
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.setAttribute('aria-label', 'Open menu');
+  }
+}
+
+function toggleMobileMenu() {
+  const drawer = document.getElementById('mobileNav');
+  const toggle = document.getElementById('menuToggleBtn');
+  if (!drawer || !toggle) return;
+  const open = drawer.hidden;
+  drawer.hidden = !open;
+  toggle.setAttribute('aria-expanded', String(open));
+  toggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
 }
 
 function navigate(route, push = true) {
@@ -136,7 +171,8 @@ function navigate(route, push = true) {
   if (push && window.location.pathname !== path) {
     window.history.pushState({}, '', path);
   }
-  document.querySelectorAll('.nav-btn').forEach((btn) => {
+  closeMobileMenu();
+  document.querySelectorAll('.nav-btn, .mobile-nav-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.nav === route);
   });
   render();
@@ -158,10 +194,46 @@ function el(tag, attrs = {}, ...children) {
   }
   for (const child of children.flat()) {
     if (child == null || child === false) continue;
-    node.appendChild(typeof child === 'string' || typeof child === 'number' ? document.createTextNode(String(child)) : child);
+    node.appendChild(
+      typeof child === 'string' || typeof child === 'number'
+        ? document.createTextNode(String(child))
+        : child
+    );
   }
   return node;
 }
+
+function svgIcon(paths, size = 18) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const spec of paths) {
+    const child = document.createElementNS(ns, spec.tag);
+    for (const [k, v] of Object.entries(spec.attrs)) {
+      child.setAttribute(k, String(v));
+    }
+    svg.appendChild(child);
+  }
+  return svg;
+}
+
+const searchIcon = () => svgIcon([
+  { tag: 'circle', attrs: { cx: 11, cy: 11, r: 8 } },
+  { tag: 'line', attrs: { x1: 21, y1: 21, x2: 16.65, y2: 16.65 } },
+], 18);
+
+const lockIcon = () => svgIcon([
+  { tag: 'rect', attrs: { x: 3, y: 11, width: 18, height: 11, rx: 2, ry: 2 } },
+  { tag: 'path', attrs: { d: 'M7 11V7a5 5 0 0 1 10 0v4' } },
+], 22);
 
 function toast(message) {
   const t = document.getElementById('toastRoot');
@@ -171,7 +243,10 @@ function toast(message) {
   window.__toastTimer = setTimeout(() => { t.hidden = true; }, 3200);
 }
 
-async function shareLink(title = APP_NAME, text = `${APP_NAME} — Verified international job opportunities & employer hiring.`) {
+async function shareLink(
+  title = APP_NAME,
+  text = `${APP_NAME} — Verified international job opportunities & employer hiring.`
+) {
   const url = SHARED_URL;
   if (navigator.share) {
     try {
@@ -216,7 +291,7 @@ function buildJobCard(job, featuredImg = null) {
     className: 'job-card',
     onClick: () => openJobModal(job),
   },
-    featuredImg ? el('img', { src: featuredImg, alt: job.title, className: 'job-card-img', loading: 'lazy' }) : null,
+    featuredImg ? el('img', { src: featuredImg, alt: job.title || 'Job opportunity', className: 'job-card-img', loading: 'lazy' }) : null,
     el('div', { className: 'job-card-body' },
       el('div', { className: 'job-title' }, job.title || 'Open Position'),
       el('div', { className: 'job-company' }, job.companyName || ''),
@@ -224,14 +299,13 @@ function buildJobCard(job, featuredImg = null) {
       el('div', { className: 'pills' },
         job.employmentType ? el('span', { className: 'pill' }, job.employmentType) : null,
         sponsored ? el('span', { className: 'pill pill-sage' }, 'Visa Sponsored') : null,
-        state.applications.includes(job.id) ? el('span', { className: 'pill pill-lavender' }, 'Applied') : null,
+        state.applications.includes(job.id) ? el('span', { className: 'pill pill-lavender' }, 'Applied') : null
       ),
       el('div', { className: 'job-footer' },
-        el('span', { className: 'salary' }, salary || job.category || 'On-site'),
+        el('span', { className: 'salary' }, salary || job.category || 'Open role'),
         el('button', {
           type: 'button',
-          className: 'chip',
-          style: 'min-height:36px;padding:4px 12px;font-size:12px;',
+          className: `save-chip ${isSaved ? 'saved' : ''}`,
           onClick: (e) => { e.stopPropagation(); toggleSave(job.id); },
         }, isSaved ? 'Saved' : 'Save')
       )
@@ -243,19 +317,20 @@ function openJobModal(job) {
   const root = document.getElementById('modalRoot');
   const salary = cleanSalary(job.salaryLabel);
   const applied = state.applications.includes(job.id);
+  const sourceHref = safeUrl(job.sourceUrl);
   const close = () => { root.replaceChildren(); };
 
   const backdrop = el('div', {
     className: 'modal-backdrop',
     onClick: (e) => { if (e.target === backdrop) close(); },
   },
-    el('div', { className: 'modal-card' },
+    el('div', { className: 'modal-card', role: 'dialog', 'aria-modal': 'true' },
       el('div', { className: 'row-wrap', style: 'justify-content:space-between;align-items:flex-start;' },
         el('div', {},
           el('h2', {}, job.title || 'Open Position'),
           el('p', { className: 'muted' }, `${job.companyName || ''} · ${job.location || job.destinationCountry || ''}`)
         ),
-        el('button', { type: 'button', className: 'btn btn-outline', onClick: close }, 'Close')
+        el('button', { type: 'button', className: 'btn btn-outline btn-sm', onClick: close }, 'Close')
       ),
       el('div', { className: 'pills' },
         salary ? el('span', { className: 'pill pill-lavender' }, salary) : null,
@@ -277,7 +352,7 @@ function openJobModal(job) {
             render();
           },
         }, applied ? 'Applied' : 'Apply Now'),
-        job.sourceUrl ? el('a', { href: job.sourceUrl, target: '_blank', rel: 'noopener noreferrer', className: 'btn btn-outline' }, 'Official Source') : null,
+        sourceHref ? el('a', { href: sourceHref, target: '_blank', rel: 'noopener noreferrer', className: 'btn btn-outline' }, 'Official Source') : null,
         el('button', {
           type: 'button',
           className: 'btn btn-outline',
@@ -321,20 +396,20 @@ function buildContactCard() {
   return el('section', { className: 'contact-card' },
     el('div', { className: 'row-wrap', style: 'justify-content:space-between;' },
       el('div', {},
-        el('h2', { style: 'font-size:18px;color:var(--brand);' }, 'Need Assistance?'),
-        el('p', { className: 'muted' }, `Connect directly with ${APP_NAME} via WhatsApp, Telegram, or Email.`)
+        el('h2', { style: 'font-size:18px;' }, 'Need help finding a role?'),
+        el('p', { className: 'muted' }, `Reach ${APP_NAME} directly on WhatsApp, Telegram, or Email.`)
       ),
-      el('button', { type: 'button', className: 'btn btn-outline', onClick: () => shareLink() }, `Share ${APP_NAME}`)
+      el('button', { type: 'button', className: 'btn btn-outline btn-sm', onClick: () => shareLink() }, `Share ${APP_NAME}`)
     ),
     el('div', { className: 'row-wrap' },
       el('a', {
-        className: 'btn btn-whatsapp',
+        className: 'btn btn-whatsapp btn-sm',
         href: `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(`Hello ${APP_NAME}, I would like assistance with international jobs.`)}`,
         target: '_blank',
         rel: 'noopener noreferrer',
       }, 'WhatsApp'),
-      el('a', { className: 'btn btn-telegram', href: TELEGRAM_URL, target: '_blank', rel: 'noopener noreferrer' }, 'Telegram'),
-      el('a', { className: 'btn btn-outline', href: `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(`${APP_NAME} – Enquiry`)}` }, CONTACT_EMAIL)
+      el('a', { className: 'btn btn-telegram btn-sm', href: TELEGRAM_URL, target: '_blank', rel: 'noopener noreferrer' }, 'Telegram'),
+      el('a', { className: 'btn btn-outline btn-sm', href: `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(`${APP_NAME} – Enquiry`)}` }, CONTACT_EMAIL)
     )
   );
 }
@@ -342,20 +417,19 @@ function buildContactCard() {
 function renderHome(root) {
   let homeQuery = '';
   const searchInput = el('input', {
-    className: 'input',
     type: 'search',
-    placeholder: 'Search nurse, driver, cleaner, UK…',
+    placeholder: 'Search job title or country…',
+    'aria-label': 'Search jobs or country',
     onInput: (e) => { homeQuery = e.target.value; },
   });
 
-  // Hero (clean — NO header login button, NO "Global Opportunities" card)
-  root.appendChild(el('section', { className: 'hero-card' },
+  // Simple, clean Hero with visible image and unified search bar
+  root.appendChild(el('section', { className: 'hero' },
     el('div', { className: 'hero-body' },
-      el('span', { className: 'hero-eyebrow' }, APP_NAME.toUpperCase()),
-      el('h1', { className: 'hero-title' }, 'Your Career. Your Future.'),
-      el('p', { className: 'hero-sub' }, 'Explore verified international jobs, official scholarships, and work visa guidance.'),
+      el('h1', { className: 'hero-title' }, 'Find your next international job'),
+      el('p', { className: 'hero-sub' }, 'Verified overseas jobs, official scholarships, and clear work visa guidance in one place.'),
       el('form', {
-        className: 'search-row',
+        className: 'search-bar',
         onSubmit: (e) => {
           e.preventDefault();
           state.filters = { q: homeQuery, country: 'All', category: 'All', visaOnly: false, savedOnly: false };
@@ -363,48 +437,39 @@ function renderHome(root) {
           navigate('jobs');
         },
       },
+        el('span', { className: 'search-bar-icon' }, searchIcon()),
         searchInput,
-        el('button', { type: 'submit', className: 'btn btn-primary' }, 'Explore Jobs')
+        el('button', { type: 'submit', className: 'btn btn-primary' }, 'Search')
       ),
-      el('div', { className: 'cta-grid' },
+      el('div', { className: 'hero-actions' },
+        el('button', { type: 'button', className: 'btn btn-outline', onClick: () => navigate('jobs') }, 'Browse Jobs'),
         el('button', {
           type: 'button',
-          className: 'cta-tile',
-          onClick: () => navigate('jobs'),
-        },
-          el('strong', {}, 'Job Seeker'),
-          el('span', {}, 'Browse & apply')
-        ),
-        el('button', {
-          type: 'button',
-          className: 'cta-tile dark',
+          className: 'btn btn-dark',
           onClick: () => { state.employerSubmitted = false; navigate('employer'); },
-        },
-          el('strong', {}, 'Continue as a Hirer'),
-          el('span', {}, 'Submit your company details')
-        )
+        }, 'Continue as a Hirer')
       )
     ),
     el('div', { className: 'hero-media' },
-      el('img', { src: '/images/hero_global_careers.jpg', alt: `${APP_NAME} international careers` })
+      el('img', { src: '/images/hero_global_careers.jpg', alt: `${APP_NAME} international career opportunities` })
     )
   ));
 
-  // Stats strip
-  root.appendChild(el('section', { className: 'stats-grid' },
-    el('div', { className: 'stat-card bg-lavender' }, el('strong', {}, state.loading ? '…' : String(state.stats.totalJobs)), el('span', {}, 'Open Vacancies')),
-    el('div', { className: 'stat-card bg-periwinkle' }, el('strong', {}, state.loading ? '…' : String(state.stats.totalCountries)), el('span', {}, 'Countries')),
-    el('div', { className: 'stat-card bg-stone' }, el('strong', {}, state.loading ? '…' : String(state.stats.totalCompanies)), el('span', {}, 'Employers')),
-    el('div', { className: 'stat-card bg-sage' }, el('strong', {}, state.loading ? '…' : String(state.stats.totalVisa)), el('span', {}, 'Visa Sponsored'))
+  // Compact stats bar
+  root.appendChild(el('section', { className: 'stats-grid', 'aria-label': 'Platform highlights' },
+    el('div', { className: 'stat-card' }, el('span', { className: 'stat-dot dot-rose' }), el('strong', {}, state.loading ? '…' : String(state.stats.totalJobs)), el('span', {}, 'Open Vacancies')),
+    el('div', { className: 'stat-card' }, el('span', { className: 'stat-dot dot-indigo' }), el('strong', {}, state.loading ? '…' : String(state.stats.totalCountries)), el('span', {}, 'Countries')),
+    el('div', { className: 'stat-card' }, el('span', { className: 'stat-dot dot-stone' }), el('strong', {}, state.loading ? '…' : String(state.stats.totalCompanies)), el('span', {}, 'Employers')),
+    el('div', { className: 'stat-card' }, el('span', { className: 'stat-dot dot-sage' }), el('strong', {}, state.loading ? '…' : String(state.stats.totalVisa)), el('span', {}, 'Visa Sponsored'))
   ));
 
-  // Popular Job Opportunities (8 unique featured photos)
+  // Popular Job Opportunities
   const featured = pickFeatured(state.jobs);
   if (featured.length > 0) {
-    root.appendChild(el('section', { style: 'display:flex;flex-direction:column;gap:14px;' },
+    root.appendChild(el('section', { className: 'section-stack' },
       el('div', { className: 'section-header' },
-        el('div', {}, el('h2', {}, 'Popular Job Opportunities'), el('p', {}, 'High-demand roles across top hiring corridors')),
-        el('button', { type: 'button', className: 'btn btn-outline', onClick: () => navigate('jobs') }, 'View all jobs')
+        el('div', {}, el('h2', {}, 'Popular Jobs'), el('p', {}, 'High-demand roles open for international applicants')),
+        el('button', { type: 'button', className: 'text-link-btn', onClick: () => navigate('jobs') }, 'View all →')
       ),
       el('div', { className: 'cards-grid' },
         ...featured.map((f) => buildJobCard(f.job, f.img))
@@ -412,10 +477,10 @@ function renderHome(root) {
     ));
   }
 
-  // Popular categories
-  root.appendChild(el('section', { style: 'display:flex;flex-direction:column;gap:12px;' },
+  // Categories
+  root.appendChild(el('section', { className: 'section-stack' },
     el('div', { className: 'section-header' },
-      el('h2', {}, 'Popular Categories')
+      el('h2', {}, 'Browse by Category')
     ),
     el('div', { className: 'chips' },
       ...POPULAR_CATEGORIES.map((cat) => el('button', {
@@ -430,36 +495,41 @@ function renderHome(root) {
     )
   ));
 
-  // Top hiring destinations
-  root.appendChild(el('section', { style: 'display:flex;flex-direction:column;gap:12px;' },
+  // Top Destinations with real counts
+  root.appendChild(el('section', { className: 'section-stack' },
     el('div', { className: 'section-header' },
-      el('div', {}, el('h2', {}, 'Top Hiring Destinations'), el('p', {}, 'Tap a country to browse open vacancies'))
+      el('div', {}, el('h2', {}, 'Top Destinations'), el('p', {}, 'Explore open roles by country'))
     ),
     el('div', { className: 'dest-grid' },
-      ...DESTINATIONS.map((d) => el('button', {
-        type: 'button',
-        className: 'dest-card',
-        onClick: () => {
-          state.filters = { q: '', country: d.name, category: 'All', visaOnly: false, savedOnly: false };
-          state.page = 1;
-          navigate('jobs');
+      ...DESTINATIONS.map((d) => {
+        const count = state.countryCounts[d.name];
+        return el('button', {
+          type: 'button',
+          className: 'dest-card',
+          onClick: () => {
+            state.filters = { q: '', country: d.name, category: 'All', visaOnly: false, savedOnly: false };
+            state.page = 1;
+            navigate('jobs');
+          },
         },
-      },
-        el('span', { className: 'dest-flag' }, d.flag),
-        el('strong', {}, d.name),
-        el('span', { className: 'muted' }, d.note)
-      ))
+          el('span', { className: 'dest-flag', 'aria-hidden': 'true' }, d.flag),
+          el('span', { className: 'dest-info' },
+            el('strong', {}, d.name),
+            el('span', {}, state.loading ? 'Loading…' : (count ? `${count} open roles` : 'View jobs'))
+          )
+        );
+      })
     )
   ));
 
   // Visa teaser
-  root.appendChild(el('section', { className: 'visa-hero' },
-    el('div', { className: 'hero-body' },
-      el('h2', {}, 'Work Visas & Relocation Guide'),
-      el('p', { className: 'muted' }, 'Country-specific pathways, required travel documents, and official government portals for 8 destinations.'),
+  root.appendChild(el('section', { className: 'visa-card' },
+    el('div', { className: 'visa-card-body' },
+      el('h2', { style: 'font-size:22px;' }, 'Work Visa & Relocation Guide'),
+      el('p', { className: 'muted' }, 'Step-by-step pathways and official government portals for 8 popular hiring destinations.'),
       el('button', { type: 'button', className: 'btn btn-dark', style: 'align-self:flex-start;', onClick: () => navigate('visa') }, 'Open Visa Guide')
     ),
-    el('img', { src: '/images/visa_journey.jpg', alt: 'Passport and travel documentation' })
+    el('img', { src: '/images/visa_journey.jpg', alt: 'Passport and relocation travel guide' })
   ));
 
   root.appendChild(buildContactCard());
@@ -516,7 +586,7 @@ function renderJobs(root) {
     return;
   }
 
-  root.appendChild(el('div', { className: 'cards-grid' }, ...shown.map((j) => buildJobCard(j))));
+  root.appendChild(el('div', { className: 'cards-grid cards-grid-wide' }, ...shown.map((j) => buildJobCard(j))));
 
   if (shown.length < list.length) {
     root.appendChild(el('button', {
@@ -554,30 +624,33 @@ function renderScholarships(root) {
     )
   ));
 
-  root.appendChild(el('div', { className: 'cards-grid' },
-    ...list.map((s) => el('article', { className: 'panel' },
-      el('h3', { style: 'font-size:16px;' }, s.title),
-      el('p', { className: 'muted' }, s.provider),
-      el('div', { className: 'pills' },
-        el('span', { className: 'pill' }, s.country),
-        el('span', { className: `pill ${s.funding === 'Fully Funded' ? 'pill-sage' : 'pill-lavender'}` }, s.funding),
-        el('span', { className: 'pill' }, s.level)
-      ),
-      el('a', { href: s.url, target: '_blank', rel: 'noopener noreferrer', className: 'btn btn-primary', style: 'margin-top:auto;' }, 'Visit Official Portal')
-    ))
+  root.appendChild(el('div', { className: 'cards-grid cards-grid-wide' },
+    ...list.map((s) => {
+      const href = safeUrl(s.url);
+      return el('article', { className: 'panel' },
+        el('h3', { style: 'font-size:16px;' }, s.title),
+        el('p', { className: 'muted' }, s.provider),
+        el('div', { className: 'pills' },
+          el('span', { className: 'pill' }, s.country),
+          el('span', { className: `pill ${s.funding === 'Fully Funded' ? 'pill-sage' : 'pill-lavender'}` }, s.funding),
+          el('span', { className: 'pill' }, s.level)
+        ),
+        href ? el('a', { href, target: '_blank', rel: 'noopener noreferrer', className: 'btn btn-primary', style: 'margin-top:auto;' }, 'Visit Official Portal') : null
+      );
+    })
   ));
 }
 
 function renderVisa(root) {
   const active = VISA_GUIDES.find((g) => g.short === state.visaGuide) || VISA_GUIDES[0];
+  const activeHref = safeUrl(active.url);
 
-  root.appendChild(el('section', { className: 'visa-hero' },
-    el('div', { className: 'hero-body' },
-      el('span', { className: 'hero-eyebrow' }, 'VISA & RELOCATION'),
-      el('h1', {}, 'Your Guide to International Work Visas'),
+  root.appendChild(el('section', { className: 'visa-card' },
+    el('div', { className: 'visa-card-body' },
+      el('h1', { style: 'font-size:28px;' }, 'International Work Visa Guide'),
       el('p', { className: 'muted' }, 'Country-specific work pathways, checklists, and official government links.')
     ),
-    el('img', { src: '/images/visa_journey.jpg', alt: 'Passport and travel folder' })
+    el('img', { src: '/images/visa_journey.jpg', alt: 'Passport and travel documentation' })
   ));
 
   root.appendChild(el('section', { className: 'panel' },
@@ -589,26 +662,24 @@ function renderVisa(root) {
         onClick: () => { state.visaGuide = g.short; render(); },
       }, g.short))
     ),
-    el('div', { className: 'panel', style: 'background:var(--blush-soft);' },
+    el('div', { className: 'panel bg-blush' },
       el('h3', {}, active.full),
       el('p', { style: 'color:var(--brand);font-weight:700;font-size:13px;' }, active.pathway),
       el('ul', { className: 'bullets' }, ...active.points.map((p) => el('li', {}, p))),
-      el('a', { href: active.url, target: '_blank', rel: 'noopener noreferrer', className: 'btn btn-dark', style: 'align-self:flex-start;' }, 'Official Government Site')
+      activeHref ? el('a', { href: activeHref, target: '_blank', rel: 'noopener noreferrer', className: 'btn btn-dark', style: 'align-self:flex-start;' }, 'Official Government Site') : null
     )
   ));
 
   root.appendChild(buildContactCard());
 }
 
-// Clean Hirer page: NO "Free Employer Account", NO "Prefer to send a quick vacancy enquiry without an account?",
-// NO "Employer Accounts Are 100% Free...", NO "Email and password authentication only..."
 function renderEmployer(root) {
-  root.appendChild(el('section', { className: 'panel', style: 'max-width:760px;width:100%;margin:0 auto;' },
+  root.appendChild(el('section', { className: 'panel', style: 'max-width:740px;width:100%;margin:0 auto;' },
     el('h1', { style: 'font-size:26px;' }, 'Employer Registration'),
     state.employerSubmitted
       ? el('div', { className: 'banner banner-warn' },
           el('strong', {}, 'Your details have been submitted and are under review.'),
-          ' Our admin team will review your submission for approval.'
+          ' Our team will review your submission for approval.'
         )
       : null,
     el('form', {
@@ -657,18 +728,133 @@ function renderEmployer(root) {
   ));
 }
 
+async function handleAdminSignIn(e) {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const email = String(fd.get('email') || '').trim();
+  const password = String(fd.get('password') || '');
+
+  if (!email || !password) {
+    state.adminError = 'Please enter both email and password.';
+    render();
+    return;
+  }
+
+  state.adminBusy = true;
+  state.adminError = '';
+  render();
+
+  try {
+    const res = await fetch('/api/admin/login', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'fetch',
+      },
+      body: JSON.stringify({ email, password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.token) {
+      state.adminError = data.error || 'Invalid email or password.';
+      return;
+    }
+    state.adminToken = data.token;
+    state.adminEmail = data.email || email;
+    state.adminError = '';
+    toast('Signed in to admin portal.');
+  } catch {
+    state.adminError = 'Unable to reach the sign-in service. Please try again.';
+  } finally {
+    state.adminBusy = false;
+    render();
+  }
+}
+
+async function handleAdminSignOut() {
+  state.adminToken = null;
+  state.adminEmail = '';
+  state.adminError = '';
+  try {
+    await fetch('/api/admin/logout', {
+      method: 'POST',
+      headers: { 'X-Requested-With': 'fetch' },
+    });
+  } catch { /* ignore */ }
+  toast('Signed out.');
+  render();
+}
+
 function renderAdmin(root) {
+  // Strictly gated by server-verified email & password on /admin only
+  if (!state.adminToken) {
+    root.appendChild(el('section', { className: 'auth-card' },
+      el('div', { className: 'auth-badge' }, lockIcon()),
+      el('div', {},
+        el('h1', { style: 'font-size:24px;' }, 'Admin Sign In'),
+        el('p', { className: 'muted', style: 'margin-top:4px;' }, 'Enter your administrator email and password to continue.')
+      ),
+      state.adminError
+        ? el('div', { className: 'banner banner-err', role: 'alert' }, state.adminError)
+        : null,
+      el('form', { className: 'section-stack', onSubmit: handleAdminSignIn },
+        el('div', { className: 'field' },
+          el('label', { for: 'adminEmailInput' }, 'Email'),
+          el('input', {
+            id: 'adminEmailInput',
+            name: 'email',
+            type: 'email',
+            className: 'input',
+            autocomplete: 'username',
+            required: true,
+            placeholder: 'admin@example.com',
+          })
+        ),
+        el('div', { className: 'field' },
+          el('label', { for: 'adminPasswordInput' }, 'Password'),
+          el('input', {
+            id: 'adminPasswordInput',
+            name: 'password',
+            type: 'password',
+            className: 'input',
+            autocomplete: 'current-password',
+            required: true,
+            placeholder: 'Enter password',
+          })
+        ),
+        el('button', {
+          type: 'submit',
+          className: 'btn btn-primary',
+          style: 'width:100%;',
+          disabled: state.adminBusy,
+        }, state.adminBusy ? 'Signing in…' : 'Sign In')
+      ),
+      el('button', {
+        type: 'button',
+        className: 'text-link-btn',
+        style: 'align-self:center;',
+        onClick: () => navigate('home'),
+      }, '← Back to Home')
+    ));
+    return;
+  }
+
   root.appendChild(el('section', { className: 'panel' },
-    el('h1', { style: 'font-size:26px;' }, `Admin Approvals (${state.submissions.length})`),
+    el('div', { className: 'row-wrap', style: 'justify-content:space-between;' },
+      el('div', {},
+        el('h1', { style: 'font-size:26px;' }, `Employer Approvals (${state.submissions.length})`),
+        el('p', { className: 'muted' }, `Signed in as ${state.adminEmail}`)
+      ),
+      el('button', { type: 'button', className: 'btn btn-outline btn-sm', onClick: handleAdminSignOut }, 'Sign Out')
+    ),
     el('div', { className: 'banner banner-info' },
-      'Note: Submissions shown here are stored in your browser. For shared cross-device admin approvals, use the ',
+      'Submissions shown here are stored in this browser. For shared cross-device approvals, open the ',
       el('strong', {}, 'TimeStamp Employers Android app'),
       ' (connected to Firebase Firestore).'
     ),
     state.submissions.length === 0
-      ? el('p', { className: 'muted' }, 'No employer registration submissions yet. Submit details on the Hirer tab to review them here.')
-      : el('div', { style: 'display:flex;flex-direction:column;gap:12px;' },
-          ...state.submissions.map((sub) => el('article', { className: 'panel', style: 'background:var(--blush-soft);' },
+      ? el('p', { className: 'muted' }, 'No employer registration submissions yet.')
+      : el('div', { className: 'section-stack' },
+          ...state.submissions.map((sub) => el('article', { className: 'panel bg-blush' },
             el('div', { className: 'row-wrap', style: 'justify-content:space-between;' },
               el('strong', { style: 'font-size:16px;' }, sub.companyName),
               el('span', { className: `pill ${sub.status === 'approved' ? 'pill-sage' : sub.status === 'rejected' ? 'pill-err' : 'pill-warn'}` }, sub.status.toUpperCase())
@@ -679,13 +865,13 @@ function renderAdmin(root) {
             el('div', { className: 'row-wrap' },
               el('button', {
                 type: 'button',
-                className: 'btn btn-primary',
+                className: 'btn btn-primary btn-sm',
                 disabled: sub.status === 'approved',
                 onClick: () => { sub.status = 'approved'; saveJson(SUBMISSIONS_KEY, state.submissions); toast('Employer approved.'); render(); },
               }, 'Approve'),
               el('button', {
                 type: 'button',
-                className: 'btn btn-danger',
+                className: 'btn btn-danger btn-sm',
                 disabled: sub.status === 'rejected',
                 onClick: () => { sub.status = 'rejected'; saveJson(SUBMISSIONS_KEY, state.submissions); toast('Employer rejected.'); render(); },
               }, 'Reject')
@@ -713,7 +899,37 @@ async function init() {
       navigate(node.dataset.nav);
     });
   });
-  document.getElementById('shareHeaderBtn').addEventListener('click', () => shareLink());
+
+  const shareHeaderBtn = document.getElementById('shareHeaderBtn');
+  if (shareHeaderBtn) shareHeaderBtn.addEventListener('click', () => shareLink());
+
+  const shareMobileBtn = document.getElementById('shareMobileBtn');
+  if (shareMobileBtn) {
+    shareMobileBtn.addEventListener('click', () => {
+      closeMobileMenu();
+      shareLink();
+    });
+  }
+
+  const menuToggleBtn = document.getElementById('menuToggleBtn');
+  if (menuToggleBtn) menuToggleBtn.addEventListener('click', toggleMobileMenu);
+
+  document.addEventListener('click', (e) => {
+    const header = document.getElementById('siteHeader');
+    const drawer = document.getElementById('mobileNav');
+    if (drawer && !drawer.hidden && header && !header.contains(e.target)) {
+      closeMobileMenu();
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeMobileMenu();
+      const modalRoot = document.getElementById('modalRoot');
+      if (modalRoot && modalRoot.hasChildNodes()) modalRoot.replaceChildren();
+    }
+  });
+
   window.addEventListener('popstate', () => navigate(readRouteFromPath(), false));
   navigate(state.route, false);
 
@@ -723,10 +939,27 @@ async function init() {
     const data = await res.json();
     const jobs = Array.isArray(data.jobs) ? data.jobs : [];
     state.jobs = jobs;
-    const countries = new Set(jobs.map((j) => j.destinationCountry).filter(Boolean));
-    const companies = new Set(jobs.map((j) => String(j.companyName || '').toLowerCase()).filter(Boolean));
-    const visa = jobs.filter((j) => j.visaSponsorship || j.sponsorshipStatus === 'confirmed' || j.sponsorshipStatus === 'subject_to_eligibility').length;
-    state.stats = { totalJobs: jobs.length, totalCountries: countries.size, totalCompanies: companies.size, totalVisa: visa };
+    const countries = new Set();
+    const counts = {};
+    const companies = new Set();
+    let visa = 0;
+    for (const j of jobs) {
+      if (j.destinationCountry) {
+        countries.add(j.destinationCountry);
+        counts[j.destinationCountry] = (counts[j.destinationCountry] || 0) + 1;
+      }
+      if (j.companyName) companies.add(String(j.companyName).toLowerCase());
+      if (j.visaSponsorship || j.sponsorshipStatus === 'confirmed' || j.sponsorshipStatus === 'subject_to_eligibility') {
+        visa++;
+      }
+    }
+    state.countryCounts = counts;
+    state.stats = {
+      totalJobs: jobs.length,
+      totalCountries: countries.size,
+      totalCompanies: companies.size,
+      totalVisa: visa,
+    };
   } catch (err) {
     console.warn('Could not load jobs-seed.json:', err);
   } finally {

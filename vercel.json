@@ -10,9 +10,23 @@
     { "source": "/employer/(.*)", "destination": "/index.html" },
     { "source": "/admin", "destination": "/index.html" },
     { "source": "/admin/(.*)", "destination": "/index.html" },
-    { "source": "/((?!data/|images/|assets/|styles\\.css|app\\.js|favicon\\.ico).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|data/|images/|assets/|styles\\.css|app\\.js|favicon\\.ico).*)", "destination": "/index.html" }
   ],
   "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+      ]
+    },
+    {
+      "source": "/admin(.*)",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Cache-Control", "value": "no-store" }
+      ]
+    },
     {
       "source": "/data/(.*)",
       "headers": [
