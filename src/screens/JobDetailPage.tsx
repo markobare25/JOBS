@@ -23,6 +23,23 @@ import {
 import { shareJob } from '../lib/externalActions';
 import { SponsorshipTone, type JobRecord } from '../types/models';
 
+function formatRelativeAge(publishedAt?: string | null): string | null {
+  if (!publishedAt) return null;
+  const parsed = Date.parse(publishedAt);
+  if (Number.isNaN(parsed)) return null;
+  const diffMs = Date.now() - parsed;
+  if (diffMs < 0) return 'Today';
+  const hours = Math.floor(diffMs / 3600000);
+  if (hours < 1) return 'Just now';
+  if (hours === 1) return '1 hr ago';
+  if (hours < 24) return `${hours} hrs ago`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return '1 day ago';
+  if (days <= 30) return `${days} days ago`;
+  const months = Math.floor(days / 30);
+  return `${months}mo ago`;
+}
+
 export function JobDetailPage({
   job,
   isSaved,
@@ -43,6 +60,7 @@ export function JobDetailPage({
   const details = useMemo(() => getBriefJobDetails(job), [job]);
   const badge = useMemo(() => getSponsorshipBadge(job), [job]);
   const salary = useMemo(() => getDisplaySalary(job.salaryLabel), [job.salaryLabel]);
+  const postedLabel = useMemo(() => formatRelativeAge(job.publishedAt), [job.publishedAt]);
 
   const sponsorshipClass =
     badge.tone === SponsorshipTone.CONFIRMED
@@ -153,9 +171,9 @@ export function JobDetailPage({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-[#F1F5F9]">
             <div className="rounded-lg bg-[#F8FAFC] border border-[#E6EAF0] p-3">
               <p className="text-[11px] font-medium text-[#64748B] uppercase tracking-wide">
-                Salary
+                {job.isSample ? 'Estimated Salary' : 'Salary'}
               </p>
-              <p className="text-[13.5px] font-bold text-[#0F172A] mt-0.5 truncate">
+              <p className="text-[13px] font-bold text-[#0F172A] mt-0.5 leading-snug">
                 {salary || 'Competitive package'}
               </p>
             </div>
@@ -202,6 +220,12 @@ export function JobDetailPage({
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#E6EAF0] bg-[#F8FAFC] text-[#475569] text-[12px] font-medium">
                 <Calendar size={13} />
                 Closes {job.deadline}
+              </span>
+            )}
+            {postedLabel && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#E6EAF0] bg-[#F8FAFC] text-[#475569] text-[12px] font-medium">
+                <Calendar size={13} />
+                Posted {postedLabel}
               </span>
             )}
             {job.isSample && (

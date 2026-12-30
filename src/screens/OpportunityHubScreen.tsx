@@ -4,6 +4,7 @@ import { JobBoardView } from './JobBoardView';
 export function OpportunityHubScreen({
   filters,
   filteredJobs,
+  availableCountries,
   isLoadingJobs,
   visiblePageCount,
   savedIds,
@@ -18,6 +19,7 @@ export function OpportunityHubScreen({
 }: {
   filters: JobFilterState;
   filteredJobs: JobRecord[];
+  availableCountries: string[];
   isLoadingJobs?: boolean;
   visiblePageCount: number;
   savedIds: Set<string>;
@@ -35,6 +37,7 @@ export function OpportunityHubScreen({
       <JobBoardView
         filters={filters}
         filteredJobs={filteredJobs}
+        availableCountries={availableCountries}
         isLoadingJobs={isLoadingJobs}
         visiblePageCount={visiblePageCount}
         savedIds={savedIds}

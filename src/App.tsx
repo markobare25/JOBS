@@ -226,6 +226,14 @@ export default function App() {
     [savedOpportunities]
   );
 
+  const availableCountries = useMemo(() => {
+    const set = new Set<string>();
+    for (const j of allJobs) {
+      if (j.destinationCountry) set.add(j.destinationCountry);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [allJobs]);
+
   const filteredJobs = useMemo(
     () => filterAndSortJobs(allJobs, filters, savedIds),
     [allJobs, filters, savedIds]
@@ -586,6 +594,7 @@ export default function App() {
           <OpportunityHubScreen
             filters={filters}
             filteredJobs={filteredJobs}
+            availableCountries={availableCountries}
             isLoadingJobs={isLoadingJobs}
             visiblePageCount={visiblePageCount}
             savedIds={savedIds}

@@ -445,6 +445,11 @@ export function filterAndSortJobs(
     usa: 'united states',
     us: 'united states',
     uae: 'united arab emirates',
+    dubai: 'united arab emirates',
+    nz: 'new zealand',
+    ksa: 'saudi arabia',
+    swiss: 'switzerland',
+    holland: 'netherlands',
   };
   const internRe = /\b(intern|internship|apprentice|apprenticeship|trainee|working student|graduate)\b/i;
 

@@ -36,6 +36,7 @@ const SIDEBAR_EXPERIENCE = [
 export function JobBoardView({
   filters,
   filteredJobs,
+  availableCountries,
   isLoadingJobs,
   visiblePageCount,
   savedIds,
@@ -50,6 +51,7 @@ export function JobBoardView({
 }: {
   filters: JobFilterState;
   filteredJobs: JobRecord[];
+  availableCountries: string[];
   isLoadingJobs?: boolean;
   visiblePageCount: number;
   savedIds: Set<string>;
@@ -234,6 +236,25 @@ export function JobBoardView({
         )}
       </div>
 
+      {/* Country quick selector */}
+      <div className="border-t border-[#F1F5F9] pt-3 space-y-1.5">
+        <span className="block text-[13px] font-semibold text-[#0F172A]">Country</span>
+        <select
+          value={filters.country}
+          onChange={(e) => onUpdateFilters({ country: e.target.value })}
+          aria-label="Filter by country"
+          data-testid="filter_country_select"
+          className="w-full rounded-lg border border-[#D5DCE6] bg-white px-2.5 py-2 text-[12.5px] text-[#0F172A] focus:border-[#2563EB] focus:outline-none cursor-pointer"
+        >
+          <option value="All">All countries</option>
+          {availableCountries.map((country) => (
+            <option key={country} value={country}>
+              {country}
+            </option>
+          ))}
+        </select>
+      </div>
+
       {/* Category quick selector */}
       <div className="border-t border-[#F1F5F9] pt-3 space-y-1.5">
         <span className="block text-[13px] font-semibold text-[#0F172A]">Category</span>
@@ -241,6 +262,7 @@ export function JobBoardView({
           value={filters.category}
           onChange={(e) => onUpdateFilters({ category: e.target.value })}
           aria-label="Filter by category"
+          data-testid="filter_category_select"
           className="w-full rounded-lg border border-[#D5DCE6] bg-white px-2.5 py-2 text-[12.5px] text-[#0F172A] focus:border-[#2563EB] focus:outline-none cursor-pointer"
         >
           <option value="All">All categories</option>
