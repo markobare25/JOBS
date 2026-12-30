@@ -1,0 +1,59 @@
+@import "tailwindcss";
+
+@theme {
+  --color-terralink-canvas: #F7F5F5;
+  --color-terralink-surface: #FFFFFF;
+  --color-terralink-blush: #EBE2E2;
+  --color-terralink-blush-soft: #FCF9FA;
+  --color-terralink-divider: #F0EAE9;
+  --color-terralink-brand: #A94F68;
+  --color-terralink-brand-hover: #8D3E54;
+  --color-terralink-brand-soft: #D9BFC2;
+  --color-terralink-ink: #242124;
+  --color-terralink-ink-secondary: #554F56;
+  --color-terralink-body: #4A454B;
+  --color-terralink-muted: #777078;
+  --color-terralink-lavender: #F1DCE8;
+  --color-terralink-periwinkle: #DDE0F2;
+  --color-terralink-periwinkle-text: #3E456B;
+  --color-terralink-stone: #ECE3DF;
+  --color-terralink-sage: #E9EED8;
+  --color-terralink-green-text: #354624;
+  --color-terralink-whatsapp: #25D366;
+  --color-terralink-telegram: #229ED9;
+  --color-terralink-warning-bg: #FFF4E5;
+  --color-terralink-warning-text: #8A4B08;
+  --color-terralink-error-bg: #FDECEC;
+  --color-terralink-error: #B3261E;
+
+  --font-display: "Poppins", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: "Nunito Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: #F7F5F5;
+    color: #242124;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
