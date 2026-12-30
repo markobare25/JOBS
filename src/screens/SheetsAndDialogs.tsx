@@ -82,11 +82,24 @@ interface FieldErrors {
   terms?: string;
 }
 
+function stripCallingCode(phone: string, callingCode?: string): string {
+  const trimmed = phone.trim();
+  if (!trimmed || !callingCode) return trimmed;
+  if (trimmed.startsWith(callingCode)) {
+    return trimmed.slice(callingCode.length).trim();
+  }
+  const codeDigits = callingCode.replace(/\D/g, '');
+  const digits = trimmed.replace(/\D/g, '');
+  if (trimmed.startsWith('+') && digits.startsWith(codeDigits)) {
+    return trimmed.replace(new RegExp(`^\\+${codeDigits}\\s*`), '').trim();
+  }
+  return trimmed;
+}
+
 /**
  * Application Form Modal triggered when the user clicks APPLY NOW
  * on a dedicated Job Details or Scholarship Details page.
- * Requires all 4 contact fields + ticking the USD 10.00 agency fee
- * Terms & Conditions checkbox (converted to chosen country's currency).
+ * Order: Full Name -> Country (auto phone code) -> Phone Number -> Email -> Terms.
  * Blank/invalid fields display in red.
  */
 export function ApplicationFormModal({
@@ -100,27 +113,38 @@ export function ApplicationFormModal({
   onClose: () => void;
   onRecorded: (record: LocalWhatsAppRequest, applicant: ApplicantInfo) => void;
 }) {
+  const initialCountry = defaultApplicant?.country || '';
+  const initialCallingCode = initialCountry
+    ? getPaymentCountryConfig(initialCountry).callingCode
+    : undefined;
+
   const [fullName, setFullName] = useState(defaultApplicant?.fullName || '');
-  const [phoneNumber, setPhoneNumber] = useState(defaultApplicant?.phoneNumber || '');
+  const [country, setCountry] = useState(initialCountry);
+  const [phoneNumber, setPhoneNumber] = useState(
+    stripCallingCode(defaultApplicant?.phoneNumber || '', initialCallingCode)
+  );
   const [email, setEmail] = useState(defaultApplicant?.email || '');
-  const [country, setCountry] = useState(defaultApplicant?.country || '');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [preparedRequest, setPreparedRequest] = useState<LocalWhatsAppRequest | null>(null);
   const submittingRef = useRef(false);
 
-  const feeEstimate = useMemo(() => {
+  const countryConfig = useMemo(() => {
     if (!country) return null;
-    const config = getPaymentCountryConfig(country);
-    const localAmount = convertUsdAmount(APP_CONSTANTS.AGENCY_FEE_USD, config.currency);
-    const localFormatted = formatAmountWithCode(localAmount, config.currency);
-    return {
-      flag: config.flag,
-      currency: config.currency,
-      localFormatted,
-      isUsd: config.currency === 'USD',
-    };
+    return getPaymentCountryConfig(country);
   }, [country]);
+
+  const feeEstimate = useMemo(() => {
+    if (!countryConfig) return null;
+    const localAmount = convertUsdAmount(APP_CONSTANTS.AGENCY_FEE_USD, countryConfig.currency);
+    const localFormatted = formatAmountWithCode(localAmount, countryConfig.currency);
+    return {
+      flag: countryConfig.flag,
+      currency: countryConfig.currency,
+      localFormatted,
+      isUsd: countryConfig.currency === 'USD',
+    };
+  }, [countryConfig]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -128,17 +152,23 @@ export function ApplicationFormModal({
 
     const nextErrors: FieldErrors = {};
     const trimmedName = fullName.trim();
-    const trimmedPhone = phoneNumber.trim();
-    const digitsCount = trimmedPhone.replace(/\D/g, '').length;
-    const trimmedEmail = email.trim().toLowerCase();
     const trimmedCountry = country.trim();
+    const activeConfig = trimmedCountry ? getPaymentCountryConfig(trimmedCountry) : null;
+    const localPhone = stripCallingCode(phoneNumber, activeConfig?.callingCode);
+    const localDigits = localPhone.replace(/\D/g, '');
+    const fullPhone = activeConfig && localPhone ? `${activeConfig.callingCode} ${localPhone}` : localPhone;
+    const totalDigits = fullPhone.replace(/\D/g, '').length;
+    const trimmedEmail = email.trim().toLowerCase();
 
     if (trimmedName.length < 2) {
       nextErrors.fullName = 'Full name is required.';
     }
-    if (!trimmedPhone) {
+    if (!trimmedCountry) {
+      nextErrors.country = 'Please select your country.';
+    }
+    if (!localPhone) {
       nextErrors.phoneNumber = 'Phone number is required.';
-    } else if (digitsCount < 6 || digitsCount > 15) {
+    } else if (localDigits.length < 5 || totalDigits > 16) {
       nextErrors.phoneNumber = 'Please enter a valid phone number.';
     }
     if (!trimmedEmail) {
@@ -146,18 +176,15 @@ export function ApplicationFormModal({
     } else if (!EMAIL_REGEX.test(trimmedEmail)) {
       nextErrors.email = 'Please enter a valid email address.';
     }
-    if (!trimmedCountry) {
-      nextErrors.country = 'Please select your country.';
-    }
     if (!acceptedTerms) {
-      nextErrors.terms = 'You must tick this box to accept the terms and USD 10.00 agency fee.';
+      nextErrors.terms = 'You must tick this box to accept the terms and agency fee.';
     }
 
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
     submittingRef.current = true;
-    const config = getPaymentCountryConfig(trimmedCountry);
+    const config = activeConfig || getPaymentCountryConfig(trimmedCountry);
     const localAmount = convertUsdAmount(APP_CONSTANTS.AGENCY_FEE_USD, config.currency);
     const localFormatted = formatAmountWithCode(localAmount, config.currency);
     const reference = createReferenceCode('TS');
@@ -166,7 +193,7 @@ export function ApplicationFormModal({
       reference,
       action: 'Apply Now',
       fullName: trimmedName,
-      phoneNumber: trimmedPhone,
+      phoneNumber: fullPhone,
       email: trimmedEmail,
       country: trimmedCountry,
       opportunityType: context.opportunityType,
@@ -183,7 +210,7 @@ export function ApplicationFormModal({
     const whatsappUrl = buildWhatsAppUrl(message);
     const applicant: ApplicantInfo = {
       fullName: trimmedName,
-      phoneNumber: trimmedPhone,
+      phoneNumber: fullPhone,
       email: trimmedEmail,
       country: trimmedCountry,
     };
@@ -197,7 +224,7 @@ export function ApplicationFormModal({
       organization: context.organization || APP_CONSTANTS.APP_NAME,
       destinationCountry: context.country || trimmedCountry,
       applicantName: trimmedName,
-      applicantPhone: trimmedPhone,
+      applicantPhone: fullPhone,
       applicantEmail: trimmedEmail,
       applicantCountry: trimmedCountry,
       feeAccepted: true,
@@ -269,6 +296,10 @@ export function ApplicationFormModal({
               <span className="font-semibold text-[#0F172A]">{preparedRequest.applicantName}</span>
             </div>
             <div className="flex justify-between gap-2">
+              <span className="text-[#64748B]">Country</span>
+              <span className="font-semibold text-[#0F172A]">{preparedRequest.applicantCountry}</span>
+            </div>
+            <div className="flex justify-between gap-2">
               <span className="text-[#64748B]">Phone Number</span>
               <span className="font-semibold text-[#0F172A]">{preparedRequest.applicantPhone}</span>
             </div>
@@ -278,19 +309,14 @@ export function ApplicationFormModal({
                 {preparedRequest.applicantEmail}
               </span>
             </div>
-            <div className="flex justify-between gap-2">
-              <span className="text-[#64748B]">Country</span>
-              <span className="font-semibold text-[#0F172A]">{preparedRequest.applicantCountry}</span>
-            </div>
             <div className="flex justify-between gap-2 pt-1.5 border-t border-[#E6EAF0]">
-              <span className="text-[#64748B]">Agency Fee Accepted</span>
+              <span className="text-[#64748B]">Agency Fee</span>
               <span className="font-bold text-[#047857]">
-                USD {APP_CONSTANTS.AGENCY_FEE_USD.toFixed(2)}
                 {preparedRequest.currencyCode &&
                 preparedRequest.currencyCode !== 'USD' &&
                 preparedRequest.agencyFeeLocal
-                  ? ` (≈ ${preparedRequest.agencyFeeLocal})`
-                  : ''}
+                  ? `Accepted (≈ ${preparedRequest.agencyFeeLocal})`
+                  : 'Accepted'}
               </span>
             </div>
           </div>
@@ -321,7 +347,7 @@ export function ApplicationFormModal({
             WhatsApp.
           </p>
 
-          {/* Full Name */}
+          {/* 1. Full Name */}
           <label className="block space-y-1">
             <span className="block text-[12.5px] font-semibold text-[#0F172A]">
               Full Name <span className="text-[#DC2626]">*</span>
@@ -347,59 +373,7 @@ export function ApplicationFormModal({
             )}
           </label>
 
-          {/* Phone Number */}
-          <label className="block space-y-1">
-            <span className="block text-[12.5px] font-semibold text-[#0F172A]">
-              Phone Number <span className="text-[#DC2626]">*</span>
-            </span>
-            <input
-              type="tel"
-              value={phoneNumber}
-              onChange={(e) => {
-                setPhoneNumber(e.target.value);
-                if (errors.phoneNumber) setErrors((prev) => ({ ...prev, phoneNumber: undefined }));
-              }}
-              placeholder="e.g. +254 712 345 678"
-              autoComplete="tel"
-              aria-invalid={Boolean(errors.phoneNumber)}
-              data-testid="app_phone_number"
-              className={inputClass(Boolean(errors.phoneNumber))}
-            />
-            {errors.phoneNumber && (
-              <p className="text-[12px] font-medium text-[#DC2626] flex items-center gap-1">
-                <AlertCircle size={13} className="shrink-0" />
-                <span>{errors.phoneNumber}</span>
-              </p>
-            )}
-          </label>
-
-          {/* Email Address */}
-          <label className="block space-y-1">
-            <span className="block text-[12.5px] font-semibold text-[#0F172A]">
-              Email Address <span className="text-[#DC2626]">*</span>
-            </span>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => {
-                setEmail(e.target.value);
-                if (errors.email) setErrors((prev) => ({ ...prev, email: undefined }));
-              }}
-              placeholder="you@example.com"
-              autoComplete="email"
-              aria-invalid={Boolean(errors.email)}
-              data-testid="app_email_address"
-              className={inputClass(Boolean(errors.email))}
-            />
-            {errors.email && (
-              <p className="text-[12px] font-medium text-[#DC2626] flex items-center gap-1">
-                <AlertCircle size={13} className="shrink-0" />
-                <span>{errors.email}</span>
-              </p>
-            )}
-          </label>
-
-          {/* Country */}
+          {/* 2. Country (automatically sets calling code below) */}
           <label className="block space-y-1">
             <span className="block text-[12.5px] font-semibold text-[#0F172A]">
               Country <span className="text-[#DC2626]">*</span>
@@ -408,7 +382,12 @@ export function ApplicationFormModal({
               <select
                 value={country}
                 onChange={(e) => {
-                  setCountry(e.target.value);
+                  const nextCountry = e.target.value;
+                  setCountry(nextCountry);
+                  if (nextCountry) {
+                    const nextCode = getPaymentCountryConfig(nextCountry).callingCode;
+                    setPhoneNumber((prev) => stripCallingCode(prev, nextCode));
+                  }
                   if (errors.country) setErrors((prev) => ({ ...prev, country: undefined }));
                 }}
                 aria-invalid={Boolean(errors.country)}
@@ -436,7 +415,86 @@ export function ApplicationFormModal({
             )}
           </label>
 
-          {/* Agency Fee + Terms & Conditions Checkbox */}
+          {/* 3. Phone Number with automatic country calling code */}
+          <label className="block space-y-1">
+            <span className="block text-[12.5px] font-semibold text-[#0F172A]">
+              Phone Number <span className="text-[#DC2626]">*</span>
+            </span>
+            <div className="flex items-stretch gap-2">
+              <div
+                data-testid="app_phone_code"
+                aria-label="Country calling code"
+                className={`min-w-[88px] px-3 rounded-lg border flex items-center justify-center gap-1.5 text-[14px] font-semibold whitespace-nowrap shrink-0 select-none ${
+                  countryConfig
+                    ? 'border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]'
+                    : 'border-[#D5DCE6] bg-[#F8FAFC] text-[#94A3B8]'
+                }`}
+              >
+                {countryConfig ? (
+                  <>
+                    <span aria-hidden="true">{countryConfig.flag}</span>
+                    <span>{countryConfig.callingCode}</span>
+                  </>
+                ) : (
+                  <span>Code</span>
+                )}
+              </div>
+              <input
+                type="tel"
+                value={phoneNumber}
+                onChange={(e) => {
+                  const nextVal = e.target.value;
+                  setPhoneNumber(
+                    countryConfig && nextVal.startsWith(countryConfig.callingCode)
+                      ? stripCallingCode(nextVal, countryConfig.callingCode)
+                      : nextVal
+                  );
+                  if (errors.phoneNumber) {
+                    setErrors((prev) => ({ ...prev, phoneNumber: undefined }));
+                  }
+                }}
+                placeholder={countryConfig ? 'Enter phone number' : 'Select country first'}
+                autoComplete="tel-national"
+                aria-invalid={Boolean(errors.phoneNumber)}
+                data-testid="app_phone_number"
+                className={`flex-1 min-w-0 ${inputClass(Boolean(errors.phoneNumber))}`}
+              />
+            </div>
+            {errors.phoneNumber && (
+              <p className="text-[12px] font-medium text-[#DC2626] flex items-center gap-1">
+                <AlertCircle size={13} className="shrink-0" />
+                <span>{errors.phoneNumber}</span>
+              </p>
+            )}
+          </label>
+
+          {/* 4. Email Address */}
+          <label className="block space-y-1">
+            <span className="block text-[12.5px] font-semibold text-[#0F172A]">
+              Email Address <span className="text-[#DC2626]">*</span>
+            </span>
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (errors.email) setErrors((prev) => ({ ...prev, email: undefined }));
+              }}
+              placeholder="you@example.com"
+              autoComplete="email"
+              aria-invalid={Boolean(errors.email)}
+              data-testid="app_email_address"
+              className={inputClass(Boolean(errors.email))}
+            />
+            {errors.email && (
+              <p className="text-[12px] font-medium text-[#DC2626] flex items-center gap-1">
+                <AlertCircle size={13} className="shrink-0" />
+                <span>{errors.email}</span>
+              </p>
+            )}
+          </label>
+
+          {/* 5. Agency Fee + Terms & Conditions Checkbox */}
           <div
             className={`rounded-lg border p-3.5 space-y-2.5 transition-colors ${
               errors.terms
@@ -446,12 +504,11 @@ export function ApplicationFormModal({
           >
             <div className="flex items-center justify-between gap-2 text-[12.5px]">
               <span className="font-semibold text-[#0F172A]">Agency Fee</span>
-              <span className="font-bold text-[#1D4ED8] text-right">
-                USD {APP_CONSTANTS.AGENCY_FEE_USD.toFixed(2)}
-                {feeEstimate && !feeEstimate.isUsd
-                  ? ` ≈ ${feeEstimate.flag} ${feeEstimate.localFormatted}`
-                  : ''}
-              </span>
+              {feeEstimate && !feeEstimate.isUsd && (
+                <span className="font-bold text-[#1D4ED8] text-right">
+                  {feeEstimate.flag} {feeEstimate.localFormatted}
+                </span>
+              )}
             </div>
 
             <label className="flex items-start gap-2.5 cursor-pointer select-none">
@@ -469,15 +526,12 @@ export function ApplicationFormModal({
                 }`}
               />
               <span className="text-[12.5px] text-[#334155] leading-[18px]">
-                I accept the <strong>Terms &amp; Conditions</strong> and agree to pay the{' '}
-                <strong>
-                  USD {APP_CONSTANTS.AGENCY_FEE_USD.toFixed(2)}
-                  {feeEstimate && !feeEstimate.isUsd
-                    ? ` (approx. ${feeEstimate.localFormatted})`
-                    : ''}
-                </strong>{' '}
-                agency fee
-                {country ? ` for ${country}` : ''}.
+                I accept the <strong>Terms &amp; Conditions</strong> and agree to pay the agency fee
+                {country ? ` for ${country}` : ''}
+                {feeEstimate && !feeEstimate.isUsd
+                  ? ` (approx. ${feeEstimate.localFormatted})`
+                  : ''}
+                .
               </span>
             </label>
 
