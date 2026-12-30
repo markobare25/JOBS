@@ -88,7 +88,7 @@ body {
 
 body.portal-mode .main-content {
   padding-top: 14px;
-  padding-bottom: 152px;
+  padding-bottom: calc(152px + env(safe-area-inset-bottom));
 }
 
 body.portal-mode .site-footer {
@@ -96,7 +96,7 @@ body.portal-mode .site-footer {
 }
 
 body.portal-mode .whatsapp-fab {
-  bottom: 84px;
+  bottom: calc(84px + env(safe-area-inset-bottom));
 }
 
 h1, h2, h3, h4 {
@@ -397,7 +397,7 @@ a:hover { text-decoration: underline; }
 /* Main layout */
 .main-content {
   padding-top: 18px;
-  padding-bottom: 104px;
+  padding-bottom: calc(116px + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -1254,7 +1254,7 @@ a:hover { text-decoration: underline; }
 .whatsapp-fab {
   position: fixed;
   right: 16px;
-  bottom: 20px;
+  bottom: calc(84px + env(safe-area-inset-bottom));
   width: 56px;
   height: 56px;
   border-radius: 50%;
@@ -1593,7 +1593,7 @@ a:hover { text-decoration: underline; }
 .site-footer {
   border-top: 1px solid var(--border);
   background: rgba(255, 255, 255, 0.94);
-  padding: 22px 0;
+  padding: 22px 0 calc(92px + env(safe-area-inset-bottom));
   font-size: 13px;
 }
 .footer-inner {

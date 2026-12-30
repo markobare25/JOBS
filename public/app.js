@@ -532,9 +532,20 @@ function updateChrome() {
 
   const bottomNav = document.getElementById('portalBottomNav');
   if (bottomNav) {
-    bottomNav.hidden = !portal;
+    bottomNav.hidden = false;
+    const activeTab = state.route === 'portal'
+      ? state.portalTab
+      : state.route === 'home'
+        ? 'home'
+        : state.route === 'scholarships'
+          ? 'scholarships'
+          : state.route === 'visa'
+            ? 'visa'
+            : (state.route === 'auth' || state.route === 'payment')
+              ? 'profile'
+              : '';
     bottomNav.querySelectorAll('.bottom-nav-item').forEach((btn) => {
-      btn.classList.toggle('active', state.route === 'portal' && btn.dataset.portalTab === state.portalTab);
+      btn.classList.toggle('active', Boolean(activeTab) && btn.dataset.portalTab === activeTab);
     });
   }
 
@@ -598,13 +609,34 @@ function navigate(route, push = true) {
 }
 
 function navigatePortalTab(tab) {
-  if (!state.authChecking && !state.user) {
-    state.pendingRoute = 'portal';
-    state.pendingPortalTab = tab;
-    state.authMode = 'signin';
-    state.authError = '';
-    navigate('auth');
-    return;
+  if (!state.user) {
+    if (tab === 'home') {
+      navigate('home');
+      return;
+    }
+    if (tab === 'jobs') {
+      navigate('home');
+      setTimeout(() => {
+        document.getElementById('job-results')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+      return;
+    }
+    if (tab === 'scholarships') {
+      navigate('scholarships');
+      return;
+    }
+    if (tab === 'visa') {
+      navigate('visa');
+      return;
+    }
+    if (!state.authChecking) {
+      state.pendingRoute = 'portal';
+      state.pendingPortalTab = tab;
+      state.authMode = 'signin';
+      state.authError = '';
+      navigate('auth');
+      return;
+    }
   }
   state.portalTab = tab;
   state.route = 'portal';
