@@ -21,14 +21,18 @@ const POPULAR_CATEGORIES = [
 ];
 
 const DESTINATIONS = [
-  { name: 'United Kingdom', flag: '🇬🇧' },
-  { name: 'Canada', flag: '🇨🇦' },
-  { name: 'United States', flag: '🇺🇸' },
-  { name: 'Germany', flag: '🇩🇪' },
-  { name: 'Australia', flag: '🇦🇺' },
-  { name: 'Ireland', flag: '🇮🇪' },
-  { name: 'United Arab Emirates', flag: '🇦🇪' },
-  { name: 'Singapore', flag: '🇸🇬' },
+  { name: 'United Kingdom', flag: '🇬🇧', note: 'Healthcare, care, IT & hospitality' },
+  { name: 'Canada', flag: '🇨🇦', note: 'Hospitality, trades & logistics' },
+  { name: 'United States', flag: '🇺🇸', note: 'Tech, engineering & nursing' },
+  { name: 'Germany', flag: '🇩🇪', note: 'Visa sponsorship, IT & engineering' },
+  { name: 'Australia', flag: '🇦🇺', note: 'Warehouse, nursing & trades' },
+  { name: 'New Zealand', flag: '🇳🇿', note: 'Agriculture & healthcare' },
+  { name: 'Ireland', flag: '🇮🇪', note: 'Caregiving, IT & hospitality' },
+  { name: 'Netherlands', flag: '🇳🇱', note: 'Technology & logistics' },
+  { name: 'Sweden', flag: '🇸🇪', note: 'Engineering, tech & healthcare' },
+  { name: 'United Arab Emirates', flag: '🇦🇪', note: 'Hospitality, aviation & tech' },
+  { name: 'Saudi Arabia', flag: '🇸🇦', note: 'Healthcare, oil & gas & IT' },
+  { name: 'Singapore', flag: '🇸🇬', note: 'Finance, tech & logistics' },
 ];
 
 const INDUSTRIES = [
@@ -92,7 +96,7 @@ const state = {
   jobs: [],
   countryCounts: {},
   loading: true,
-  stats: { totalJobs: 0, totalCountries: 0, totalCompanies: 0, totalVisa: 0 },
+  stats: { totalJobs: 0, totalCountries: 0, totalCompanies: 0, totalVisa: 0, totalCasual: 0 },
   filters: { q: '', country: 'All', category: 'All', visaOnly: false, savedOnly: false },
   page: 1,
   scholarshipQ: '',
@@ -235,6 +239,40 @@ const lockIcon = () => svgIcon([
   { tag: 'path', attrs: { d: 'M7 11V7a5 5 0 0 1 10 0v4' } },
 ], 22);
 
+const workIcon = () => svgIcon([
+  { tag: 'rect', attrs: { x: 2, y: 7, width: 20, height: 14, rx: 2, ry: 2 } },
+  { tag: 'path', attrs: { d: 'M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16' } },
+], 20);
+
+const pinIcon = () => svgIcon([
+  { tag: 'path', attrs: { d: 'M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z' } },
+  { tag: 'circle', attrs: { cx: 12, cy: 10, r: 3 } },
+], 14);
+
+const schoolIcon = () => svgIcon([
+  { tag: 'path', attrs: { d: 'M22 10L12 5 2 10l10 5 10-5z' } },
+  { tag: 'path', attrs: { d: 'M6 12v5c3 3 9 3 12 0v-5' } },
+], 20);
+
+const globeIcon = () => svgIcon([
+  { tag: 'circle', attrs: { cx: 12, cy: 12, r: 10 } },
+  { tag: 'line', attrs: { x1: 2, y1: 12, x2: 22, y2: 12 } },
+  { tag: 'path', attrs: { d: 'M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z' } },
+], 18);
+
+const verifiedIcon = (size = 15) => svgIcon([
+  { tag: 'path', attrs: { d: 'M22 11.08V12a10 10 0 1 1-5.93-9.14' } },
+  { tag: 'polyline', attrs: { points: '22 4 12 14.01 9 11.01' } },
+], size);
+
+const bookmarkIcon = (filled = false) => {
+  const icon = svgIcon([
+    { tag: 'path', attrs: { d: 'M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z' } },
+  ], 19);
+  if (filled) icon.setAttribute('fill', 'currentColor');
+  return icon;
+};
+
 function toast(message) {
   const t = document.getElementById('toastRoot');
   t.textContent = message;
@@ -282,32 +320,60 @@ function toggleSave(jobId) {
   render();
 }
 
+function isVisaSponsoredJob(job) {
+  return Boolean(
+    job.visaSponsorship ||
+    job.sponsorshipStatus === 'confirmed' ||
+    job.sponsorshipStatus === 'subject_to_eligibility'
+  );
+}
+
 function buildJobCard(job, featuredImg = null) {
   const isSaved = state.savedIds.includes(job.id);
   const salary = cleanSalary(job.salaryLabel);
-  const sponsored = job.visaSponsorship || job.sponsorshipStatus === 'confirmed' || job.sponsorshipStatus === 'subject_to_eligibility';
+  const sponsored = isVisaSponsoredJob(job);
 
   return el('article', {
     className: 'job-card',
     onClick: () => openJobModal(job),
   },
-    featuredImg ? el('img', { src: featuredImg, alt: job.title || 'Job opportunity', className: 'job-card-img', loading: 'lazy' }) : null,
+    featuredImg
+      ? el('div', { className: 'job-card-media' },
+          el('img', { src: featuredImg, alt: job.title || 'Job opportunity', className: 'job-card-img', loading: 'lazy' }),
+          el('span', { className: 'job-country-badge' }, job.destinationCountry || 'Global')
+        )
+      : null,
     el('div', { className: 'job-card-body' },
-      el('div', { className: 'job-title' }, job.title || 'Open Position'),
-      el('div', { className: 'job-company' }, job.companyName || ''),
-      el('div', { className: 'job-meta' }, [job.city, job.destinationCountry].filter(Boolean).join(', ') || job.location || 'International'),
+      el('div', { className: 'job-card-top' },
+        el('div', { style: 'min-width:0;flex:1;' },
+          el('div', { className: 'job-title' }, job.title || 'Open Position'),
+          el('div', { className: 'job-company' },
+            job.companyName || '',
+            job.verifiedEmployer ? el('span', { className: 'job-verified-icon', title: 'Verified employer' }, verifiedIcon(14)) : null
+          )
+        ),
+        el('button', {
+          type: 'button',
+          className: `bookmark-btn ${isSaved ? 'saved' : ''}`,
+          'aria-label': isSaved ? 'Remove bookmark' : 'Save opportunity',
+          onClick: (e) => { e.stopPropagation(); toggleSave(job.id); },
+        }, bookmarkIcon(isSaved))
+      ),
+      el('div', { className: 'job-meta' },
+        el('span', { className: 'job-meta-icon' }, pinIcon()),
+        [job.city, job.destinationCountry].filter(Boolean).join(', ') || job.location || 'International'
+      ),
       el('div', { className: 'pills' },
         job.employmentType ? el('span', { className: 'pill' }, job.employmentType) : null,
-        sponsored ? el('span', { className: 'pill pill-sage' }, 'Visa Sponsored') : null,
+        sponsored
+          ? el('span', { className: `pill ${job.visaSponsorship ? 'pill-sage' : 'pill-periwinkle'}` },
+              job.visaSponsorship ? 'Confirmed sponsorship' : 'Sponsorship eligible')
+          : null,
         state.applications.includes(job.id) ? el('span', { className: 'pill pill-lavender' }, 'Applied') : null
       ),
       el('div', { className: 'job-footer' },
-        el('span', { className: 'salary' }, salary || job.category || 'Open role'),
-        el('button', {
-          type: 'button',
-          className: `save-chip ${isSaved ? 'saved' : ''}`,
-          onClick: (e) => { e.stopPropagation(); toggleSave(job.id); },
-        }, isSaved ? 'Saved' : 'Save')
+        el('span', { className: 'salary' }, salary || job.category || 'On-site role'),
+        el('span', { className: 'more-details-label' }, 'More Details →')
       )
     )
   );
@@ -414,78 +480,113 @@ function buildContactCard() {
   );
 }
 
+function sectionHeader(title, subtitle, actionLabel, onAction) {
+  return el('div', { className: 'section-header' },
+    el('div', {},
+      el('h2', {}, title),
+      subtitle ? el('p', {}, subtitle) : null
+    ),
+    actionLabel && onAction
+      ? el('button', { type: 'button', className: 'text-link-btn', onClick: onAction }, actionLabel)
+      : null
+  );
+}
+
 function renderHome(root) {
   let homeQuery = '';
   const searchInput = el('input', {
+    className: 'hero-search-input',
     type: 'search',
-    placeholder: 'Search job title or country…',
-    'aria-label': 'Search jobs or country',
+    placeholder: 'Search nurse, driver, cleaner, UK…',
+    'aria-label': 'Search nurse, driver, cleaner, UK',
     onInput: (e) => { homeQuery = e.target.value; },
   });
 
-  // Simple, clean Hero with visible image and unified search bar
-  root.appendChild(el('section', { className: 'hero' },
-    el('div', { className: 'hero-body' },
-      el('h1', { className: 'hero-title' }, 'Find your next international job'),
-      el('p', { className: 'hero-sub' }, 'Verified overseas jobs, official scholarships, and clear work visa guidance in one place.'),
-      el('form', {
-        className: 'search-bar',
-        onSubmit: (e) => {
-          e.preventDefault();
-          state.filters = { q: homeQuery, country: 'All', category: 'All', visaOnly: false, savedOnly: false };
-          state.page = 1;
-          navigate('jobs');
-        },
-      },
-        el('span', { className: 'search-bar-icon' }, searchIcon()),
-        searchInput,
-        el('button', { type: 'submit', className: 'btn btn-primary' }, 'Search')
-      ),
-      el('div', { className: 'hero-actions' },
-        el('button', { type: 'button', className: 'btn btn-outline', onClick: () => navigate('jobs') }, 'Browse Jobs'),
-        el('button', {
-          type: 'button',
-          className: 'btn btn-dark',
-          onClick: () => { state.employerSubmitted = false; navigate('employer'); },
-        }, 'Continue as a Hirer')
+  // 1. Original Hero Banner Card (dark gradient image overlay + blush form panel)
+  root.appendChild(el('section', { className: 'hero-card' },
+    el('div', { className: 'hero-media' },
+      el('img', { src: '/images/hero_global_careers.jpg', alt: `Global professionals at ${APP_NAME}` }),
+      el('div', { className: 'hero-overlay' },
+        el('span', { className: 'hero-eyebrow' }, 'GLOBAL RECRUITMENT'),
+        el('h1', { className: 'hero-title' }, 'Your Career. Your Future.')
       )
     ),
-    el('div', { className: 'hero-media' },
-      el('img', { src: '/images/hero_global_careers.jpg', alt: `${APP_NAME} international career opportunities` })
+    el('form', {
+      className: 'hero-body',
+      onSubmit: (e) => {
+        e.preventDefault();
+        state.filters = { q: homeQuery, country: 'All', category: 'All', visaOnly: false, savedOnly: false };
+        state.page = 1;
+        navigate('jobs');
+      },
+    },
+      el('p', { className: 'hero-sub' }, 'Discover international jobs, scholarships, and verified global employers with transparent visa guidance.'),
+      el('div', { className: 'hero-search-input-wrap' },
+        el('span', { className: 'hero-search-icon' }, searchIcon()),
+        searchInput
+      ),
+      el('button', { type: 'submit', className: 'btn hero-primary-btn' }, 'Explore International Jobs →'),
+      el('div', { className: 'dual-cta-row' },
+        el('button', {
+          type: 'button',
+          className: 'dual-cta-card',
+          onClick: () => navigate('jobs'),
+        },
+          el('span', { className: 'cta-icon' }, workIcon()),
+          el('strong', {}, 'Job Seeker'),
+          el('span', {}, 'Browse & apply')
+        ),
+        el('button', {
+          type: 'button',
+          className: 'dual-cta-card dark',
+          onClick: () => { state.employerSubmitted = false; navigate('employer'); },
+        },
+          el('span', { className: 'cta-icon' }, workIcon()),
+          el('strong', {}, 'Continue as a Hirer'),
+          el('span', {}, 'Post vacancies')
+        )
+      )
     )
   ));
 
-  // Compact stats bar
-  root.appendChild(el('section', { className: 'stats-grid', 'aria-label': 'Platform highlights' },
-    el('div', { className: 'stat-card' }, el('span', { className: 'stat-dot dot-rose' }), el('strong', {}, state.loading ? '…' : String(state.stats.totalJobs)), el('span', {}, 'Open Vacancies')),
-    el('div', { className: 'stat-card' }, el('span', { className: 'stat-dot dot-indigo' }), el('strong', {}, state.loading ? '…' : String(state.stats.totalCountries)), el('span', {}, 'Countries')),
-    el('div', { className: 'stat-card' }, el('span', { className: 'stat-dot dot-stone' }), el('strong', {}, state.loading ? '…' : String(state.stats.totalCompanies)), el('span', {}, 'Employers')),
-    el('div', { className: 'stat-card' }, el('span', { className: 'stat-dot dot-sage' }), el('strong', {}, state.loading ? '…' : String(state.stats.totalVisa)), el('span', {}, 'Visa Sponsored'))
+  // 2. Original Pastel Stats Strip (5 cards)
+  root.appendChild(el('section', { className: 'h-scroll stats-scroll', 'aria-label': 'Platform highlights' },
+    el('div', { className: 'pastel-stat bg-lavender' }, el('strong', {}, state.loading ? '…' : String(state.stats.totalJobs)), el('span', {}, 'Open Vacancies')),
+    el('div', { className: 'pastel-stat bg-periwinkle-stat' }, el('strong', {}, state.loading ? '…' : String(state.stats.totalCountries)), el('span', {}, 'Countries')),
+    el('div', { className: 'pastel-stat bg-stone' }, el('strong', {}, state.loading ? '…' : String(state.stats.totalCompanies)), el('span', {}, 'Employers')),
+    el('div', { className: 'pastel-stat bg-sage' }, el('strong', {}, state.loading ? '…' : String(state.stats.totalVisa)), el('span', {}, 'Visa Sponsored')),
+    el('div', { className: 'pastel-stat bg-blush-stat' }, el('strong', {}, state.loading ? '…' : String(state.stats.totalCasual)), el('span', {}, 'Entry & Trades'))
   ));
 
-  // Popular Job Opportunities
+  // 3. Popular Job Opportunities (horizontal carousel with 8 unique photos)
   const featured = pickFeatured(state.jobs);
   if (featured.length > 0) {
     root.appendChild(el('section', { className: 'section-stack' },
-      el('div', { className: 'section-header' },
-        el('div', {}, el('h2', {}, 'Popular Jobs'), el('p', {}, 'High-demand roles open for international applicants')),
-        el('button', { type: 'button', className: 'text-link-btn', onClick: () => navigate('jobs') }, 'View all →')
+      sectionHeader(
+        'Popular Job Opportunities',
+        'Hand-picked high-demand roles across top hiring corridors',
+        'View all',
+        () => navigate('jobs')
       ),
-      el('div', { className: 'cards-grid' },
-        ...featured.map((f) => buildJobCard(f.job, f.img))
+      el('div', { className: 'h-scroll' },
+        ...featured.map((f) => el('div', { className: 'featured-card-slot' }, buildJobCard(f.job, f.img)))
       )
     ));
   }
 
-  // Categories
+  // 4. Popular Categories (pastel FlowRow chips)
+  const catClasses = ['cat-lavender', 'cat-periwinkle', 'cat-stone', 'cat-sage'];
   root.appendChild(el('section', { className: 'section-stack' },
-    el('div', { className: 'section-header' },
-      el('h2', {}, 'Browse by Category')
+    sectionHeader(
+      'Popular Categories',
+      'Jump directly into the sectors hiring internationally',
+      'All jobs',
+      () => navigate('jobs')
     ),
     el('div', { className: 'chips' },
-      ...POPULAR_CATEGORIES.map((cat) => el('button', {
+      ...POPULAR_CATEGORIES.map((cat, idx) => el('button', {
         type: 'button',
-        className: 'chip',
+        className: `cat-chip ${catClasses[idx % 4]}`,
         onClick: () => {
           state.filters = { q: '', country: 'All', category: cat, visaOnly: false, savedOnly: false };
           state.page = 1;
@@ -495,43 +596,150 @@ function renderHome(root) {
     )
   ));
 
-  // Top Destinations with real counts
-  root.appendChild(el('section', { className: 'section-stack' },
-    el('div', { className: 'section-header' },
-      el('div', {}, el('h2', {}, 'Top Destinations'), el('p', {}, 'Explore open roles by country'))
+  // 5. Visa Sponsorship Roles (top 3)
+  const visaRoles = state.jobs.filter(isVisaSponsoredJob).slice(0, 3);
+  if (visaRoles.length > 0) {
+    root.appendChild(el('section', { className: 'section-stack' },
+      sectionHeader(
+        'Visa Sponsorship Roles',
+        'Roles noting confirmed or eligibility-based sponsorship',
+        'Filter',
+        () => {
+          state.filters = { q: '', country: 'All', category: 'All', visaOnly: true, savedOnly: false };
+          state.page = 1;
+          navigate('jobs');
+        }
+      ),
+      el('div', { className: 'cards-stack' }, ...visaRoles.map((j) => buildJobCard(j)))
+    ));
+  }
+
+  // 6. Healthcare & Nursing (top 2)
+  const healthcareRoles = state.jobs
+    .filter((j) => /nurs|caregiv|healthcare|medical|clinical/i.test(`${j.category || ''} ${j.title || ''}`))
+    .slice(0, 2);
+  if (healthcareRoles.length > 0) {
+    root.appendChild(el('section', { className: 'section-stack' },
+      sectionHeader(
+        'Healthcare & Nursing',
+        'Nurses, caregivers, and clinical support roles abroad',
+        'See all',
+        () => {
+          state.filters = { q: '', country: 'All', category: 'Nursing and Caregiving', visaOnly: false, savedOnly: false };
+          state.page = 1;
+          navigate('jobs');
+        }
+      ),
+      el('div', { className: 'cards-stack' }, ...healthcareRoles.map((j) => buildJobCard(j)))
+    ));
+  }
+
+  // 7. Official Global Scholarships Preview Card
+  root.appendChild(el('section', { className: 'scholarship-preview' },
+    el('div', { className: 'scholarship-preview-head' },
+      schoolIcon(),
+      el('h2', {}, 'Official Global Scholarships')
     ),
-    el('div', { className: 'dest-grid' },
-      ...DESTINATIONS.map((d) => {
-        const count = state.countryCounts[d.name];
-        return el('button', {
-          type: 'button',
-          className: 'dest-card',
-          onClick: () => {
-            state.filters = { q: '', country: d.name, category: 'All', visaOnly: false, savedOnly: false };
-            state.page = 1;
-            navigate('jobs');
-          },
+    el('p', { className: 'scholarship-preview-desc' },
+      `Explore ${SCHOLARSHIPS.length} verified government and foundation funding portals including Chevening, Commonwealth, DAAD, Fulbright & Erasmus Mundus.`
+    ),
+    ...SCHOLARSHIPS.slice(0, 2).map((s) => {
+      const href = safeUrl(s.url);
+      return el('a', {
+        className: 'scholarship-mini',
+        href: href || '/scholarships',
+        target: href ? '_blank' : false,
+        rel: href ? 'noopener noreferrer' : false,
+      },
+        el('div', {},
+          el('strong', {}, s.title),
+          el('span', {}, `${s.country} • ${s.funding}`)
+        ),
+        el('span', { className: 'scholarship-mini-arrow', 'aria-hidden': 'true' }, '→')
+      );
+    }),
+    el('button', {
+      type: 'button',
+      className: 'text-link-btn',
+      style: 'align-self:flex-start;color:var(--ink);',
+      onClick: () => navigate('scholarships'),
+    }, 'Browse all scholarships')
+  ));
+
+  // 8. Top Hiring Destinations (horizontal carousel with sector notes)
+  root.appendChild(el('section', { className: 'section-stack' },
+    sectionHeader('Top Hiring Destinations', 'Tap a country to browse open vacancies'),
+    el('div', { className: 'h-scroll' },
+      ...DESTINATIONS.map((d) => el('button', {
+        type: 'button',
+        className: 'dest-card',
+        onClick: () => {
+          state.filters = { q: '', country: d.name, category: 'All', visaOnly: false, savedOnly: false };
+          state.page = 1;
+          navigate('jobs');
         },
-          el('span', { className: 'dest-flag', 'aria-hidden': 'true' }, d.flag),
-          el('span', { className: 'dest-info' },
-            el('strong', {}, d.name),
-            el('span', {}, state.loading ? 'Loading…' : (count ? `${count} open roles` : 'View jobs'))
-          )
-        );
-      })
+      },
+        el('span', { className: 'dest-flag', 'aria-hidden': 'true' }, d.flag),
+        el('strong', {}, d.name),
+        el('span', {}, d.note)
+      ))
     )
   ));
 
-  // Visa teaser
-  root.appendChild(el('section', { className: 'visa-card' },
-    el('div', { className: 'visa-card-body' },
-      el('h2', { style: 'font-size:22px;' }, 'Work Visa & Relocation Guide'),
-      el('p', { className: 'muted' }, 'Step-by-step pathways and official government portals for 8 popular hiring destinations.'),
-      el('button', { type: 'button', className: 'btn btn-dark', style: 'align-self:flex-start;', onClick: () => navigate('visa') }, 'Open Visa Guide')
-    ),
-    el('img', { src: '/images/visa_journey.jpg', alt: 'Passport and relocation travel guide' })
+  // 9. Work Visas & Relocation Guide Teaser Card
+  root.appendChild(el('button', {
+    type: 'button',
+    className: 'visa-teaser',
+    onClick: () => navigate('visa'),
+  },
+    el('img', { src: '/images/visa_journey.jpg', alt: 'Passport and international travel documents' }),
+    el('div', { className: 'visa-teaser-body' },
+      el('div', { className: 'visa-teaser-title' },
+        globeIcon(),
+        el('h2', {}, 'Work Visas & Relocation Guide')
+      ),
+      el('p', { className: 'muted' }, 'Country-specific pathways, required documents checklist, and official government links for 8 major destinations.'),
+      el('span', { className: 'visa-teaser-cta' }, 'Open visa guide →')
+    )
   ));
 
+  // 10. How It Works (4 Steps)
+  root.appendChild(el('section', { className: 'how-card' },
+    el('h2', {}, 'How It Works'),
+    el('div', { className: 'how-steps' },
+      ...[
+        ['01', 'Explore verified international jobs & filter by destination or sponsorship.'],
+        ['02', 'Save opportunities you like and prepare your updated CV and documents.'],
+        ['03', 'Apply directly to vacancies and track submission statuses.'],
+        ['04', 'Review official embassy links and prepare your travel with our visa guide.'],
+      ].map(([step, desc]) => el('div', { className: 'how-step' },
+        el('span', { className: 'how-badge' }, step),
+        el('p', {}, desc)
+      ))
+    )
+  ));
+
+  // 11. Hiring Global Talent? Dark Callout Card
+  root.appendChild(el('section', { className: 'hirer-callout' },
+    el('div', { className: 'hirer-callout-head' },
+      verifiedIcon(20),
+      el('h2', {}, 'Hiring Global Talent?')
+    ),
+    el('p', {}, `Register your organization on ${APP_NAME} or send our recruitment desk a hiring enquiry.`),
+    el('div', { className: 'hirer-callout-actions' },
+      el('button', {
+        type: 'button',
+        className: 'btn btn-primary',
+        onClick: () => { state.employerSubmitted = false; navigate('employer'); },
+      }, 'Employer Portal'),
+      el('a', {
+        className: 'btn btn-outline-light',
+        href: `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(`${APP_NAME} – Hiring Enquiry`)}`,
+      }, 'Send Enquiry')
+    )
+  ));
+
+  // 12. Need Assistance? Contact & Share Card
   root.appendChild(buildContactCard());
 }
 
@@ -943,14 +1151,16 @@ async function init() {
     const counts = {};
     const companies = new Set();
     let visa = 0;
+    let casual = 0;
     for (const j of jobs) {
       if (j.destinationCountry) {
         countries.add(j.destinationCountry);
         counts[j.destinationCountry] = (counts[j.destinationCountry] || 0) + 1;
       }
       if (j.companyName) companies.add(String(j.companyName).toLowerCase());
-      if (j.visaSponsorship || j.sponsorshipStatus === 'confirmed' || j.sponsorshipStatus === 'subject_to_eligibility') {
-        visa++;
+      if (isVisaSponsoredJob(j)) visa++;
+      if (/clean|driver|warehouse|factory|security|cook|chef|hotel|trade|labour|casual|entry/i.test(`${j.category || ''} ${j.title || ''} ${j.employmentType || ''}`)) {
+        casual++;
       }
     }
     state.countryCounts = counts;
@@ -959,6 +1169,7 @@ async function init() {
       totalCountries: countries.size,
       totalCompanies: companies.size,
       totalVisa: visa,
+      totalCasual: casual,
     };
   } catch (err) {
     console.warn('Could not load jobs-seed.json:', err);
