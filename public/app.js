@@ -220,6 +220,7 @@ const state = {
   loading: true,
   authChecking: true,
   authBusy: false,
+  authGeneration: 0,
   pendingRoute: null,
   pendingPortalTab: null,
   filters: { q: '', country: 'All', group: 'All' },
@@ -297,18 +298,39 @@ function isProtectedRoute(route) {
   return route === 'portal' || route === 'payment';
 }
 
+function ensureSafeStateArrays() {
+  if (!Array.isArray(state.jobs)) state.jobs = [];
+  if (!Array.isArray(state.countries)) state.countries = DEFAULT_COUNTRIES.slice();
+  if (!Array.isArray(state.savedIds)) state.savedIds = [];
+  if (!Array.isArray(state.applications)) state.applications = [];
+  if (!Array.isArray(state.appRecords)) state.appRecords = [];
+  if (!Array.isArray(state.submissions)) state.submissions = [];
+  if (!Array.isArray(state.notifications)) state.notifications = defaultNotifs.slice();
+  if (!state.payment || typeof state.payment !== 'object') {
+    state.payment = { status: 'pending', paidAt: null, method: null, reference: null, currency: 'USD', amountLocal: null };
+  }
+  if (!state.paymentConfig || typeof state.paymentConfig !== 'object') {
+    state.paymentConfig = { feeUsd: AGENCY_FEE_USD, feeKes: 1295, mpesaStkEnabled: false, tillNumber: '', telegramConfigured: false, loaded: false };
+  }
+}
+
 function extractAuthenticatedUser(payload) {
   if (!payload || typeof payload !== 'object') return null;
-  const candidate = payload.user && typeof payload.user === 'object' ? payload.user : payload;
+  const candidate =
+    (payload.user && typeof payload.user === 'object' ? payload.user : null) ||
+    (payload.data && payload.data.user && typeof payload.data.user === 'object' ? payload.data.user : null) ||
+    (payload.profile && typeof payload.profile === 'object' ? payload.profile : null) ||
+    (payload.account && typeof payload.account === 'object' ? payload.account : null) ||
+    payload;
   if (!candidate || typeof candidate !== 'object') return null;
-  if (candidate.authenticated === false) return null;
+  if (candidate.authenticated === false || payload.authenticated === false) return null;
   const email = String(candidate.email || '').trim().toLowerCase();
   const id = candidate.id || candidate.userId || candidate._id || '';
   if (!email && !id) return null;
   const rawName = String(candidate.fullName || candidate.name || '').trim();
   const derivedName = rawName || (email ? email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'Member');
   const country = String(candidate.country || 'Kenya').trim() || 'Kenya';
-  const dialCode = String(candidate.dialCode || getDialCode(country)).trim();
+  const dialCode = String(candidate.dialCode || getDialCode(country)).trim() || '+254';
   const phone = String(candidate.phone || '').trim();
   return {
     ...candidate,
@@ -316,7 +338,7 @@ function extractAuthenticatedUser(payload) {
     email,
     role: candidate.role === 'hirer' ? 'hirer' : 'job_seeker',
     fullName: derivedName,
-    firstName: String(candidate.firstName || derivedName.split(/\s+/)[0] || 'there').trim(),
+    firstName: String(candidate.firstName || derivedName.split(/\s+/)[0] || 'there').trim() || 'there',
     country,
     dialCode,
     phone,
@@ -324,25 +346,83 @@ function extractAuthenticatedUser(payload) {
 }
 
 function applyAuthenticatedUser(user) {
-  state.user = user;
-  state.profileCountry = user.country || 'Kenya';
-  state.paymentCountry = user.country || 'Kenya';
-  state.authCountry = user.country || 'Kenya';
-  if (isKenyaCountry(user.country, user.dialCode) && user.phone) {
-    state.mpesaPhone = user.phone;
+  ensureSafeStateArrays();
+  if (!user || typeof user !== 'object') return;
+  const normalized = extractAuthenticatedUser(user) || {
+    ...user,
+    id: user.id || user.email || 'member',
+    email: String(user.email || '').trim().toLowerCase(),
+    role: user.role === 'hirer' ? 'hirer' : 'job_seeker',
+    fullName: String(user.fullName || user.name || 'Member').trim() || 'Member',
+    firstName: String(user.firstName || 'there').trim() || 'there',
+    country: String(user.country || 'Kenya').trim() || 'Kenya',
+    dialCode: String(user.dialCode || getDialCode(user.country || 'Kenya')).trim() || '+254',
+    phone: String(user.phone || '').trim(),
+  };
+  state.user = normalized;
+  state.profileCountry = normalized.country || 'Kenya';
+  state.paymentCountry = normalized.country || 'Kenya';
+  state.authCountry = normalized.country || 'Kenya';
+  if (isKenyaCountry(normalized.country, normalized.dialCode) && normalized.phone) {
+    state.mpesaPhone = normalized.phone;
   }
-  if (user.payment && typeof user.payment === 'object' && user.payment.status) {
-    state.payment = user.payment;
+  if (normalized.payment && typeof normalized.payment === 'object' && normalized.payment.status) {
+    state.payment = normalized.payment;
     saveJson(PAYMENT_KEY, state.payment);
   }
 }
 
 function clearAuthenticatedUser() {
+  state.authGeneration += 1;
   state.user = null;
   try { localStorage.removeItem(USER_KEY); } catch { /* ignore */ }
 }
 
+async function revalidateSessionAfterAuth() {
+  const gen = state.authGeneration;
+  try {
+    const res = await fetch('/api/auth/me', {
+      method: 'GET',
+      credentials: 'include',
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+    });
+    if (gen !== state.authGeneration) return;
+    if (res.status === 401 || res.status === 403) {
+      clearAuthenticatedUser();
+      state.authError = 'Your session expired. Please sign in again.';
+      state.route = 'auth';
+      state.authMode = 'signin';
+      if (window.location.pathname !== '/auth') {
+        window.history.replaceState({}, '', '/auth');
+      }
+      updateChrome();
+      render();
+      return;
+    }
+    if (!res.ok) return;
+    const data = await res.json().catch(() => null);
+    if (gen !== state.authGeneration) return;
+    const verified = extractAuthenticatedUser(data);
+    if (!verified) return;
+    const prev = state.user;
+    const changed = !prev ||
+      prev.email !== verified.email ||
+      prev.fullName !== verified.fullName ||
+      prev.role !== verified.role ||
+      prev.country !== verified.country ||
+      prev.phone !== verified.phone ||
+      prev.payment?.status !== verified.payment?.status;
+    applyAuthenticatedUser(verified);
+    updateChrome();
+    if (changed) render();
+  } catch {
+    // Do not wipe a fresh login on a transient network hiccup during background re-check
+  }
+}
+
 async function verifySession() {
+  const gen = state.authGeneration;
   state.authChecking = true;
   if (isProtectedRoute(state.route)) {
     render();
@@ -354,10 +434,12 @@ async function verifySession() {
       cache: 'no-store',
       headers: { Accept: 'application/json' },
     });
+    if (gen !== state.authGeneration) return;
     if (!res.ok) {
       clearAuthenticatedUser();
     } else {
       const data = await res.json().catch(() => null);
+      if (gen !== state.authGeneration) return;
       const verified = extractAuthenticatedUser(data);
       if (verified) {
         applyAuthenticatedUser(verified);
@@ -366,12 +448,14 @@ async function verifySession() {
       }
     }
   } catch {
+    if (gen !== state.authGeneration) return;
     // Strictly unauthenticated on network error — never fall back to localStorage/guest
     clearAuthenticatedUser();
   } finally {
     state.authChecking = false;
   }
 
+  if (gen !== state.authGeneration && !state.user) return;
   if (state.user) {
     if (state.route === 'home' || state.route === 'auth') {
       goToOwnHome(false);
@@ -421,6 +505,7 @@ function toggleMobileMenu() {
 }
 
 function updateChrome() {
+  ensureSafeStateArrays();
   const signedIn = Boolean(state.user);
   const portal = isPortalLayout();
   document.body.classList.toggle('portal-mode', portal);
@@ -445,7 +530,7 @@ function updateChrome() {
 
   const bell = document.getElementById('notifBellBtn');
   const badge = document.getElementById('notifBadge');
-  const unread = state.notifications.filter((n) => !n.read).length;
+  const unread = state.notifications.filter((n) => n && !n.read).length;
   if (bell) bell.hidden = !signedIn;
   if (badge) {
     badge.hidden = unread === 0;
@@ -734,17 +819,19 @@ function createHeroBackdropSvg() {
 
 function toast(message) {
   const t = document.getElementById('toastRoot');
-  t.textContent = message;
+  if (!t) return;
+  t.textContent = String(message || '');
   t.hidden = false;
   clearTimeout(window.__toastTimer);
   window.__toastTimer = setTimeout(() => { t.hidden = true; }, 3000);
 }
 
 function addNotification(title, message) {
+  ensureSafeStateArrays();
   state.notifications.unshift({
     id: `n_${Date.now()}`,
-    title,
-    message,
+    title: String(title || 'Update'),
+    message: String(message || ''),
     read: false,
     time: 'Just now',
   });
@@ -1266,11 +1353,13 @@ function openJobDrawer(job) {
 }
 
 function buildJobRow(job) {
+  if (!job || typeof job !== 'object') return null;
+  ensureSafeStateArrays();
   const salary = cleanSalary(job.salaryLabel);
   const jobType = formatJobType(job);
   const applied = state.applications.includes(job.id);
-  const locationText = [job.city, job.destinationCountry].filter(Boolean).join(', ') || job.location || 'International';
-  const sub = [job.companyName, locationText].filter(Boolean).join(' · ');
+  const locationText = [job.city, getJobCountry(job)].filter(Boolean).join(', ') || job.location || 'International';
+  const sub = [getJobCompany(job), locationText].filter(Boolean).join(' · ');
 
   return el('button', {
     type: 'button',
@@ -1503,7 +1592,9 @@ function renderHome(root) {
 }
 
 function renderPortalHome(root) {
-  const firstName = state.user?.firstName || 'there';
+  ensureSafeStateArrays();
+  const user = state.user || {};
+  const firstName = String(user.firstName || (user.fullName || '').split(/\s+/)[0] || 'there').trim() || 'there';
   const wrap = el('div', { className: 'portal-wrap' });
 
   const sectionHeading = el('h2', { id: 'portalSectionTitle' }, 'Top opportunities');
@@ -1656,7 +1747,7 @@ function renderPortalHome(root) {
       el('span', { className: 'portal-tile-icon' }, briefcaseIconFilled(24)),
       el('div', { className: 'portal-tile-text' },
         el('strong', {}, 'My Applications'),
-        el('span', {}, `${state.applications.length} submitted`)
+        el('span', {}, `${Array.isArray(state.applications) ? state.applications.length : 0} submitted`)
       ),
       el('span', { className: 'portal-tile-chevron', 'aria-hidden': 'true' }, chevronRightIcon(14))
     ),
@@ -1714,21 +1805,23 @@ function renderPortalProfile(root) {
     return;
   }
 
-  const activeCountry = state.profileCountry || state.user.country || 'Kenya';
+  ensureSafeStateArrays();
+  const activeCountry = state.profileCountry || state.user?.country || 'Kenya';
   const activeDial = getDialCode(activeCountry);
-  const cvMeta = state.user.cvMeta || null;
+  const cvMeta = state.user?.cvMeta && typeof state.user.cvMeta === 'object' ? state.user.cvMeta : null;
+  const paymentRef = state.payment?.reference || '';
 
   const feeBannerText = paid
-    ? `Agency fee: Paid (${state.payment.reference || 'Confirmed'})`
+    ? `Agency fee: Paid (${paymentRef || 'Confirmed'})`
     : awaitingVerification
-      ? `Payment Status: Verification pending (${state.payment.reference || 'Submitted'})`
+      ? `Payment Status: Verification pending (${paymentRef || 'Submitted'})`
       : `Payment Status: USD ${AGENCY_FEE_USD} fee pending`;
 
   wrap.appendChild(el('section', { className: 'panel' },
     el('div', { className: 'row-wrap', style: 'justify-content:space-between;' },
       el('div', {},
-        el('h1', { style: 'font-size:22px;' }, state.user.fullName || state.user.firstName || 'My Profile'),
-        el('p', { className: 'muted' }, `${state.user.email} · ${state.user.country || 'Kenya'} (${state.user.dialCode || activeDial})`)
+        el('h1', { style: 'font-size:22px;' }, state.user?.fullName || state.user?.firstName || 'My Profile'),
+        el('p', { className: 'muted' }, `${state.user?.email || 'No email'} · ${state.user?.country || 'Kenya'} (${state.user?.dialCode || activeDial})`)
       ),
       el('button', {
         type: 'button',
@@ -1992,8 +2085,9 @@ function renderPortalProfile(root) {
       : null
   ));
 
-  const appliedJobs = state.jobs.filter((j) => state.applications.includes(j.id));
-  const extraRecords = state.appRecords.filter((r) => r.type !== 'job' && state.applications.includes(r.id));
+  ensureSafeStateArrays();
+  const appliedJobs = state.jobs.filter((j) => j && state.applications.includes(j.id));
+  const extraRecords = state.appRecords.filter((r) => r && r.type !== 'job' && state.applications.includes(r.id));
   const totalApps = appliedJobs.length + extraRecords.length;
   wrap.appendChild(el('section', { className: 'stack' },
     el('h2', { style: 'font-size:17px;' }, `My Applications (${totalApps})`),
@@ -2002,8 +2096,8 @@ function renderPortalProfile(root) {
       : el('div', { className: 'job-list' },
           ...extraRecords.map((rec) => el('div', { className: 'job-row', style: 'cursor:default;' },
             el('div', { className: 'job-row-main' },
-              el('div', { className: 'job-row-title' }, rec.title),
-              el('div', { className: 'job-row-sub' }, `${rec.provider} · ${rec.country}`)
+              el('div', { className: 'job-row-title' }, rec.title || 'Application'),
+              el('div', { className: 'job-row-sub' }, `${rec.provider || APP_NAME} · ${rec.country || 'International'}`)
             ),
             el('div', { className: 'job-row-side' },
               el('span', { className: 'job-row-type' }, rec.type === 'scholarship' ? 'Scholarship' : 'Visa'),
@@ -2014,7 +2108,7 @@ function renderPortalProfile(root) {
         )
   ));
 
-  const savedJobs = state.jobs.filter((j) => state.savedIds.includes(j.id));
+  const savedJobs = state.jobs.filter((j) => j && state.savedIds.includes(j.id));
   wrap.appendChild(el('section', { className: 'stack' },
     el('h2', { style: 'font-size:17px;' }, `Saved Roles (${savedJobs.length})`),
     savedJobs.length === 0
@@ -2026,11 +2120,24 @@ function renderPortalProfile(root) {
 }
 
 function renderPortal(root) {
-  if (state.portalTab === 'jobs') renderJobBrowser(root, false);
-  else if (state.portalTab === 'scholarships') renderScholarships(root);
-  else if (state.portalTab === 'visa') renderVisa(root);
-  else if (state.portalTab === 'profile') renderPortalProfile(root);
-  else renderPortalHome(root);
+  try {
+    ensureSafeStateArrays();
+    if (state.authChecking) {
+      renderSessionChecking(root);
+      return;
+    }
+    if (!state.user) {
+      renderAuth(root);
+      return;
+    }
+    if (state.portalTab === 'jobs') renderJobBrowser(root, false);
+    else if (state.portalTab === 'scholarships') renderScholarships(root);
+    else if (state.portalTab === 'visa') renderVisa(root);
+    else if (state.portalTab === 'profile') renderPortalProfile(root);
+    else renderPortalHome(root);
+  } catch (err) {
+    renderErrorBoundary(root, err, 'Dashboard Error');
+  }
 }
 
 function renderAuth(root) {
@@ -2109,6 +2216,7 @@ function renderAuth(root) {
         state.authError = '';
         render();
 
+        let verified = null;
         try {
           const endpoint = isReg ? '/api/auth/register' : '/api/auth/login';
           const payload = isReg
@@ -2127,13 +2235,13 @@ function renderAuth(root) {
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok) {
-            state.authError = data.error || data.message || (isReg ? 'Could not create your account. Please try again.' : 'Invalid email or password.');
+            state.authError = data?.error || data?.message || (isReg ? 'Could not create your account. Please try again.' : 'Invalid email or password.');
             return;
           }
 
-          let verified = extractAuthenticatedUser(data);
+          verified = extractAuthenticatedUser(data);
           if (!verified) {
-            // Confirm server session cookie via /api/auth/me
+            // Confirm server session cookie via /api/auth/me when auth response omits user object
             const meRes = await fetch('/api/auth/me', {
               method: 'GET',
               credentials: 'include',
@@ -2150,10 +2258,22 @@ function renderAuth(root) {
             state.authError = 'Session could not be verified. Please sign in again.';
             return;
           }
+        } catch {
+          state.authError = 'Unable to reach the authentication server right now. Please try again.';
+          return;
+        } finally {
+          state.authBusy = false;
+          if (!verified) render();
+        }
 
+        // Separate post-auth hydration & navigation from network try/catch so UI errors surface visibly
+        try {
+          state.authGeneration += 1;
+          state.authChecking = false;
           applyAuthenticatedUser(verified);
           state.authError = '';
-          toast(`Welcome, ${verified.firstName}!`);
+          updateChrome();
+          toast(`Welcome, ${state.user?.firstName || 'there'}!`);
 
           const pendingTarget = getPendingApplyItem();
           const targetRoute = state.pendingRoute;
@@ -2177,12 +2297,13 @@ function renderAuth(root) {
           } else {
             goToOwnHome();
           }
-        } catch {
-          state.authError = 'Unable to reach the authentication server right now. Please try again.';
-        } finally {
-          state.authBusy = false;
-          if (!state.user) render();
+        } catch (uiErr) {
+          const appRoot = document.getElementById('app');
+          if (appRoot) renderErrorBoundary(appRoot, uiErr, 'Dashboard Error');
         }
+
+        // Re-check /api/auth/me with credentials: 'include' to stay synced with server cookie state
+        revalidateSessionAfterAuth();
       },
     },
       isReg
@@ -2767,48 +2888,127 @@ function renderAdmin(root) {
 }
 
 function renderSessionChecking(root) {
-  root.appendChild(el('section', { className: 'session-check-card', role: 'status', 'aria-live': 'polite' },
-    el('h1', { style: 'font-size:20px;' }, 'Checking session…'),
-    el('p', { className: 'muted' }, 'Verifying your TimeStamp Careers account before opening this page.')
-  ));
+  root.replaceChildren(
+    el('section', { className: 'session-check-card', role: 'status', 'aria-live': 'polite' },
+      el('div', { className: 'session-spinner', 'aria-hidden': 'true' }),
+      el('h1', { style: 'font-size:20px;' }, 'Checking session…'),
+      el('p', { className: 'muted' }, 'Verifying your TimeStamp Careers account before opening this page.')
+    )
+  );
+}
+
+function renderErrorBoundary(root, err, label = 'Application Error') {
+  const target = root || document.getElementById('app');
+  if (!target) return;
+  const rawMessage = err && typeof err === 'object'
+    ? (err.message || String(err))
+    : String(err || 'An unexpected rendering error occurred.');
+  const stackLine = err && typeof err === 'object' && typeof err.stack === 'string'
+    ? err.stack.split('\n').slice(0, 3).join('\n')
+    : '';
+  const detailText = stackLine && !stackLine.includes(rawMessage)
+    ? `${rawMessage}\n${stackLine}`
+    : (stackLine || rawMessage);
+
+  console.error(`[${label}]`, err);
+
+  target.replaceChildren(
+    el('section', { className: 'error-boundary-card', role: 'alert' },
+      el('h1', {}, label),
+      el('p', { className: 'muted' }, 'Something prevented this view from displaying. Your account data is safe.'),
+      el('pre', { className: 'error-boundary-detail' }, detailText),
+      el('div', { className: 'error-boundary-actions' },
+        el('button', {
+          type: 'button',
+          className: 'btn btn-primary',
+          onClick: () => window.location.reload(),
+        }, 'Reload'),
+        el('button', {
+          type: 'button',
+          className: 'btn btn-outline',
+          onClick: () => {
+            state.authError = '';
+            state.authBusy = false;
+            state.authMode = 'signin';
+            state.route = 'auth';
+            if (window.location.pathname !== '/auth') {
+              window.history.replaceState({}, '', '/auth');
+            }
+            updateChrome();
+            render();
+          },
+        }, 'Return to Sign In')
+      )
+    )
+  );
 }
 
 function render() {
   const root = document.getElementById('app');
-  root.replaceChildren();
-  updateChrome();
+  if (!root) return;
 
-  // Never flash protected portal UI before /api/auth/me confirms an authenticated session
-  if (isProtectedRoute(state.route)) {
-    if (state.authChecking) {
-      renderSessionChecking(root);
-      return;
-    }
-    if (!state.user) {
-      state.pendingRoute = state.route;
-      state.pendingPortalTab = state.route === 'portal' ? state.portalTab : null;
-      state.route = 'auth';
-      state.authMode = 'signin';
-      if (window.location.pathname !== '/auth') {
-        window.history.replaceState({}, '', '/auth');
+  try {
+    ensureSafeStateArrays();
+    root.replaceChildren();
+    updateChrome();
+
+    // Never flash protected portal UI before /api/auth/me confirms an authenticated session
+    if (isProtectedRoute(state.route)) {
+      if (state.authChecking) {
+        renderSessionChecking(root);
+        return;
       }
-      updateChrome();
-      renderAuth(root);
-      return;
+      if (!state.user) {
+        state.pendingRoute = state.route;
+        state.pendingPortalTab = state.route === 'portal' ? state.portalTab : null;
+        state.route = 'auth';
+        state.authMode = 'signin';
+        if (window.location.pathname !== '/auth') {
+          window.history.replaceState({}, '', '/auth');
+        }
+        updateChrome();
+        renderAuth(root);
+        return;
+      }
     }
-  }
 
-  if (state.route === 'portal') renderPortal(root);
-  else if (state.route === 'auth') renderAuth(root);
-  else if (state.route === 'payment') renderPayment(root);
-  else if (state.route === 'employer') renderEmployer(root);
-  else if (state.route === 'scholarships') renderScholarships(root);
-  else if (state.route === 'visa') renderVisa(root);
-  else if (state.route === 'admin') renderAdmin(root);
-  else renderHome(root);
+    if (state.route === 'portal') renderPortal(root);
+    else if (state.route === 'auth') renderAuth(root);
+    else if (state.route === 'payment') renderPayment(root);
+    else if (state.route === 'employer') renderEmployer(root);
+    else if (state.route === 'scholarships') renderScholarships(root);
+    else if (state.route === 'visa') renderVisa(root);
+    else if (state.route === 'admin') renderAdmin(root);
+    else renderHome(root);
+
+    // Guarantee #app is never left blank white under any circumstance
+    if (root.childNodes.length === 0) {
+      if (state.authChecking) renderSessionChecking(root);
+      else if (!state.user) renderAuth(root);
+      else renderErrorBoundary(root, new Error(`Empty view rendered for route "${state.route}" (${state.portalTab}).`), 'View Error');
+    }
+  } catch (err) {
+    renderErrorBoundary(root, err, 'Application Error');
+  }
 }
 
 async function init() {
+  ensureSafeStateArrays();
+
+  window.addEventListener('error', (event) => {
+    const appRoot = document.getElementById('app');
+    if (appRoot && appRoot.childNodes.length === 0) {
+      renderErrorBoundary(appRoot, event.error || event.message || 'Uncaught script error', 'Application Error');
+    }
+  });
+
+  window.addEventListener('unhandledrejection', (event) => {
+    const appRoot = document.getElementById('app');
+    if (appRoot && appRoot.childNodes.length === 0) {
+      renderErrorBoundary(appRoot, event.reason || 'Unhandled promise rejection', 'Application Error');
+    }
+  });
+
   document.querySelectorAll('[data-nav]').forEach((node) => {
     node.addEventListener('click', (e) => {
       e.preventDefault();

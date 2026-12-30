@@ -237,7 +237,7 @@ a:hover { text-decoration: underline; }
   align-items: center;
   gap: 6px;
 }
-.header-auth-actions[hidden] { display: none; }
+.header-auth-actions[hidden] { display: none !important; }
 
 .header-btn-ghost,
 .header-btn-solid {
@@ -1204,6 +1204,13 @@ a:hover { text-decoration: underline; }
   padding: 6px 4px calc(0px + env(safe-area-inset-bottom));
   backdrop-filter: blur(8px);
 }
+.bottom-nav[hidden],
+.nav-desktop[hidden],
+.menu-toggle[hidden],
+.notif-btn[hidden],
+.notif-badge[hidden] {
+  display: none !important;
+}
 
 .bottom-nav-item {
   position: relative;
@@ -1757,6 +1764,61 @@ a:hover { text-decoration: underline; }
   flex-direction: column;
   align-items: center;
   gap: 10px;
+}
+
+.session-spinner {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 3px solid var(--sky-soft);
+  border-top-color: var(--royal);
+  animation: tsc-spin 0.8s linear infinite;
+}
+
+@keyframes tsc-spin {
+  to { transform: rotate(360deg); }
+}
+
+.error-boundary-card {
+  max-width: 520px;
+  width: 100%;
+  margin: 36px auto;
+  padding: 28px 24px;
+  border-radius: 22px;
+  border: 1px solid #FECACA;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.error-boundary-card h1 {
+  font-size: 21px;
+  color: #991B1B;
+}
+
+.error-boundary-detail {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #FEE2E2;
+  background: #FEF2F2;
+  color: #7F1D1D;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-x: auto;
+  max-height: 180px;
+  margin: 0;
+}
+
+.error-boundary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
 }
 
 .empty-state-actions {
