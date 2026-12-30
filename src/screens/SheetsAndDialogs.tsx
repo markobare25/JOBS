@@ -19,13 +19,8 @@ import {
   getSponsorshipBadge,
 } from '../data/jobFormatting';
 import { shareJob } from '../lib/externalActions';
-import { signInWithGooglePopup } from '../lib/firebase';
-import {
-  GoogleSignInButton,
-  PillTag,
-  SimpleSelectField,
-  TextField,
-} from '../components/Common';
+import { PillTag, SimpleSelectField, TextField } from '../components/Common';
+import { AuthScreen } from './AuthScreen';
 import {
   SponsorshipTone,
   type HiringEnquiryRecord,
@@ -57,18 +52,18 @@ function BottomSheetModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#242124]/45 backdrop-blur-[2px] p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#071E46]/45 backdrop-blur-[2px] p-0 sm:p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label={title}
     >
       <div
-        className="w-full max-w-[600px] max-h-[90vh] bg-white rounded-t-[28px] sm:rounded-[28px] overflow-hidden flex flex-col shadow-xl"
+        className="w-full max-w-[600px] max-h-[90vh] bg-white rounded-t-[26px] sm:rounded-[26px] overflow-hidden flex flex-col shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex justify-center pt-2.5 pb-1 sm:hidden">
-          <div className="w-10 h-1 rounded-full bg-[#EBE2E2]" />
+          <div className="w-10 h-1 rounded-full bg-[#DCE6F5]" />
         </div>
         <div className="overflow-y-auto px-5 py-4 space-y-3">{children}</div>
       </div>
@@ -104,31 +99,33 @@ export function JobDetailSheet({
 
   const sponsorshipClass =
     badge.tone === SponsorshipTone.CONFIRMED
-      ? { bg: 'bg-[#E9EED8]', text: 'text-[#354624]' }
+      ? { bg: 'bg-[#E8F5EE]', text: 'text-[#146C43]' }
       : badge.tone === SponsorshipTone.ELIGIBLE
-        ? { bg: 'bg-[#DDE0F2]', text: 'text-[#3E456B]' }
-        : { bg: 'bg-[#F7F5F5]', text: 'text-[#777078]' };
+        ? { bg: 'bg-[#EEF4FF]', text: 'text-[#1250D8]' }
+        : { bg: 'bg-[#F4F7FC]', text: 'text-[#5B6B84]' };
 
   return (
     <BottomSheetModal onClose={onDismiss} title={job.title}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-0.5">
-          <h2 className="font-display text-[20px] font-bold text-[#242124] leading-[26px]">
+          <h2 className="font-display text-[20px] font-extrabold text-[#071E46] leading-[26px]">
             {job.title}
           </h2>
-          <div className="flex items-center gap-1.5 text-[14px] text-[#777078]">
+          <div className="flex items-center gap-1.5 text-[14px] text-[#5B6B84]">
             <span>{job.companyName}</span>
             {job.verifiedEmployer && (
-              <BadgeCheck size={16} className="text-[#A94F68] shrink-0" aria-label="Verified" />
+              <BadgeCheck size={16} className="text-[#1250D8] shrink-0" aria-label="Verified" />
             )}
           </div>
         </div>
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
-            onClick={() => void shareJob(job.title, job.companyName, job.destinationCountry, onNotice)}
+            onClick={() =>
+              void shareJob(job.title, job.companyName, job.destinationCountry, onNotice)
+            }
             aria-label="Share job"
-            className="w-9 h-9 rounded-full hover:bg-[#FCF9FA] flex items-center justify-center text-[#A94F68] cursor-pointer"
+            className="w-9 h-9 rounded-full hover:bg-[#F4F7FC] flex items-center justify-center text-[#1250D8] cursor-pointer"
           >
             <Share2 size={18} />
           </button>
@@ -136,8 +133,8 @@ export function JobDetailSheet({
             type="button"
             onClick={onToggleSave}
             aria-label={isSaved ? 'Remove bookmark' : 'Save job'}
-            className={`w-9 h-9 rounded-full hover:bg-[#FCF9FA] flex items-center justify-center cursor-pointer ${
-              isSaved ? 'text-[#A94F68]' : 'text-[#777078]'
+            className={`w-9 h-9 rounded-full hover:bg-[#F4F7FC] flex items-center justify-center cursor-pointer ${
+              isSaved ? 'text-[#1250D8]' : 'text-[#8B98AC]'
             }`}
           >
             <Bookmark size={18} fill={isSaved ? 'currentColor' : 'none'} />
@@ -146,21 +143,21 @@ export function JobDetailSheet({
             type="button"
             onClick={onDismiss}
             aria-label="Close"
-            className="w-9 h-9 rounded-full hover:bg-[#FCF9FA] flex items-center justify-center text-[#777078] cursor-pointer"
+            className="w-9 h-9 rounded-full hover:bg-[#F4F7FC] flex items-center justify-center text-[#5B6B84] cursor-pointer"
           >
             <X size={18} />
           </button>
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5 text-[14px] text-[#242124]">
-        <MapPin size={16} className="text-[#A94F68] shrink-0" aria-hidden="true" />
+      <div className="flex items-center gap-1.5 text-[14px] text-[#071E46]">
+        <MapPin size={16} className="text-[#1250D8] shrink-0" aria-hidden="true" />
         <span>{job.location || job.destinationCountry}</span>
       </div>
 
       <div className="flex flex-wrap gap-1.5">
-        {salary && <PillTag text={salary} bgClass="bg-[#F1DCE8]" textClass="text-[#A94F68]" />}
-        <PillTag text={job.employmentType} bgClass="bg-[#F7F5F5]" textClass="text-[#242124]" />
+        {salary && <PillTag text={salary} bgClass="bg-[#E8F5EE]" textClass="text-[#146C43]" />}
+        <PillTag text={job.employmentType} bgClass="bg-[#EEF4FF]" textClass="text-[#071E46]" />
         <PillTag
           text={badge.label}
           bgClass={sponsorshipClass.bg}
@@ -169,15 +166,15 @@ export function JobDetailSheet({
       </div>
 
       <div className="space-y-1">
-        <h3 className="font-display text-[15px] font-semibold text-[#242124]">About the Role</h3>
-        <p className="text-[13px] text-[#777078] leading-[20px]">{details.description}</p>
+        <h3 className="font-display text-[15px] font-bold text-[#071E46]">About the Role</h3>
+        <p className="text-[13px] text-[#5B6B84] leading-[20px]">{details.description}</p>
       </div>
 
       <div className="space-y-1">
-        <h3 className="font-display text-[15px] font-semibold text-[#242124]">Key Qualifications</h3>
+        <h3 className="font-display text-[15px] font-bold text-[#071E46]">Key Qualifications</h3>
         <ul className="space-y-1">
           {details.qualifications.map((q) => (
-            <li key={q} className="text-[13px] text-[#242124] leading-[19px]">
+            <li key={q} className="text-[13px] text-[#071E46] leading-[19px]">
               • {q}
             </li>
           ))}
@@ -185,19 +182,19 @@ export function JobDetailSheet({
       </div>
 
       <div className="space-y-1.5">
-        <h3 className="font-display text-[15px] font-semibold text-[#242124]">Skills</h3>
+        <h3 className="font-display text-[15px] font-bold text-[#071E46]">Skills</h3>
         <div className="flex flex-wrap gap-1.5">
           {details.keySkills.map((skill) => (
-            <PillTag key={skill} text={skill} bgClass="bg-[#EBE2E2]" textClass="text-[#242124]" />
+            <PillTag key={skill} text={skill} bgClass="bg-[#EEF4FF]" textClass="text-[#071E46]" />
           ))}
         </div>
       </div>
 
       <div className="space-y-1">
-        <h3 className="font-display text-[15px] font-semibold text-[#242124]">Responsibilities</h3>
+        <h3 className="font-display text-[15px] font-bold text-[#071E46]">Responsibilities</h3>
         <ul className="space-y-1">
           {details.responsibilities.map((r) => (
-            <li key={r} className="text-[13px] text-[#242124] leading-[19px]">
+            <li key={r} className="text-[13px] text-[#071E46] leading-[19px]">
               • {r}
             </li>
           ))}
@@ -221,7 +218,7 @@ export function JobDetailSheet({
           disabled={busy || isApplied}
           onClick={() => onApply(coverNote)}
           data-testid="apply_job_button"
-          className="w-full min-h-[50px] rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white text-[14px] font-bold px-5 py-3 transition-colors disabled:opacity-55 cursor-pointer"
+          className="w-full min-h-[48px] rounded-full bg-[#071E46] hover:bg-[#0D2F6B] text-white text-[14px] font-bold px-5 py-3 transition-colors disabled:opacity-55 cursor-pointer"
         >
           {isApplied ? 'Application Submitted' : 'Apply Now'}
         </button>
@@ -231,7 +228,7 @@ export function JobDetailSheet({
             href={job.sourceUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="w-full min-h-[48px] rounded-full border border-[#D9BFC2] bg-white hover:bg-[#FCF9FA] text-[#242124] text-[14px] font-bold px-5 py-2.5 inline-flex items-center justify-center gap-2 transition-colors"
+            className="w-full min-h-[46px] rounded-full border border-[#C7D7EE] bg-white hover:bg-[#EEF4FF] text-[#071E46] text-[14px] font-bold px-5 py-2.5 inline-flex items-center justify-center gap-2 transition-colors"
           >
             <span>Open Official Source</span>
             <ExternalLink size={16} />
@@ -241,7 +238,7 @@ export function JobDetailSheet({
         <button
           type="button"
           onClick={onReport}
-          className="w-full py-2 text-[13px] font-semibold text-[#777078] hover:text-[#242124] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          className="w-full py-2 text-[13px] font-semibold text-[#5B6B84] hover:text-[#071E46] inline-flex items-center justify-center gap-1.5 cursor-pointer"
         >
           <Flag size={15} />
           <span>Report this listing</span>
@@ -266,18 +263,18 @@ export function ScholarshipDetailSheet({
     <BottomSheetModal onClose={onDismiss} title={scholarship.title}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="font-display text-[20px] font-bold text-[#242124] leading-[26px]">
+          <h2 className="font-display text-[20px] font-extrabold text-[#071E46] leading-[26px]">
             {scholarship.title}
           </h2>
-          <p className="text-[14px] text-[#777078]">{scholarship.provider}</p>
+          <p className="text-[14px] text-[#5B6B84]">{scholarship.provider}</p>
         </div>
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={onToggleSave}
             aria-label={isSaved ? 'Remove bookmark' : 'Save scholarship'}
-            className={`w-9 h-9 rounded-full hover:bg-[#FCF9FA] flex items-center justify-center cursor-pointer ${
-              isSaved ? 'text-[#A94F68]' : 'text-[#777078]'
+            className={`w-9 h-9 rounded-full hover:bg-[#F4F7FC] flex items-center justify-center cursor-pointer ${
+              isSaved ? 'text-[#1250D8]' : 'text-[#8B98AC]'
             }`}
           >
             <Bookmark size={18} fill={isSaved ? 'currentColor' : 'none'} />
@@ -286,7 +283,7 @@ export function ScholarshipDetailSheet({
             type="button"
             onClick={onDismiss}
             aria-label="Close"
-            className="w-9 h-9 rounded-full hover:bg-[#FCF9FA] flex items-center justify-center text-[#777078] cursor-pointer"
+            className="w-9 h-9 rounded-full hover:bg-[#F4F7FC] flex items-center justify-center text-[#5B6B84] cursor-pointer"
           >
             <X size={18} />
           </button>
@@ -294,36 +291,36 @@ export function ScholarshipDetailSheet({
       </div>
 
       <div className="flex flex-wrap gap-1.5">
-        <PillTag text={scholarship.country} bgClass="bg-[#EBE2E2]" textClass="text-[#242124]" />
+        <PillTag text={scholarship.country} bgClass="bg-[#EEF4FF]" textClass="text-[#071E46]" />
         <PillTag
           text={scholarship.fundingType}
-          bgClass="bg-[#E9EED8]"
-          textClass="text-[#354624]"
+          bgClass="bg-[#E8F5EE]"
+          textClass="text-[#146C43]"
         />
         <PillTag
           text={scholarship.qualificationLevel}
-          bgClass="bg-[#DDE0F2]"
-          textClass="text-[#3E456B]"
+          bgClass="bg-[#F1ECFF]"
+          textClass="text-[#5B32C4]"
         />
       </div>
 
       <div className="space-y-1">
-        <h3 className="font-display text-[15px] font-semibold text-[#242124]">Coverage</h3>
-        <p className="text-[13px] text-[#777078] leading-[20px]">{scholarship.coverage}</p>
+        <h3 className="font-display text-[15px] font-bold text-[#071E46]">Coverage</h3>
+        <p className="text-[13px] text-[#5B6B84] leading-[20px]">{scholarship.coverage}</p>
       </div>
 
       <div className="space-y-1">
-        <h3 className="font-display text-[15px] font-semibold text-[#242124]">Eligibility</h3>
-        <p className="text-[13px] text-[#777078] leading-[20px]">{scholarship.eligibility}</p>
+        <h3 className="font-display text-[15px] font-bold text-[#071E46]">Eligibility</h3>
+        <p className="text-[13px] text-[#5B6B84] leading-[20px]">{scholarship.eligibility}</p>
       </div>
 
-      <p className="text-[13px] font-bold text-[#A94F68]">Deadline: {scholarship.deadline}</p>
+      <p className="text-[13px] font-bold text-[#1250D8]">Deadline: {scholarship.deadline}</p>
 
       <a
         href={scholarship.officialUrl}
         target="_blank"
         rel="noopener noreferrer"
-        className="w-full min-h-[50px] rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white text-[14px] font-bold px-5 py-3 inline-flex items-center justify-center gap-2 transition-colors"
+        className="w-full min-h-[48px] rounded-full bg-[#071E46] hover:bg-[#0D2F6B] text-white text-[14px] font-bold px-5 py-3 inline-flex items-center justify-center gap-2 transition-colors"
       >
         <span>Visit Official Portal</span>
         <ExternalLink size={16} />
@@ -356,18 +353,18 @@ export function ReportListingDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#242124]/45 backdrop-blur-[2px] p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#071E46]/45 backdrop-blur-[2px] p-4"
       onClick={onDismiss}
       role="dialog"
       aria-modal="true"
       aria-label="Report Listing"
     >
       <div
-        className="w-full max-w-md bg-white rounded-[24px] p-5 space-y-3 shadow-xl border border-[#EBE2E2]"
+        className="w-full max-w-md bg-white rounded-[24px] p-5 space-y-3 shadow-xl border border-[#E1E8F2]"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="font-display text-[19px] font-bold text-[#242124]">Report Listing</h2>
-        <p className="text-[12px] text-[#777078]">{title}</p>
+        <h2 className="font-display text-[19px] font-bold text-[#071E46]">Report Listing</h2>
+        <p className="text-[12px] text-[#5B6B84]">{title}</p>
         <SimpleSelectField
           label="Reason"
           value={reason}
@@ -385,7 +382,7 @@ export function ReportListingDialog({
           <button
             type="button"
             onClick={onDismiss}
-            className="min-h-[42px] px-4 py-2 rounded-full text-[13px] font-semibold text-[#777078] hover:text-[#242124] cursor-pointer"
+            className="min-h-[42px] px-4 py-2 rounded-full text-[13px] font-semibold text-[#5B6B84] hover:text-[#071E46] cursor-pointer"
           >
             Cancel
           </button>
@@ -393,7 +390,7 @@ export function ReportListingDialog({
             type="button"
             disabled={busy}
             onClick={() => onSubmit(reason, details)}
-            className="min-h-[42px] px-5 py-2 rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white text-[13px] font-bold disabled:opacity-50 cursor-pointer"
+            className="min-h-[42px] px-5 py-2 rounded-full bg-[#071E46] hover:bg-[#0D2F6B] text-white text-[13px] font-bold disabled:opacity-50 cursor-pointer"
           >
             Submit Report
           </button>
@@ -426,17 +423,20 @@ export function HiringEnquirySheet({
   const [notes, setNotes] = useState('');
 
   const canSubmit =
-    !busy && company.trim().length >= 2 && contact.trim().length >= 2 && roleTitle.trim().length >= 2;
+    !busy &&
+    company.trim().length >= 2 &&
+    contact.trim().length >= 2 &&
+    roleTitle.trim().length >= 2;
 
   return (
     <BottomSheetModal onClose={onDismiss} title="Hiring Enquiry">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="font-display text-[20px] font-bold text-[#242124]">Hiring Enquiry</h2>
+        <h2 className="font-display text-[20px] font-bold text-[#071E46]">Hiring Enquiry</h2>
         <button
           type="button"
           onClick={onDismiss}
           aria-label="Close"
-          className="w-9 h-9 rounded-full hover:bg-[#FCF9FA] flex items-center justify-center text-[#777078] cursor-pointer"
+          className="w-9 h-9 rounded-full hover:bg-[#F4F7FC] flex items-center justify-center text-[#5B6B84] cursor-pointer"
         >
           <X size={18} />
         </button>
@@ -474,7 +474,7 @@ export function HiringEnquirySheet({
             notes: notes.trim() || null,
           });
         }}
-        className="w-full min-h-[50px] rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white text-[14px] font-bold px-5 py-3 transition-colors disabled:opacity-50 cursor-pointer"
+        className="w-full min-h-[48px] rounded-full bg-[#071E46] hover:bg-[#0D2F6B] text-white text-[14px] font-bold px-5 py-3 transition-colors disabled:opacity-50 cursor-pointer"
       >
         Send Enquiry
       </button>
@@ -483,51 +483,25 @@ export function HiringEnquirySheet({
 }
 
 export function AuthPromptSheet({
-  isLoading,
-  onSetLoading,
-  onError,
+  initialMode = 'signin',
   onDismiss,
 }: {
-  isLoading: boolean;
-  onSetLoading: (loading: boolean) => void;
-  onError: (msg: string) => void;
+  initialMode?: 'signin' | 'register';
   onDismiss: () => void;
 }) {
-  const handleSignIn = async () => {
-    onSetLoading(true);
-    try {
-      await signInWithGooglePopup();
-      onDismiss();
-    } catch (err) {
-      onError(err instanceof Error ? err.message : 'Sign-in failed.');
-    } finally {
-      onSetLoading(false);
-    }
-  };
-
   return (
     <BottomSheetModal onClose={onDismiss} title={`Sign in to ${APP_CONSTANTS.APP_NAME}`}>
-      <div className="flex flex-col items-center text-center gap-3.5 py-2">
-        <div className="w-full flex justify-end -mb-3 -mt-1">
-          <button
-            type="button"
-            onClick={onDismiss}
-            aria-label="Close"
-            className="w-9 h-9 rounded-full hover:bg-[#FCF9FA] flex items-center justify-center text-[#777078] cursor-pointer"
-          >
-            <X size={18} />
-          </button>
-        </div>
-        <h2 className="font-display text-[22px] font-bold text-[#242124]">
-          {APP_CONSTANTS.APP_NAME}
-        </h2>
-        <p className="text-[14px] text-[#777078] leading-[20px] max-w-sm">
-          Sign in with Google to save opportunities, apply to jobs, or manage your employer account.
-        </p>
-        <div className="w-full pt-1">
-          <GoogleSignInButton isLoading={isLoading} onClick={handleSignIn} />
-        </div>
+      <div className="flex justify-end -mb-3">
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="Close"
+          className="w-9 h-9 rounded-full hover:bg-[#F4F7FC] flex items-center justify-center text-[#5B6B84] cursor-pointer"
+        >
+          <X size={18} />
+        </button>
       </div>
+      <AuthScreen initialMode={initialMode} onSuccess={onDismiss} isEmbedded />
     </BottomSheetModal>
   );
 }

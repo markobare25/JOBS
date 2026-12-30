@@ -24,28 +24,31 @@ export function ScholarshipsScreen({
       const matchesFunding =
         fundingFilter === 'All' || s.fundingType.toLowerCase() === fundingFilter.toLowerCase();
       const matchesQuery =
-        !q || `${s.title} ${s.provider} ${s.country} ${s.qualificationLevel}`.toLowerCase().includes(q);
+        !q ||
+        `${s.title} ${s.provider} ${s.country} ${s.qualificationLevel}`.toLowerCase().includes(q);
       return matchesFunding && matchesQuery;
     });
   }, [query, fundingFilter]);
 
   return (
     <div className="space-y-4 pb-8">
-      <section className="rounded-[26px] bg-[#DDE0F2] p-5 space-y-3">
-        <div className="flex items-center gap-2">
-          <GraduationCap size={22} className="text-[#3E456B]" />
-          <h1 className="font-display text-[22px] font-bold text-[#242124] leading-[28px]">
+      <section className="rounded-[24px] bg-gradient-to-br from-[#F1ECFF] to-[#E6F0FF] border border-[#DCE6F5] p-5 space-y-3">
+        <div className="flex items-center gap-2.5">
+          <span className="w-9 h-9 rounded-full bg-[#5B32C4] text-white flex items-center justify-center shrink-0">
+            <GraduationCap size={20} />
+          </span>
+          <h1 className="font-display text-[22px] font-extrabold text-[#071E46] leading-[28px]">
             Official Scholarships
           </h1>
         </div>
-        <p className="text-[13px] text-[#3E456B] leading-[19px]">
-          Direct links to {OFFICIAL_SCHOLARSHIP_PORTALS.length} verified government, foundation, and university
-          scholarship portals.
+        <p className="text-[13px] text-[#3B4C6B] leading-[19px]">
+          Direct links to {OFFICIAL_SCHOLARSHIP_PORTALS.length} verified government, foundation, and
+          university scholarship portals.
         </p>
         <div className="relative">
           <Search
             size={18}
-            className="text-[#A94F68] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"
+            className="text-[#1250D8] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"
             aria-hidden="true"
           />
           <input
@@ -54,7 +57,7 @@ export function ScholarshipsScreen({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search country, degree, Chevening…"
             data-testid="scholarships_search_input"
-            className="w-full rounded-full bg-white pl-11 pr-4 py-3 text-[14px] text-[#242124] placeholder:text-[#777078] border border-transparent focus:border-[#A94F68] focus:outline-none"
+            className="w-full rounded-full bg-white pl-11 pr-4 py-3 text-[14px] text-[#071E46] placeholder:text-[#6B7A93] border border-[#D4DFEE] focus:border-[#1250D8] focus:outline-none"
           />
         </div>
       </section>
@@ -86,14 +89,14 @@ export function ScholarshipsScreen({
                   onOpenDetail(item);
                 }
               }}
-              className="rounded-[22px] bg-white border border-[#EBE2E2] hover:border-[#D9BFC2] p-4 space-y-2.5 transition-colors cursor-pointer"
+              className="rounded-[20px] bg-white border border-[#E1E8F2] shadow-[0_4px_16px_rgba(7,30,70,0.05)] hover:border-[#1250D8]/50 p-4 space-y-2.5 transition-all cursor-pointer"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0 flex-1">
-                  <h2 className="font-display text-[15px] font-semibold text-[#242124] leading-[20px]">
+                  <h2 className="font-display text-[15px] font-bold text-[#071E46] leading-[20px]">
                     {item.title}
                   </h2>
-                  <p className="text-[12px] text-[#777078] mt-0.5">{item.provider}</p>
+                  <p className="text-[12px] text-[#5B6B84] mt-0.5">{item.provider}</p>
                 </div>
                 <button
                   type="button"
@@ -102,30 +105,38 @@ export function ScholarshipsScreen({
                     e.stopPropagation();
                     onToggleSave(item);
                   }}
-                  className="w-9 h-9 -mr-1.5 -mt-1 rounded-full flex items-center justify-center hover:bg-[#FCF9FA] shrink-0 cursor-pointer"
+                  className="w-9 h-9 -mr-1.5 -mt-1 rounded-full flex items-center justify-center hover:bg-[#F4F7FC] shrink-0 cursor-pointer"
                 >
                   <Bookmark
                     size={18}
-                    className={saved ? 'text-[#A94F68] fill-[#A94F68]' : 'text-[#777078]'}
+                    className={saved ? 'text-[#1250D8] fill-[#1250D8]' : 'text-[#8B98AC]'}
                   />
                 </button>
               </div>
 
               <div className="flex flex-wrap gap-1.5">
-                <PillTag text={item.country} bgClass="bg-[#EBE2E2]" textClass="text-[#242124]" />
+                <PillTag text={item.country} bgClass="bg-[#EEF4FF]" textClass="text-[#071E46]" />
                 <PillTag
                   text={item.fundingType}
-                  bgClass={item.fundingType === 'Fully Funded' ? 'bg-[#E9EED8]' : 'bg-[#F1DCE8]'}
-                  textClass={item.fundingType === 'Fully Funded' ? 'text-[#354624]' : 'text-[#A94F68]'}
+                  bgClass={item.fundingType === 'Fully Funded' ? 'bg-[#E8F5EE]' : 'bg-[#F1ECFF]'}
+                  textClass={
+                    item.fundingType === 'Fully Funded' ? 'text-[#146C43]' : 'text-[#5B32C4]'
+                  }
                 />
-                <PillTag text={item.qualificationLevel} bgClass="bg-[#F7F5F5]" textClass="text-[#242124]" />
+                <PillTag
+                  text={item.qualificationLevel}
+                  bgClass="bg-[#F4F7FC]"
+                  textClass="text-[#475B7A]"
+                />
               </div>
 
-              <p className="text-[13px] text-[#777078] line-clamp-2 leading-[19px]">{item.coverage}</p>
+              <p className="text-[13px] text-[#5B6B84] line-clamp-2 leading-[19px]">
+                {item.coverage}
+              </p>
 
               <div className="flex items-center justify-between gap-2 pt-1">
-                <span className="text-[11px] font-semibold text-[#A94F68]">{item.sourceName}</span>
-                <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#242124]">
+                <span className="text-[11px] font-semibold text-[#1250D8]">{item.sourceName}</span>
+                <span className="inline-flex items-center gap-1 text-[12px] font-bold text-[#071E46]">
                   View portal
                   <ExternalLink size={13} />
                 </span>
@@ -134,7 +145,7 @@ export function ScholarshipsScreen({
           );
         })}
         {filtered.length === 0 && (
-          <div className="rounded-[22px] bg-white border border-[#EBE2E2] p-7 text-center text-[13px] text-[#777078]">
+          <div className="rounded-[22px] bg-white border border-[#E1E8F2] p-7 text-center text-[13px] text-[#5B6B84]">
             No scholarships match your current search.
           </div>
         )}

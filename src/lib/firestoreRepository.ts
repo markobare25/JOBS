@@ -143,7 +143,8 @@ export async function ensureUserAccount(
   uid: string,
   fullName: string,
   email: string,
-  role: 'job_seeker' | 'employer' = 'job_seeker'
+  role: 'job_seeker' | 'employer' = 'job_seeker',
+  extra?: { country?: string; callingCode?: string; phone?: string }
 ): Promise<void> {
   const path = `users/${uid}`;
   try {
@@ -159,6 +160,9 @@ export async function ensureUserAccount(
           uid,
           fullName: safeName,
           email: email.trim().slice(0, 160),
+          country: extra?.country?.trim().slice(0, 80) || null,
+          callingCode: extra?.callingCode?.trim().slice(0, 10) || null,
+          phone: extra?.phone?.trim().slice(0, 30) || null,
           role: safeRole,
           paymentStatus,
           profileCompleted: false,

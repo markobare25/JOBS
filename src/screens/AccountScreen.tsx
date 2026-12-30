@@ -1,11 +1,5 @@
 import type { User } from 'firebase/auth';
-import {
-  ArrowLeftRight,
-  LogOut,
-  Share2,
-  Trash2,
-  UserCircle2,
-} from 'lucide-react';
+import { ArrowLeftRight, LogOut, Share2, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import {
   APP_CONSTANTS,
@@ -23,15 +17,15 @@ import {
   PAYMENT_COUNTRIES,
 } from '../data/exchangeRates';
 import { shareApp } from '../lib/externalActions';
-import { signInWithGooglePopup, signOutFirebaseUser } from '../lib/firebase';
+import { signOutFirebaseUser } from '../lib/firebase';
 import {
   FilterChipButton,
-  GoogleSignInButton,
   PillTag,
   SimpleSelectField,
   TextField,
 } from '../components/Common';
 import { AdminSection } from './AdminSection';
+import { AuthScreen } from './AuthScreen';
 import { EmployerSection } from './EmployerSection';
 import type {
   AccountSectionIndex,
@@ -48,7 +42,7 @@ export function AccountScreen({
   user,
   isAdmin,
   accountInitialSection,
-  authLoading,
+  authMode = 'signin',
   busyAction,
   seekerProfile,
   employerProfile,
@@ -59,8 +53,6 @@ export function AccountScreen({
   adminSubmissions,
   adminJobs,
   employerSubmittedBanner,
-  onSetAuthLoading,
-  onError,
   onNotice,
   onSaveSeekerProfile,
   onSubmitEmployer,
@@ -70,11 +62,12 @@ export function AccountScreen({
   onReviewSubmission,
   onReviewJob,
   onSelectSection,
+  onBackToJobs,
 }: {
   user: User | null;
   isAdmin: boolean;
   accountInitialSection: AccountSectionIndex;
-  authLoading: boolean;
+  authMode?: 'signin' | 'register';
   busyAction: boolean;
   seekerProfile: SeekerProfile | null;
   employerProfile: EmployerProfile | null;
@@ -85,8 +78,6 @@ export function AccountScreen({
   adminSubmissions: EmployerSubmission[];
   adminJobs: EmployerJobListing[];
   employerSubmittedBanner: string | null;
-  onSetAuthLoading: (loading: boolean) => void;
-  onError: (msg: string) => void;
   onNotice: (msg: string) => void;
   onSaveSeekerProfile: (profile: SeekerProfile) => void;
   onSubmitEmployer: (profile: EmployerProfile) => void;
@@ -96,6 +87,7 @@ export function AccountScreen({
   onReviewSubmission: (employerId: string, status: 'approved' | 'rejected') => void;
   onReviewJob: (jobId: string, status: 'approved' | 'rejected') => void;
   onSelectSection: (section: AccountSectionIndex) => void;
+  onBackToJobs: () => void;
 }) {
   const [activeSection, setActiveSection] = useState<AccountSectionIndex>(accountInitialSection);
 
@@ -103,36 +95,13 @@ export function AccountScreen({
     setActiveSection(accountInitialSection);
   }, [accountInitialSection]);
 
-  const handleGoogleSignIn = async () => {
-    onSetAuthLoading(true);
-    try {
-      await signInWithGooglePopup();
-    } catch (err) {
-      onError(err instanceof Error ? err.message : 'Sign-in failed.');
-    } finally {
-      onSetAuthLoading(false);
-    }
-  };
-
   if (!user) {
-    const isHirerEntry = accountInitialSection === 4;
     return (
-      <div className="py-6 px-1">
-        <section className="rounded-[28px] bg-white border border-[#EBE2E2] p-7 text-center flex flex-col items-center gap-3.5">
-          <UserCircle2 size={56} className="text-[#A94F68]" strokeWidth={1.6} aria-hidden="true" />
-          <h1 className="font-display text-[24px] font-bold text-[#242124] leading-[30px]">
-            {isHirerEntry ? 'Employer Portal' : APP_CONSTANTS.APP_NAME}
-          </h1>
-          <p className="text-[14px] text-[#777078] leading-[21px] max-w-sm">
-            {isHirerEntry
-              ? 'Sign in to submit your company details.'
-              : 'Sign in to save jobs, track applications, and manage your profile.'}
-          </p>
-          <div className="w-full pt-2">
-            <GoogleSignInButton isLoading={authLoading} onClick={handleGoogleSignIn} />
-          </div>
-        </section>
-      </div>
+      <AuthScreen
+        initialMode={authMode}
+        onBackToJobs={onBackToJobs}
+        isEmbedded={false}
+      />
     );
   }
 
@@ -151,21 +120,19 @@ export function AccountScreen({
   const displayName = user.displayName || getFirstName(user.email, 'Member');
 
   return (
-    <div className="space-y-3.5 pb-8">
-      {/* Header Card */}
-      <section className="rounded-[24px] bg-[#EBE2E2] p-4 flex items-center justify-between gap-3">
+    <div className="space-y-4 pb-8">
+      {/* Navy-tinted Header Card */}
+      <section className="rounded-[22px] bg-[#071E46] text-white p-4.5 flex items-center justify-between gap-3 shadow-[0_6px_22px_rgba(7,30,70,0.12)]">
         <div className="min-w-0">
-          <h1 className="font-display text-[20px] font-semibold text-[#242124] truncate">
-            {displayName}
-          </h1>
-          <p className="text-[12px] text-[#777078] truncate">{user.email}</p>
+          <h1 className="font-display text-[20px] font-bold truncate">{displayName}</h1>
+          <p className="text-[12.5px] text-[#CBD5E1] truncate">{user.email}</p>
         </div>
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={() => void shareApp(onNotice)}
             aria-label={`Share ${APP_CONSTANTS.APP_NAME}`}
-            className="w-10 h-10 rounded-full hover:bg-white/50 flex items-center justify-center text-[#A94F68] transition-colors cursor-pointer"
+            className="w-10 h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white transition-colors cursor-pointer"
           >
             <Share2 size={18} />
           </button>
@@ -174,7 +141,7 @@ export function AccountScreen({
             onClick={() => void signOutFirebaseUser()}
             aria-label="Sign out"
             data-testid="sign_out_button"
-            className="w-10 h-10 rounded-full hover:bg-white/50 flex items-center justify-center text-[#242124] transition-colors cursor-pointer"
+            className="w-10 h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white transition-colors cursor-pointer"
           >
             <LogOut size={18} />
           </button>
@@ -246,7 +213,7 @@ export function AccountScreen({
 function ApplicationsSection({ applications }: { applications: ApplicationRecord[] }) {
   return (
     <div className="space-y-3">
-      <h2 className="font-display text-[18px] font-semibold text-[#242124]">
+      <h2 className="font-display text-[18px] font-bold text-[#071E46]">
         Submitted Applications ({applications.length})
       </h2>
       {applications.length === 0 ? (
@@ -255,17 +222,17 @@ function ApplicationsSection({ applications }: { applications: ApplicationRecord
         applications.map((app) => (
           <div
             key={app.id}
-            className="rounded-[20px] bg-white border border-[#EBE2E2] p-4 space-y-1"
+            className="rounded-[20px] bg-white border border-[#E1E8F2] p-4 space-y-1"
           >
-            <p className="font-display text-[15px] font-semibold text-[#242124]">{app.title}</p>
-            <p className="text-[12px] text-[#777078]">
+            <p className="font-display text-[15px] font-bold text-[#071E46]">{app.title}</p>
+            <p className="text-[12px] text-[#5B6B84]">
               {app.companyName} • {app.destinationCountry}
             </p>
             <div className="pt-1">
               <PillTag
                 text={formatApplicationStatus(app.status)}
-                bgClass="bg-[#F1DCE8]"
-                textClass="text-[#A94F68]"
+                bgClass="bg-[#EEF4FF]"
+                textClass="text-[#1250D8]"
               />
             </div>
           </div>
@@ -287,7 +254,7 @@ function SavedAndAlertsSection({
   return (
     <div className="space-y-4">
       <div className="space-y-2.5">
-        <h2 className="font-display text-[18px] font-semibold text-[#242124]">
+        <h2 className="font-display text-[18px] font-bold text-[#071E46]">
           Saved Opportunities ({savedOpportunities.length})
         </h2>
         {savedOpportunities.length === 0 ? (
@@ -296,10 +263,10 @@ function SavedAndAlertsSection({
           savedOpportunities.map((saved) => (
             <div
               key={saved.id}
-              className="rounded-[20px] bg-white border border-[#EBE2E2] p-3.5 space-y-0.5"
+              className="rounded-[20px] bg-white border border-[#E1E8F2] p-3.5 space-y-0.5"
             >
-              <p className="text-[14px] font-semibold text-[#242124]">{saved.title}</p>
-              <p className="text-[12px] text-[#777078]">
+              <p className="text-[14px] font-bold text-[#071E46]">{saved.title}</p>
+              <p className="text-[12px] text-[#5B6B84]">
                 {saved.organization} • {saved.country}
               </p>
             </div>
@@ -308,7 +275,7 @@ function SavedAndAlertsSection({
       </div>
 
       <div className="space-y-2.5">
-        <h2 className="font-display text-[18px] font-semibold text-[#242124]">
+        <h2 className="font-display text-[18px] font-bold text-[#071E46]">
           Saved Job Alerts ({jobAlerts.length})
         </h2>
         {jobAlerts.length === 0 ? (
@@ -321,17 +288,17 @@ function SavedAndAlertsSection({
             return (
               <div
                 key={alert.id}
-                className="rounded-[20px] bg-white border border-[#EBE2E2] p-3.5 flex items-center justify-between gap-3"
+                className="rounded-[20px] bg-white border border-[#E1E8F2] p-3.5 flex items-center justify-between gap-3"
               >
                 <div className="min-w-0">
-                  <p className="text-[14px] font-semibold text-[#242124] truncate">{alert.label}</p>
-                  <p className="text-[12px] text-[#777078] truncate">{summary}</p>
+                  <p className="text-[14px] font-bold text-[#071E46] truncate">{alert.label}</p>
+                  <p className="text-[12px] text-[#5B6B84] truncate">{summary}</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onDeleteAlert(alert.id)}
                   aria-label="Delete alert"
-                  className="w-10 h-10 rounded-full hover:bg-[#FCF9FA] flex items-center justify-center text-[#777078] hover:text-[#B3261E] shrink-0 transition-colors cursor-pointer"
+                  className="w-10 h-10 rounded-full hover:bg-[#FEF2F2] flex items-center justify-center text-[#5B6B84] hover:text-[#B91C1C] shrink-0 transition-colors cursor-pointer"
                 >
                   <Trash2 size={18} />
                 </button>
@@ -382,52 +349,22 @@ function SeekerProfileSection({
   }, [profile, defaultName]);
 
   return (
-    <section className="rounded-[24px] bg-white border border-[#EBE2E2] p-4.5 space-y-2.5">
-      <h2 className="font-display text-[18px] font-semibold text-[#242124]">Candidate Profile</h2>
+    <section className="rounded-[24px] bg-white border border-[#E1E8F2] p-5 space-y-2.5">
+      <h2 className="font-display text-[18px] font-bold text-[#071E46]">Candidate Profile</h2>
       <TextField label="Full name" value={fullName} onChange={setFullName} />
-      <SimpleSelectField
-        label="Country of Residence"
-        value={residence}
-        options={INTERNATIONAL_COUNTRIES}
-        onChange={setResidence}
-      />
+      <SimpleSelectField label="Country of Residence" value={residence} options={INTERNATIONAL_COUNTRIES} onChange={setResidence} />
       <TextField label="Phone number" type="tel" value={phone} onChange={setPhone} />
-      <SimpleSelectField
-        label="Job Category"
-        value={category}
-        options={JOB_CATEGORIES}
-        onChange={setCategory}
-      />
-      <TextField
-        label="Preferred job title"
-        value={preferredRole}
-        onChange={setPreferredRole}
-      />
-      <SimpleSelectField
-        label="Experience"
-        value={experience}
-        options={EXPERIENCE_LEVELS}
-        onChange={setExperience}
-      />
-      <SimpleSelectField
-        label="Preferred Destination"
-        value={destination}
-        options={INTERNATIONAL_COUNTRIES}
-        onChange={setDestination}
-      />
-      <TextField
-        label="Skills & qualifications"
-        multiline
-        rows={3}
-        value={skills}
-        onChange={setSkills}
-      />
-      <label className="flex items-start gap-2.5 text-[12px] text-[#777078] leading-[17px] cursor-pointer py-1">
+      <SimpleSelectField label="Job Category" value={category} options={JOB_CATEGORIES} onChange={setCategory} />
+      <TextField label="Preferred job title" value={preferredRole} onChange={setPreferredRole} />
+      <SimpleSelectField label="Experience" value={experience} options={EXPERIENCE_LEVELS} onChange={setExperience} />
+      <SimpleSelectField label="Preferred Destination" value={destination} options={INTERNATIONAL_COUNTRIES} onChange={setDestination} />
+      <TextField label="Skills & qualifications" multiline rows={3} value={skills} onChange={setSkills} />
+      <label className="flex items-start gap-2.5 text-[12px] text-[#5B6B84] leading-[17px] cursor-pointer py-1">
         <input
           type="checkbox"
           checked={passportAccepted}
           onChange={(e) => setPassportAccepted(e.target.checked)}
-          className="w-4 h-4 mt-0.5 accent-[#A94F68] rounded shrink-0"
+          className="w-4 h-4 mt-0.5 accent-[#071E46] rounded shrink-0"
         />
         <span>I understand passport &amp; visa approvals are issued by governments.</span>
       </label>
@@ -450,7 +387,7 @@ function SeekerProfileSection({
               passportNoticeAccepted: passportAccepted,
             })
           }
-          className="w-full min-h-[50px] rounded-full bg-[#A94F68] hover:bg-[#8D3E54] text-white text-[14px] font-bold px-5 py-3 transition-colors disabled:opacity-50 cursor-pointer"
+          className="w-full min-h-[48px] rounded-full bg-[#071E46] hover:bg-[#0D2F6B] text-white text-[14px] font-bold px-5 py-3 transition-colors disabled:opacity-50 cursor-pointer"
         >
           Save Profile
         </button>
@@ -473,10 +410,10 @@ function CurrencyCalculatorSection() {
   const exempt = FEE_EXEMPT_COUNTRIES.has(config.name);
 
   return (
-    <section className="rounded-[24px] bg-white border border-[#EBE2E2] p-4.5 space-y-3">
+    <section className="rounded-[24px] bg-white border border-[#E1E8F2] p-5 space-y-3">
       <div className="flex items-center gap-2">
-        <ArrowLeftRight size={20} className="text-[#A94F68] shrink-0" aria-hidden="true" />
-        <h2 className="font-display text-[18px] font-semibold text-[#242124]">
+        <ArrowLeftRight size={20} className="text-[#1250D8] shrink-0" aria-hidden="true" />
+        <h2 className="font-display text-[18px] font-bold text-[#071E46]">
           USD 10 Registration Fee Estimate
         </h2>
       </div>
@@ -486,36 +423,28 @@ function CurrencyCalculatorSection() {
         options={PAYMENT_COUNTRIES.map((c) => c.name)}
         onChange={setSelectedCountry}
       />
-      <div
-        className={`rounded-[18px] p-4 space-y-1 ${
-          exempt ? 'bg-[#E9EED8]' : 'bg-[#F1DCE8]'
-        }`}
-      >
-        <p
-          className={`font-display text-[22px] font-bold ${
-            exempt ? 'text-[#354624]' : 'text-[#A94F68]'
-          }`}
-        >
+      <div className={`rounded-[18px] p-4 space-y-1 ${exempt ? 'bg-[#E8F5EE]' : 'bg-[#EEF4FF]'}`}>
+        <p className={`font-display text-[22px] font-extrabold ${exempt ? 'text-[#146C43]' : 'text-[#071E46]'}`}>
           {exempt ? 'Fee Exempt Region' : `${config.flag} ${formatted}`}
         </p>
-        <p className="text-[12px] text-[#242124] leading-[17px]">
+        <p className="text-[12px] text-[#334666] leading-[17px]">
           {exempt
             ? `No registration fee is charged in ${config.name}.`
             : `Approx. equivalent of USD 10.00 in ${config.currency} (reference fallback rate).`}
         </p>
       </div>
       <div className="space-y-1">
-        <h3 className="font-display text-[14px] font-semibold text-[#242124]">
+        <h3 className="font-display text-[14px] font-bold text-[#071E46]">
           Supported Local Channels
         </h3>
         {config.methods.map((method) => (
-          <p key={method} className="text-[13px] text-[#777078]">
+          <p key={method} className="text-[13px] text-[#5B6B84]">
             • {method}
           </p>
         ))}
       </div>
-      <div className="rounded-[16px] bg-[#DDE0F2] p-3">
-        <p className="text-[12px] text-[#3E456B] leading-[17px]">
+      <div className="rounded-[16px] bg-[#F4F7FC] border border-[#DCE6F5] p-3">
+        <p className="text-[12px] text-[#475B7A] leading-[17px]">
           Payment gateway integration note: Live M-Pesa STK Push and Flutterwave checkout require
           backend merchant credentials. Contact {APP_CONSTANTS.CONTACT_EMAIL} for manual
           verification instructions.
@@ -527,8 +456,8 @@ function CurrencyCalculatorSection() {
 
 function EmptyAccountCard({ message }: { message: string }) {
   return (
-    <div className="rounded-[20px] bg-white border border-[#EBE2E2] p-4.5">
-      <p className="text-[13px] text-[#777078]">{message}</p>
+    <div className="rounded-[20px] bg-white border border-[#E1E8F2] p-4.5">
+      <p className="text-[13px] text-[#5B6B84]">{message}</p>
     </div>
   );
 }

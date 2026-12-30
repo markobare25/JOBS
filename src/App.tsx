@@ -1,10 +1,19 @@
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
+  ArrowLeftRight,
+  Bell,
+  Bookmark,
   Briefcase,
-  Globe2,
+  Building2,
+  Globe,
   GraduationCap,
   Home,
+  LogOut,
+  Menu,
   MessageCircle,
+  Search,
+  Share2,
+  ShieldCheck,
   User as UserIcon,
   X,
 } from 'lucide-react';
@@ -16,8 +25,8 @@ import {
   filterAndSortJobs,
   mergeJobDatabases,
 } from './data/jobFormatting';
-import { buildWhatsAppUrl } from './lib/externalActions';
-import { auth, testConnection } from './lib/firebase';
+import { buildWhatsAppUrl, shareApp } from './lib/externalActions';
+import { auth, signOutFirebaseUser, testConnection } from './lib/firebase';
 import {
   closeEmployerJob,
   createEmployerJob,
@@ -75,15 +84,17 @@ import {
 
 const NAV_ITEMS: Array<{ tab: AppTab; label: string; icon: typeof Home; testId: string }> = [
   { tab: 'home', label: 'Home', icon: Home, testId: 'nav_home' },
-  { tab: 'jobs', label: 'Jobs', icon: Briefcase, testId: 'nav_jobs' },
-  { tab: 'scholarships', label: 'Awards', icon: GraduationCap, testId: 'nav_scholarships' },
-  { tab: 'visa', label: 'Visa', icon: Globe2, testId: 'nav_visa' },
-  { tab: 'account', label: 'Account', icon: UserIcon, testId: 'nav_account' },
+  { tab: 'jobs', label: 'Jobs', icon: Search, testId: 'nav_jobs' },
+  { tab: 'scholarships', label: 'Scholarships', icon: GraduationCap, testId: 'nav_scholarships' },
+  { tab: 'visa', label: 'Visa', icon: Globe, testId: 'nav_visa' },
+  { tab: 'account', label: 'Profile', icon: UserIcon, testId: 'nav_profile' },
 ];
 
 export default function App() {
   const [currentTab, setCurrentTab] = useState<AppTab>('home');
   const [accountInitialSection, setAccountInitialSection] = useState<AccountSectionIndex>(0);
+  const [authMode, setAuthMode] = useState<'signin' | 'register'>('signin');
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const [isLoadingJobs, setIsLoadingJobs] = useState(true);
   const [seededJobs, setSeededJobs] = useState<JobRecord[]>([]);
@@ -110,7 +121,6 @@ export default function App() {
   const [showAuthSheet, setShowAuthSheet] = useState(false);
   const [showHiringEnquiry, setShowHiringEnquiry] = useState(false);
 
-  const [authLoading, setAuthLoading] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
   const [toast, setToast] = useState<{ message: string; isError: boolean } | null>(null);
 
@@ -197,9 +207,7 @@ export default function App() {
       );
 
       userUnsubs.push(
-        observeUserAccount(user.uid, () => {
-          // Account doc stays synced in Firestore
-        }),
+        observeUserAccount(user.uid, () => {}),
         observeSeekerProfile(user.uid, setSeekerProfile),
         observeEmployerProfile(user.uid, setEmployerProfile),
         observeEmployerJobs(user.uid, setEmployerJobs),
@@ -255,11 +263,21 @@ export default function App() {
     [allJobs, filters, savedIds, seekerProfile?.jobCategory, seekerProfile?.preferredDestination]
   );
 
+  const notificationCount = jobAlerts.length > 0 ? jobAlerts.length : currentUser && !seekerProfile ? 1 : 0;
+
   const handleNavigateTab = useCallback((tab: AppTab, accountSection?: AccountSectionIndex) => {
     setCurrentTab(tab);
+    setMenuOpen(false);
     if (accountSection !== undefined) {
       setAccountInitialSection(accountSection);
     }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const openAuth = useCallback((mode: 'signin' | 'register') => {
+    setAuthMode(mode);
+    setMenuOpen(false);
+    setCurrentTab('account');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
@@ -304,8 +322,9 @@ export default function App() {
   const handleToggleSaveJob = useCallback(
     async (job: JobRecord) => {
       if (!currentUser) {
+        setAuthMode('signin');
         setShowAuthSheet(true);
-        showNotice('Sign in with Google to save opportunities.');
+        showNotice('Sign in to save opportunities.');
         return;
       }
       try {
@@ -329,8 +348,9 @@ export default function App() {
   const handleToggleSaveScholarship = useCallback(
     async (scholarship: ScholarshipRecord) => {
       if (!currentUser) {
+        setAuthMode('signin');
         setShowAuthSheet(true);
-        showNotice('Sign in with Google to save scholarships.');
+        showNotice('Sign in to save scholarships.');
         return;
       }
       try {
@@ -354,8 +374,9 @@ export default function App() {
   const handleApplyJob = useCallback(
     async (job: JobRecord, coverNote: string) => {
       if (!currentUser) {
+        setAuthMode('signin');
         setShowAuthSheet(true);
-        showNotice('Sign in with Google to apply.');
+        showNotice('Sign in to apply.');
         return;
       }
       setBusyAction(true);
@@ -383,6 +404,7 @@ export default function App() {
   const handleSaveSeekerProfile = useCallback(
     async (profile: SeekerProfile) => {
       if (!currentUser) {
+        setAuthMode('signin');
         setShowAuthSheet(true);
         return;
       }
@@ -402,6 +424,7 @@ export default function App() {
   const handleSubmitEmployer = useCallback(
     async (profile: EmployerProfile) => {
       if (!currentUser) {
+        setAuthMode('signin');
         setShowAuthSheet(true);
         return;
       }
@@ -482,6 +505,7 @@ export default function App() {
   const handleSaveAlert = useCallback(
     async (label: string) => {
       if (!currentUser) {
+        setAuthMode('signin');
         setShowAuthSheet(true);
         showNotice('Sign in to save job alerts.');
         return;
@@ -517,6 +541,7 @@ export default function App() {
   const handleSubmitHiringEnquiry = useCallback(
     async (enquiry: HiringEnquiryRecord) => {
       if (!currentUser) {
+        setAuthMode('signin');
         setShowAuthSheet(true);
         showNotice('Sign in to submit an enquiry.');
         return;
@@ -539,6 +564,7 @@ export default function App() {
     (id: string, title: string) => {
       setSelectedJob(null);
       if (!currentUser) {
+        setAuthMode('signin');
         setShowAuthSheet(true);
         showNotice('Sign in to report a listing.');
         return;
@@ -571,128 +597,257 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-screen bg-[#F7F5F5] text-[#242124] flex flex-col min-[600px]:flex-row">
-      {/* Desktop / Tablet Navigation Rail (>= 600px) */}
-      <aside
-        aria-label="Primary navigation"
-        className="hidden min-[600px]:flex flex-col items-center gap-2 w-[84px] shrink-0 bg-white border-r border-[#EBE2E2] sticky top-0 h-screen py-5 px-2 z-30"
-      >
-        {NAV_ITEMS.map(({ tab, label, icon: Icon, testId }) => {
-          const active = currentTab === tab;
-          return (
-            <button
-              key={tab}
-              type="button"
-              data-testid={testId}
-              onClick={() => handleNavigateTab(tab)}
-              className="w-full flex flex-col items-center gap-1 py-1.5 group cursor-pointer"
-            >
-              <span
-                className={`w-14 h-8 rounded-full flex items-center justify-center transition-colors ${
-                  active
-                    ? 'bg-[#F1DCE8] text-[#A94F68]'
-                    : 'text-[#777078] group-hover:bg-[#FCF9FA] group-hover:text-[#242124]'
-                }`}
-              >
-                <Icon size={20} strokeWidth={active ? 2.2 : 1.8} />
-              </span>
-              <span
-                className={`text-[11px] font-semibold leading-tight ${
-                  active ? 'text-[#A94F68]' : 'text-[#777078]'
-                }`}
-              >
-                {label}
-              </span>
-            </button>
-          );
-        })}
-      </aside>
+    <div className="min-h-screen bg-[#F4F7FC] text-[#071E46] flex flex-col">
+      {/* Sticky White Top Header matching TimeStamp Careers screenshots */}
+      <header className="sticky top-0 z-40 bg-white border-b border-[#E1E8F2] shadow-[0_2px_10px_rgba(7,30,70,0.04)]">
+        <div className="max-w-[960px] mx-auto px-4 h-[64px] flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => handleNavigateTab('home')}
+            className="flex items-center gap-2.5 text-left shrink-0 cursor-pointer"
+          >
+            <span className="w-9 h-9 rounded-[11px] bg-[#071E46] text-white font-display font-extrabold text-[14px] flex items-center justify-center shadow-sm">
+              TS
+            </span>
+            <span className="font-display text-[17px] font-extrabold text-[#071E46] tracking-tight">
+              {APP_CONSTANTS.APP_NAME}
+            </span>
+          </button>
 
-      {/* Main Content Area */}
-      <main className="flex-1 min-w-0 flex justify-center px-4 pt-4 pb-24 min-[600px]:pb-8 min-[600px]:px-6">
-        <div className="w-full max-w-[720px]">
-          {currentTab === 'home' && (
-            <WelcomeHomeScreen
-              isLoadingJobs={isLoadingJobs}
-              stats={stats}
-              homeSections={homeSections}
-              savedIds={savedIds}
-              appliedIds={appliedIds}
-              onNavigateTab={handleNavigateTab}
-              onOpenJobsPreset={handleOpenJobsPreset}
-              onOpenJobDetail={handleOpenJobDetail}
-              onToggleSaveJob={handleToggleSaveJob}
-              onOpenScholarship={setSelectedScholarship}
-              onOpenHiringEnquiry={() => setShowHiringEnquiry(true)}
-              onNotice={showNotice}
-            />
-          )}
+          {/* Desktop Navigation Links */}
+          <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-1">
+            {NAV_ITEMS.map(({ tab, label }) => {
+              const active = currentTab === tab;
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => handleNavigateTab(tab)}
+                  className={`px-3.5 py-2 rounded-full text-[13.5px] font-bold transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#EEF4FF] text-[#1250D8]'
+                      : 'text-[#475B7A] hover:text-[#071E46] hover:bg-[#F4F7FC]'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </nav>
 
-          {currentTab === 'jobs' && (
-            <OpportunityHubScreen
-              filters={filters}
-              filteredJobs={filteredJobs}
-              stats={stats}
-              visiblePageCount={visiblePageCount}
-              recentlyViewedJobs={recentlyViewedJobs}
-              savedIds={savedIds}
-              appliedIds={appliedIds}
-              savedCount={savedOpportunities.length}
-              onUpdateFilters={handleUpdateFilters}
-              onClearFilters={handleClearFilters}
-              onLoadMore={() => setVisiblePageCount((c) => c + 1)}
-              onOpenJobDetail={handleOpenJobDetail}
-              onToggleSaveJob={handleToggleSaveJob}
-              onSaveAlert={handleSaveAlert}
-            />
-          )}
-
-          {currentTab === 'scholarships' && (
-            <ScholarshipsScreen
-              savedIds={savedIds}
-              onToggleSave={handleToggleSaveScholarship}
-              onOpenDetail={setSelectedScholarship}
-            />
-          )}
-
-          {currentTab === 'visa' && <VisaServicesScreen onNotice={showNotice} />}
-
-          {currentTab === 'account' && (
-            <AccountScreen
-              user={currentUser}
-              isAdmin={isAdmin}
-              accountInitialSection={accountInitialSection}
-              authLoading={authLoading}
-              busyAction={busyAction}
-              seekerProfile={seekerProfile}
-              employerProfile={employerProfile}
-              employerJobs={employerJobs}
-              savedOpportunities={savedOpportunities}
-              applications={applications}
-              jobAlerts={jobAlerts}
-              adminSubmissions={adminSubmissions}
-              adminJobs={adminJobs}
-              employerSubmittedBanner={employerSubmittedBanner}
-              onSetAuthLoading={setAuthLoading}
-              onError={showError}
-              onNotice={showNotice}
-              onSaveSeekerProfile={handleSaveSeekerProfile}
-              onSubmitEmployer={handleSubmitEmployer}
-              onPostEmployerJob={handlePostEmployerJob}
-              onCloseEmployerJob={handleCloseEmployerJob}
-              onDeleteAlert={handleDeleteAlert}
-              onReviewSubmission={handleReviewSubmission}
-              onReviewJob={handleReviewJob}
-              onSelectSection={setAccountInitialSection}
-            />
-          )}
+          {/* Right Actions matching screenshots */}
+          <div className="flex items-center gap-2 shrink-0">
+            {currentUser ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleNavigateTab('account', 1)}
+                  aria-label="Notifications and alerts"
+                  className="relative w-10 h-10 rounded-full hover:bg-[#F4F7FC] flex items-center justify-center text-[#071E46] cursor-pointer"
+                >
+                  <Bell size={21} strokeWidth={1.9} />
+                  {notificationCount > 0 && (
+                    <span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#EF4444] text-white text-[10px] font-bold flex items-center justify-center leading-none">
+                      {notificationCount}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMenuOpen((prev) => !prev)}
+                  aria-label="Open menu"
+                  className="w-10 h-10 rounded-xl bg-[#F4F7FC] hover:bg-[#E7EEF9] border border-[#DCE6F5] flex items-center justify-center text-[#071E46] cursor-pointer"
+                >
+                  {menuOpen ? <X size={20} /> : <Menu size={20} />}
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => openAuth('signin')}
+                  className="min-h-[38px] px-4 py-1.5 rounded-full border border-[#C7D7EE] bg-white hover:bg-[#F4F7FC] text-[#071E46] text-[13px] font-bold transition-colors cursor-pointer"
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAuth('register')}
+                  className="min-h-[38px] px-4 py-1.5 rounded-full bg-[#071E46] hover:bg-[#0D2F6B] text-white text-[13px] font-bold transition-colors cursor-pointer"
+                >
+                  Register
+                </button>
+              </>
+            )}
+          </div>
         </div>
+
+        {/* Hamburger Menu Drawer */}
+        {menuOpen && currentUser && (
+          <div className="border-t border-[#E1E8F2] bg-white shadow-lg">
+            <div className="max-w-[960px] mx-auto px-4 py-3 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleNavigateTab('account', 2)}
+                className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl hover:bg-[#F4F7FC] text-[14px] font-semibold text-[#071E46] text-left cursor-pointer"
+              >
+                <UserIcon size={17} className="text-[#1250D8]" />
+                <span>My Profile</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleNavigateTab('account', 0)}
+                className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl hover:bg-[#F4F7FC] text-[14px] font-semibold text-[#071E46] text-left cursor-pointer"
+              >
+                <Briefcase size={17} className="text-[#1250D8]" />
+                <span>My Applications</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleNavigateTab('account', 1)}
+                className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl hover:bg-[#F4F7FC] text-[14px] font-semibold text-[#071E46] text-left cursor-pointer"
+              >
+                <Bookmark size={17} className="text-[#1250D8]" />
+                <span>Saved &amp; Alerts</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleNavigateTab('account', 3)}
+                className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl hover:bg-[#F4F7FC] text-[14px] font-semibold text-[#071E46] text-left cursor-pointer"
+              >
+                <ArrowLeftRight size={17} className="text-[#1250D8]" />
+                <span>FX Calculator</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleNavigateTab('account', 4)}
+                className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl hover:bg-[#F4F7FC] text-[14px] font-semibold text-[#071E46] text-left cursor-pointer"
+              >
+                <Building2 size={17} className="text-[#1250D8]" />
+                <span>Employer Portal</span>
+              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => handleNavigateTab('account', 5)}
+                  className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl hover:bg-[#F4F7FC] text-[14px] font-semibold text-[#071E46] text-left cursor-pointer"
+                >
+                  <ShieldCheck size={17} className="text-[#146C43]" />
+                  <span>Admin Review</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  void shareApp(showNotice);
+                }}
+                className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl hover:bg-[#F4F7FC] text-[14px] font-semibold text-[#071E46] text-left cursor-pointer"
+              >
+                <Share2 size={17} className="text-[#1250D8]" />
+                <span>Share {APP_CONSTANTS.APP_NAME}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  void signOutFirebaseUser();
+                }}
+                className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl hover:bg-[#FEF2F2] text-[14px] font-semibold text-[#B91C1C] text-left cursor-pointer"
+              >
+                <LogOut size={17} />
+                <span>Sign Out</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </header>
+
+      {/* Main Content with generous bottom padding so mobile bottom nav never overlaps content */}
+      <main className="flex-1 w-full max-w-[760px] mx-auto px-4 pt-4 pb-24 md:pb-10">
+        {currentTab === 'home' && (
+          <WelcomeHomeScreen
+            userName={currentUser?.displayName}
+            userEmail={currentUser?.email}
+            applicationsCount={applications.length}
+            isLoadingJobs={isLoadingJobs}
+            stats={stats}
+            homeSections={homeSections}
+            savedIds={savedIds}
+            appliedIds={appliedIds}
+            onNavigateTab={handleNavigateTab}
+            onOpenJobsPreset={handleOpenJobsPreset}
+            onOpenJobDetail={handleOpenJobDetail}
+            onToggleSaveJob={handleToggleSaveJob}
+            onOpenScholarship={setSelectedScholarship}
+            onOpenHiringEnquiry={() => setShowHiringEnquiry(true)}
+            onNotice={showNotice}
+          />
+        )}
+
+        {currentTab === 'jobs' && (
+          <OpportunityHubScreen
+            filters={filters}
+            filteredJobs={filteredJobs}
+            stats={stats}
+            visiblePageCount={visiblePageCount}
+            recentlyViewedJobs={recentlyViewedJobs}
+            savedIds={savedIds}
+            appliedIds={appliedIds}
+            savedCount={savedOpportunities.length}
+            onUpdateFilters={handleUpdateFilters}
+            onClearFilters={handleClearFilters}
+            onLoadMore={() => setVisiblePageCount((c) => c + 1)}
+            onOpenJobDetail={handleOpenJobDetail}
+            onToggleSaveJob={handleToggleSaveJob}
+            onSaveAlert={handleSaveAlert}
+          />
+        )}
+
+        {currentTab === 'scholarships' && (
+          <ScholarshipsScreen
+            savedIds={savedIds}
+            onToggleSave={handleToggleSaveScholarship}
+            onOpenDetail={setSelectedScholarship}
+          />
+        )}
+
+        {currentTab === 'visa' && <VisaServicesScreen onNotice={showNotice} />}
+
+        {currentTab === 'account' && (
+          <AccountScreen
+            user={currentUser}
+            isAdmin={isAdmin}
+            accountInitialSection={accountInitialSection}
+            authMode={authMode}
+            busyAction={busyAction}
+            seekerProfile={seekerProfile}
+            employerProfile={employerProfile}
+            employerJobs={employerJobs}
+            savedOpportunities={savedOpportunities}
+            applications={applications}
+            jobAlerts={jobAlerts}
+            adminSubmissions={adminSubmissions}
+            adminJobs={adminJobs}
+            employerSubmittedBanner={employerSubmittedBanner}
+            onNotice={showNotice}
+            onSaveSeekerProfile={handleSaveSeekerProfile}
+            onSubmitEmployer={handleSubmitEmployer}
+            onPostEmployerJob={handlePostEmployerJob}
+            onCloseEmployerJob={handleCloseEmployerJob}
+            onDeleteAlert={handleDeleteAlert}
+            onReviewSubmission={handleReviewSubmission}
+            onReviewJob={handleReviewJob}
+            onSelectSection={setAccountInitialSection}
+            onBackToJobs={() => handleNavigateTab('jobs')}
+          />
+        )}
       </main>
 
-      {/* Mobile Bottom Navigation Bar (< 600px) */}
+      {/* Fixed Mobile Bottom Navigation Bar (Home, Jobs, Scholarships, Visa, Profile) */}
       <nav
-        aria-label="Primary navigation"
-        className="min-[600px]:hidden fixed bottom-0 inset-x-0 bg-white border-t border-[#EBE2E2] z-30 grid grid-cols-5 h-[68px] px-1"
+        aria-label="Mobile bottom navigation"
+        className="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-[#E1E8F2] shadow-[0_-4px_16px_rgba(7,30,70,0.06)] z-40 grid grid-cols-5 h-[68px]"
       >
         {NAV_ITEMS.map(({ tab, label, icon: Icon, testId }) => {
           const active = currentTab === tab;
@@ -702,37 +857,41 @@ export default function App() {
               type="button"
               data-testid={testId}
               onClick={() => handleNavigateTab(tab)}
-              className="flex flex-col items-center justify-center gap-0.5 cursor-pointer"
+              className="relative flex flex-col items-center justify-center gap-1 cursor-pointer"
             >
+              <Icon
+                size={22}
+                strokeWidth={active ? 2.4 : 1.8}
+                className={active ? 'text-[#071E46]' : 'text-[#3B4C6B]'}
+              />
               <span
-                className={`w-12 h-7 rounded-full flex items-center justify-center transition-colors ${
-                  active ? 'bg-[#F1DCE8] text-[#A94F68]' : 'text-[#777078]'
-                }`}
-              >
-                <Icon size={19} strokeWidth={active ? 2.2 : 1.8} />
-              </span>
-              <span
-                className={`text-[11px] font-semibold leading-tight ${
-                  active ? 'text-[#A94F68]' : 'text-[#777078]'
+                className={`text-[11px] leading-tight truncate max-w-full px-1 ${
+                  active ? 'font-extrabold text-[#071E46]' : 'font-medium text-[#3B4C6B]'
                 }`}
               >
                 {label}
               </span>
+              {active && (
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-0 inset-x-3 h-[3px] rounded-t-full bg-[#1250D8]"
+                />
+              )}
             </button>
           );
         })}
       </nav>
 
-      {/* Floating WhatsApp Support Button */}
+      {/* Floating Green WhatsApp Support Button */}
       <a
         href={buildWhatsAppUrl()}
         target="_blank"
         rel="noopener noreferrer"
         data-testid="whatsapp_fab"
         aria-label={`Chat with ${APP_CONSTANTS.APP_NAME} on WhatsApp`}
-        className="fixed right-4 bottom-[84px] min-[600px]:bottom-6 z-40 w-14 h-14 rounded-2xl bg-[#25D366] hover:bg-[#1FB858] text-white shadow-lg flex items-center justify-center transition-transform active:scale-95"
+        className="fixed right-4 bottom-[82px] md:bottom-6 z-40 w-14 h-14 rounded-full bg-[#25D366] hover:bg-[#1FB858] text-white shadow-[0_6px_20px_rgba(37,211,102,0.45)] flex items-center justify-center transition-transform active:scale-95"
       >
-        <MessageCircle size={26} fill="currentColor" strokeWidth={1.6} />
+        <MessageCircle size={28} fill="currentColor" strokeWidth={1.6} />
       </a>
 
       {/* Toast / Snackbar */}
@@ -740,10 +899,8 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className={`fixed left-1/2 -translate-x-1/2 bottom-[90px] min-[600px]:bottom-6 z-50 max-w-[92vw] sm:max-w-md rounded-2xl px-4 py-3 shadow-lg flex items-center gap-3 text-[13px] font-semibold ${
-            toast.isError
-              ? 'bg-[#B3261E] text-white'
-              : 'bg-[#242124] text-white'
+          className={`fixed left-1/2 -translate-x-1/2 bottom-[88px] md:bottom-6 z-50 max-w-[92vw] sm:max-w-md rounded-2xl px-4 py-3 shadow-lg flex items-center gap-3 text-[13px] font-semibold ${
+            toast.isError ? 'bg-[#B91C1C] text-white' : 'bg-[#071E46] text-white'
           }`}
         >
           <span className="leading-[18px]">{toast.message}</span>
@@ -803,9 +960,7 @@ export default function App() {
 
       {showAuthSheet && (
         <AuthPromptSheet
-          isLoading={authLoading}
-          onSetLoading={setAuthLoading}
-          onError={showError}
+          initialMode={authMode}
           onDismiss={() => setShowAuthSheet(false)}
         />
       )}

@@ -1,50 +1,38 @@
 @import "tailwindcss";
 
 @theme {
-  --color-terralink-canvas: #F7F5F5;
-  --color-terralink-surface: #FFFFFF;
-  --color-terralink-blush: #EBE2E2;
-  --color-terralink-blush-soft: #FCF9FA;
-  --color-terralink-divider: #F0EAE9;
-  --color-terralink-brand: #A94F68;
-  --color-terralink-brand-hover: #8D3E54;
-  --color-terralink-brand-soft: #D9BFC2;
-  --color-terralink-ink: #242124;
-  --color-terralink-ink-secondary: #554F56;
-  --color-terralink-body: #4A454B;
-  --color-terralink-muted: #777078;
-  --color-terralink-lavender: #F1DCE8;
-  --color-terralink-periwinkle: #DDE0F2;
-  --color-terralink-periwinkle-text: #3E456B;
-  --color-terralink-stone: #ECE3DF;
-  --color-terralink-sage: #E9EED8;
-  --color-terralink-green-text: #354624;
-  --color-terralink-whatsapp: #25D366;
-  --color-terralink-telegram: #229ED9;
-  --color-terralink-warning-bg: #FFF4E5;
-  --color-terralink-warning-text: #8A4B08;
-  --color-terralink-error-bg: #FDECEC;
-  --color-terralink-error: #B3261E;
-
-  --font-display: "Poppins", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-sans: "Nunito Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --color-navy: #071e46;
+  --color-navy-hover: #0d2f6b;
+  --color-royal: #1250d8;
+  --color-royal-soft: #eef4ff;
+  --color-canvas: #f4f7fc;
+  --color-surface: #ffffff;
+  --color-border: #e1e8f2;
+  --color-muted: #5b6b84;
+  --color-sage: #e8f5ee;
+  --color-sage-text: #146c43;
+  --color-purple-soft: #f1ecff;
+  --color-purple-text: #5b32c4;
+  --color-orange-soft: #fff2e2;
+  --color-orange-text: #c2640c;
+  --color-whatsapp: #25d366;
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
 }
 
 @layer base {
   html,
   body {
-    background-color: #F7F5F5;
-    color: #242124;
+    background-color: #f4f7fc;
+    color: #071e46;
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
-    overflow-x: clip;
   }
 
   h1,
   h2,
   h3,
-  h4,
-  .font-display {
+  h4 {
     font-family: var(--font-display);
   }
 }
@@ -52,7 +40,6 @@
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
-
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
