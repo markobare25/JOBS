@@ -1,13 +1,8 @@
 import { AlertCircle, ArrowLeft, Loader2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { AFRICAN_COUNTRIES, APP_CONSTANTS } from '../data/constants';
-import {
-  registerWithEmail,
-  signInWithEmail,
-  signInWithGooglePopup,
-} from '../lib/firebase';
+import { registerWithEmail, signInWithEmail } from '../lib/firebase';
 import { ensureUserAccount } from '../lib/firestoreRepository';
-import { GoogleSignInButton } from '../components/Common';
 
 export function AuthScreen({
   initialMode = 'signin',
@@ -27,7 +22,6 @@ export function AuthScreen({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const selectedCountry =
@@ -82,21 +76,8 @@ export function AuthScreen({
     }
   };
 
-  const handleGoogle = async () => {
-    setError(null);
-    setGoogleBusy(true);
-    try {
-      await signInWithGooglePopup();
-      onSuccess?.();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Google sign-in failed.');
-    } finally {
-      setGoogleBusy(false);
-    }
-  };
-
   return (
-    <div className={isEmbedded ? 'py-4' : 'py-8 px-1 flex justify-center'}>
+    <div className={isEmbedded ? 'py-2' : 'py-6 px-1 flex justify-center'}>
       <section className="w-full max-w-[440px] rounded-[28px] bg-white border border-[#E1E8F2] shadow-[0_12px_36px_rgba(7,30,70,0.08)] p-6 sm:p-7 space-y-5">
         <div className="space-y-1">
           <h1 className="font-display text-[26px] font-extrabold text-[#071E46] leading-tight">
@@ -107,7 +88,7 @@ export function AuthScreen({
           </p>
         </div>
 
-        {/* Segmented pill toggle matching screenshot */}
+        {/* Segmented pill toggle */}
         <div
           role="tablist"
           aria-label="Authentication mode"
@@ -147,7 +128,7 @@ export function AuthScreen({
           </button>
         </div>
 
-        {/* Inline error banner matching screenshot */}
+        {/* Inline error banner */}
         {error && (
           <div
             role="alert"
@@ -238,7 +219,7 @@ export function AuthScreen({
 
           <button
             type="submit"
-            disabled={busy || googleBusy}
+            disabled={busy}
             className="w-full min-h-[50px] rounded-full bg-[#071E46] hover:bg-[#0D2F6B] text-white text-[15px] font-bold px-5 py-3 shadow-sm transition-colors disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer"
           >
             {busy ? (
@@ -253,18 +234,6 @@ export function AuthScreen({
             )}
           </button>
         </form>
-
-        <div className="flex items-center gap-3">
-          <div className="h-px flex-1 bg-[#E1E8F2]" />
-          <span className="text-[12px] font-medium text-[#8B98AC]">or</span>
-          <div className="h-px flex-1 bg-[#E1E8F2]" />
-        </div>
-
-        <GoogleSignInButton
-          isLoading={googleBusy}
-          onClick={() => void handleGoogle()}
-          label="Continue with Google"
-        />
 
         {onBackToJobs && (
           <button

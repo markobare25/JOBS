@@ -772,6 +772,7 @@ export default function App() {
             applicationsCount={applications.length}
             isLoadingJobs={isLoadingJobs}
             stats={stats}
+            allJobs={allJobs}
             homeSections={homeSections}
             savedIds={savedIds}
             appliedIds={appliedIds}
@@ -889,7 +890,7 @@ export default function App() {
         rel="noopener noreferrer"
         data-testid="whatsapp_fab"
         aria-label={`Chat with ${APP_CONSTANTS.APP_NAME} on WhatsApp`}
-        className="fixed right-4 bottom-[82px] md:bottom-6 z-40 w-14 h-14 rounded-full bg-[#25D366] hover:bg-[#1FB858] text-white shadow-[0_6px_20px_rgba(37,211,102,0.45)] flex items-center justify-center transition-transform active:scale-95"
+        className="fixed right-4 bottom-[82px] md:bottom-6 z-40 w-14 h-14 rounded-full bg-[#25D366] hover:bg-[#1FB858] text-white ring-4 ring-white shadow-[0_6px_22px_rgba(37,211,102,0.45)] flex items-center justify-center transition-transform active:scale-95"
       >
         <MessageCircle size={28} fill="currentColor" strokeWidth={1.6} />
       </a>
