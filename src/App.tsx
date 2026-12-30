@@ -478,15 +478,15 @@ export default function App() {
       {/* Royal Blue Header Matching Reference (No hamburger menu) */}
       <header className="sticky top-0 z-40 bg-[#1162E8] shadow-[0_2px_10px_rgba(17,98,232,0.2)]">
         <div className="max-w-[1160px] mx-auto px-4 sm:px-6 h-[60px] flex items-center justify-between gap-4">
-          {/* Left: White Briefcase Icon + TerraJobs Wordmark */}
+          {/* Left: White Briefcase Icon + TimeStamp Careers Wordmark */}
           <button
             type="button"
             onClick={() => handleNavigateTab('home')}
-            className="flex items-center gap-2.5 text-left shrink-0 cursor-pointer"
+            className="flex items-center gap-2 text-left shrink-0 cursor-pointer"
           >
-            <Briefcase size={24} className="text-white shrink-0" strokeWidth={2.2} />
-            <span className="font-display text-[20px] font-bold text-white tracking-tight">
-              TerraJobs
+            <Briefcase size={22} className="text-white shrink-0" strokeWidth={2.2} />
+            <span className="font-display text-[18px] sm:text-[20px] font-bold text-white tracking-tight whitespace-nowrap">
+              {APP_CONSTANTS.APP_NAME}
             </span>
           </button>
 

@@ -4,7 +4,7 @@ export const APP_CONSTANTS = {
   AGENCY_FEE_USD: 10.0,
   JOBS_PER_PAGE: 20,
   APP_NAME: 'TimeStamp Careers',
-  SHARED_APP_URL: typeof window !== 'undefined' ? window.location.origin : 'https://terrajobs.vercel.app',
+  SHARED_APP_URL: typeof window !== 'undefined' ? window.location.origin : 'https://timestampcareers.vercel.app',
   CONTACT_PHONE_DISPLAY: '+254 700 000 000',
   CONTACT_PHONE_HREF: '+254700000000',
   CONTACT_WHATSAPP_NUMBER: (import.meta.env.VITE_CONTACT_WHATSAPP as string | undefined) || '19125091703',

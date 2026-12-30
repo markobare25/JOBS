@@ -101,7 +101,7 @@ export function WelcomeHomeScreen({
             </h1>
 
             <p className="text-[14px] sm:text-[15.5px] md:text-[16.5px] text-[#334E73] leading-[1.55] max-w-[52ch]">
-              TerraJobs connects talented professionals with top employers worldwide. Build your
+              TimeStamp Careers connects talented professionals with top employers worldwide. Build your
               career with confidence.
             </p>
           </div>

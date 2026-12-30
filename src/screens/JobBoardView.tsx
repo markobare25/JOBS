@@ -1,35 +1,19 @@
 import {
   BellRing,
-  Briefcase,
   ChevronDown,
   ChevronUp,
   LayoutGrid,
   List,
   Loader2,
-  MapPin,
   MessageCircle,
   Search,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import {
-  APP_CONSTANTS,
-  INTERNATIONAL_COUNTRIES,
-  JOB_CATEGORIES,
-} from '../data/constants';
+import { APP_CONSTANTS, JOB_CATEGORIES } from '../data/constants';
 import { JobCard } from '../components/JobCard';
 import type { JobFilterState, JobRecord } from '../types/models';
-
-const POPULAR_SEARCHES = [
-  'Nursing',
-  'Caregiving',
-  'Farming',
-  'Driving',
-  'Warehouse',
-  'Hospitality',
-  'IT',
-];
 
 const SIDEBAR_JOB_TYPES = [
   'Full-time',
@@ -309,144 +293,34 @@ export function JobBoardView({
 
   return (
     <div className="w-full">
-      {/* Horizontal Clean White Search Bar Band (strictly matching reference screenshot) */}
+      {/* Simple Live-as-you-type Search Bar */}
       <section className="w-full bg-white border-b border-[#E6EAF0]">
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-4 space-y-3">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-            }}
-            className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_0.85fr_auto] gap-2.5"
-          >
-            <div className="relative">
-              <Search
-                size={16}
-                className="text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-              />
-              <input
-                type="text"
-                value={filters.query}
-                onChange={(e) => onUpdateFilters({ query: e.target.value })}
-                placeholder="Job title, keyword, or company"
-                data-testid="jobs_search_input"
-                className="w-full h-[42px] rounded-lg border border-[#D5DCE6] bg-white pl-9 pr-8 text-[13.5px] text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
-              />
-              {filters.query && (
-                <button
-                  type="button"
-                  onClick={() => onUpdateFilters({ query: '' })}
-                  aria-label="Clear search"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#94A3B8] hover:text-[#0F172A] cursor-pointer"
-                >
-                  <X size={15} />
-                </button>
-              )}
-            </div>
-
-            <div className="relative">
-              <MapPin
-                size={16}
-                className="text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-              />
-              <select
-                value={filters.country}
-                onChange={(e) => onUpdateFilters({ country: e.target.value })}
-                aria-label="Country or location"
-                className="w-full h-[42px] appearance-none rounded-lg border border-[#D5DCE6] bg-white pl-9 pr-8 text-[13.5px] text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15 cursor-pointer"
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-3.5">
+          <div className="relative w-full">
+            <Search
+              size={18}
+              className="text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={filters.query}
+              onChange={(e) => onUpdateFilters({ query: e.target.value })}
+              placeholder="Search jobs, country, or keyword..."
+              aria-label="Search jobs"
+              data-testid="jobs_search_input"
+              className="w-full h-[46px] rounded-xl border border-[#D5DCE6] bg-[#F8FAFC] focus:bg-white pl-10 pr-10 text-[14.5px] text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#1162E8] focus:outline-none focus:ring-2 focus:ring-[#1162E8]/15 transition-colors [&::-webkit-search-cancel-button]:hidden"
+            />
+            {filters.query && (
+              <button
+                type="button"
+                onClick={() => onUpdateFilters({ query: '' })}
+                aria-label="Clear search"
+                className="w-8 h-8 rounded-full hover:bg-[#E2E8F0]/60 absolute right-2 top-1/2 -translate-y-1/2 flex items-center justify-center text-[#64748B] hover:text-[#0F172A] cursor-pointer"
               >
-                <option value="All">Anywhere / All countries</option>
-                {INTERNATIONAL_COUNTRIES.map((country) => (
-                  <option key={country} value={country}>
-                    {country === 'United Arab Emirates' ? 'Dubai / United Arab Emirates' : country}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown
-                size={15}
-                className="text-[#64748B] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-              />
-            </div>
-
-            <div className="relative">
-              <Briefcase
-                size={16}
-                className="text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-              />
-              <select
-                value={filters.category}
-                onChange={(e) => onUpdateFilters({ category: e.target.value })}
-                aria-label="Job category"
-                className="w-full h-[42px] appearance-none rounded-lg border border-[#D5DCE6] bg-white pl-9 pr-8 text-[13.5px] text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15 cursor-pointer"
-              >
-                <option value="All">All categories</option>
-                {JOB_CATEGORIES.map((category) => (
-                  <option key={category} value={category}>
-                    {category}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown
-                size={15}
-                className="text-[#64748B] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-              />
-            </div>
-
-            <div className="relative">
-              <SlidersHorizontal
-                size={15}
-                className="text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-              />
-              <select
-                value={filters.sort}
-                onChange={(e) =>
-                  onUpdateFilters({
-                    sort: e.target.value as JobFilterState['sort'],
-                  })
-                }
-                aria-label="Sort by"
-                className="w-full h-[42px] appearance-none rounded-lg border border-[#D5DCE6] bg-white pl-9 pr-8 text-[13.5px] text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15 cursor-pointer"
-              >
-                <option value="newest">Sort by: Latest</option>
-                <option value="recommended">Recommended</option>
-                <option value="salary_high">Highest salary</option>
-                <option value="salary_low">Lowest salary</option>
-              </select>
-              <ChevronDown
-                size={15}
-                className="text-[#64748B] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="h-[42px] px-6 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[13.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer"
-            >
-              Search
-            </button>
-          </form>
-
-          {/* Popular searches strip matching reference */}
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-            <span className="text-[12px] font-medium text-[#64748B] whitespace-nowrap shrink-0">
-              Popular searches:
-            </span>
-            {POPULAR_SEARCHES.map((term) => {
-              const active = filters.query.toLowerCase() === term.toLowerCase();
-              return (
-                <button
-                  key={term}
-                  type="button"
-                  onClick={() => onUpdateFilters({ query: active ? '' : term })}
-                  className={`px-2.5 py-1 rounded-md text-[12px] font-medium whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1D4ED8]'
-                      : 'bg-[#F8FAFC] border-[#E6EAF0] text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A]'
-                  }`}
-                >
-                  {term}
-                </button>
-              );
-            })}
+                <X size={16} />
+              </button>
+            )}
           </div>
         </div>
       </section>
