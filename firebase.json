@@ -1,0 +1,8 @@
+{
+  "firestore": [
+    {
+      "database": "ai-studio-android-jobs-bf65f6d6-5f78-415c-8da1-5a3a3fc93d9c",
+      "rules": "firestore.rules"
+    }
+  ]
+}
