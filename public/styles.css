@@ -686,8 +686,8 @@ a:hover { text-decoration: underline; }
 .portal-tile:hover { border-color: var(--border-strong); transform: translateY(-1px); }
 
 .portal-tile-profile { background: var(--tile-profile); }
-.portal-tile-payment { background: var(--tile-payment); }
 .portal-tile-apps { background: var(--tile-apps); }
+.portal-tile-scholarships { background: var(--tile-payment); }
 .portal-tile-jobs { background: var(--tile-jobs); }
 
 .portal-tile-icon {
@@ -1138,4 +1138,103 @@ a:hover { text-decoration: underline; }
   z-index: 80;
   max-width: calc(100vw - 32px);
   text-align: center;
+}
+
+/* Registration phone input with dial code */
+.phone-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.dial-code-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 12px;
+  min-width: 68px;
+  min-height: 44px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--tint);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.phone-row .input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Profile Job Details & CV upload */
+.section-divider {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 4px 0;
+}
+
+.file-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--ok-border);
+  background: var(--ok-bg);
+  color: var(--ok-ink);
+  font-size: 13px;
+}
+
+.file-input {
+  width: 100%;
+  font-family: inherit;
+  font-size: 13px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px dashed var(--border-strong);
+  background: var(--bg);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+/* Payment cards & Till box */
+.payment-method-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.till-box {
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--bg);
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.till-number {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+}
+
+.btn-whatsapp {
+  background: #1DA851;
+  color: #fff;
+}
+.btn-whatsapp:hover {
+  background: #188F44;
 }

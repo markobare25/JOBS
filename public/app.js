@@ -11,25 +11,55 @@ const USER_KEY = 'tsc_seeker_user_v1';
 const PAYMENT_KEY = 'tsc_payment_status_v1';
 const NOTIFS_KEY = 'tsc_notifications_v1';
 
-const PAYMENT_COUNTRIES = [
-  { name: 'Kenya', currency: 'KES', rate: 129.5, decimals: 2, methods: ['M-Pesa STK Push', 'Card (Visa / Mastercard)'] },
-  { name: 'Uganda', currency: 'UGX', rate: 3680, decimals: 0, methods: ['Mobile Money (MTN / Airtel)', 'Card (Visa / Mastercard)'] },
-  { name: 'Tanzania', currency: 'TZS', rate: 2620, decimals: 0, methods: ['Mobile Money (M-Pesa / Tigo Pesa)', 'Card (Visa / Mastercard)'] },
-  { name: 'Nigeria', currency: 'NGN', rate: 1580, decimals: 2, methods: ['Bank Transfer', 'Mobile Money', 'Card (Visa / Mastercard)'] },
-  { name: 'Ghana', currency: 'GHS', rate: 15.2, decimals: 2, methods: ['Mobile Money (MTN / Telecel)', 'Card (Visa / Mastercard)'] },
-  { name: 'South Africa', currency: 'ZAR', rate: 18.2, decimals: 2, methods: ['Instant Bank / EFT', 'Card (Visa / Mastercard)'] },
-  { name: 'Rwanda', currency: 'RWF', rate: 1380, decimals: 0, methods: ['Mobile Money (MTN MoMo)', 'Card (Visa / Mastercard)'] },
-  { name: 'Ethiopia', currency: 'ETB', rate: 125, decimals: 2, methods: ['Card (Visa / Mastercard)', 'Mobile Money'] },
-  { name: 'Zambia', currency: 'ZMW', rate: 27.5, decimals: 2, methods: ['Mobile Money (Airtel / MTN)', 'Card (Visa / Mastercard)'] },
-  { name: 'United Kingdom', currency: 'GBP', rate: 0.79, decimals: 2, methods: ['Card (Visa / Mastercard)'] },
-  { name: 'United States', currency: 'USD', rate: 1, decimals: 2, methods: ['Card (Visa / Mastercard)'] },
-  { name: 'Canada', currency: 'CAD', rate: 1.39, decimals: 2, methods: ['Card (Visa / Mastercard)'] },
-  { name: 'Germany', currency: 'EUR', rate: 0.92, decimals: 2, methods: ['Card (Visa / Mastercard)'] },
-  { name: 'Ireland', currency: 'EUR', rate: 0.92, decimals: 2, methods: ['Card (Visa / Mastercard)'] },
-  { name: 'United Arab Emirates', currency: 'AED', rate: 3.6725, decimals: 2, methods: ['Card (Visa / Mastercard)'] },
-  { name: 'Australia', currency: 'AUD', rate: 1.53, decimals: 2, methods: ['Card (Visa / Mastercard)'] },
-  { name: 'India', currency: 'INR', rate: 84.5, decimals: 2, methods: ['Card (Visa / Mastercard)'] },
+const SEEKER_COUNTRIES = [
+  { name: 'Kenya', dialCode: '+254', currency: 'KES', rate: 129.5, decimals: 0 },
+  { name: 'Nigeria', dialCode: '+234', currency: 'NGN', rate: 1580, decimals: 2 },
+  { name: 'South Africa', dialCode: '+27', currency: 'ZAR', rate: 18.2, decimals: 2 },
+  { name: 'Uganda', dialCode: '+256', currency: 'UGX', rate: 3680, decimals: 0 },
+  { name: 'Tanzania', dialCode: '+255', currency: 'TZS', rate: 2620, decimals: 0 },
+  { name: 'Ghana', dialCode: '+233', currency: 'GHS', rate: 15.2, decimals: 2 },
+  { name: 'Ethiopia', dialCode: '+251', currency: 'ETB', rate: 125, decimals: 2 },
+  { name: 'Rwanda', dialCode: '+250', currency: 'RWF', rate: 1380, decimals: 0 },
+  { name: 'Zambia', dialCode: '+260', currency: 'ZMW', rate: 27.5, decimals: 2 },
+  { name: 'Zimbabwe', dialCode: '+263', currency: 'USD', rate: 1, decimals: 2 },
+  { name: 'Egypt', dialCode: '+20', currency: 'EGP', rate: 49.5, decimals: 2 },
+  { name: 'Morocco', dialCode: '+212', currency: 'MAD', rate: 10, decimals: 2 },
+  { name: 'Cameroon', dialCode: '+237', currency: 'XAF', rate: 605, decimals: 0 },
+  { name: 'Senegal', dialCode: '+221', currency: 'XOF', rate: 605, decimals: 0 },
+  { name: "Côte d'Ivoire", dialCode: '+225', currency: 'XOF', rate: 605, decimals: 0 },
 ];
+
+const EDUCATION_LEVELS = [
+  'High School / Secondary',
+  'Certificate / Trade Qualification',
+  'Diploma / Associate Degree',
+  "Bachelor's Degree",
+  "Master's Degree",
+  'Doctorate / PhD',
+  'Other Qualification',
+];
+
+const EXPERIENCE_OPTIONS = [
+  'Less than 1 year',
+  '1–2 years',
+  '3–5 years',
+  '6–10 years',
+  '10+ years',
+];
+
+const ROLE_CATEGORIES = [
+  'Healthcare',
+  'Tech',
+  'Finance',
+  'Hospitality',
+  'Logistics',
+  'Sales',
+  'Admin',
+  'Construction & Trades',
+  'Education',
+];
+
+const MAX_CV_BYTES = 5 * 1024 * 1024;
 
 const QUICK_FILTERS = [
   { id: 'All', label: 'All' },
@@ -116,6 +146,8 @@ const defaultNotifs = [
   { id: 'welcome_fee', title: 'Agency fee pending', message: 'Complete your one-time USD 10 agency fee to unlock instant applications.', read: false, time: 'Now' },
 ];
 
+const initialUser = loadJson(USER_KEY, null);
+
 const state = {
   route: readRouteFromPath(),
   portalTab: 'home', // home | jobs | scholarships | visa | profile
@@ -127,14 +159,21 @@ const state = {
   visaGuide: 'UK',
   employerSubmitted: false,
   authMode: 'signin', // signin | register
+  authCountry: initialUser?.country || 'Kenya',
   authError: '',
   pendingApplyJobId: null,
-  paymentCountry: 'Kenya',
-  paymentMethod: 'M-Pesa STK Push',
-  paymentRef: '',
+  profileCountry: initialUser?.country || 'Kenya',
+  profileNotice: '',
+  profileError: '',
+  paymentCountry: initialUser?.country || 'Kenya',
+  mpesaPhone: initialUser?.country === 'Kenya' ? (initialUser?.phone || '') : '',
+  mpesaReceipt: '',
+  paymentBusy: false,
   paymentError: '',
+  paymentMessage: '',
+  paymentConfig: { feeUsd: AGENCY_FEE_USD, feeKes: 1295, mpesaStkEnabled: false, tillNumber: '', telegramConfigured: false, loaded: false },
   // Never stores plaintext passwords in localStorage
-  user: loadJson(USER_KEY, null),
+  user: initialUser,
   payment: loadJson(PAYMENT_KEY, { status: 'pending', paidAt: null, method: null, reference: null, currency: 'USD', amountLocal: null }),
   savedIds: loadJson(SAVED_KEY, []),
   applications: loadJson(APPLICATIONS_KEY, []),
@@ -330,6 +369,11 @@ const briefcaseIcon = (size = 20) => svgIcon([
   { tag: 'path', attrs: { d: 'M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16' } },
 ], size);
 
+const capIcon = (size = 20) => svgIcon([
+  { tag: 'path', attrs: { d: 'M22 10L12 5 2 10l10 5 10-5z' } },
+  { tag: 'path', attrs: { d: 'M6 12v5c3 3 9 3 12 0v-5' } },
+], size);
+
 function toast(message) {
   const t = document.getElementById('toastRoot');
   t.textContent = message;
@@ -392,12 +436,96 @@ function formatLocalFee(countryCfg) {
   })}`;
 }
 
-function isFeePaid() {
-  return state.payment && state.payment.status === 'paid';
+function getCountryEntry(name) {
+  return SEEKER_COUNTRIES.find((c) => c.name === name) || SEEKER_COUNTRIES[0];
 }
 
-function isProfileComplete() {
-  return Boolean(state.user && state.user.fullName && state.user.country && state.user.profession);
+function getDialCode(name) {
+  return getCountryEntry(name).dialCode;
+}
+
+function isKenyaCountry(countryName, dialCode) {
+  return String(countryName || '').toLowerCase() === 'kenya' || String(dialCode || '').trim() === '+254';
+}
+
+function formatFullPhone(user) {
+  if (!user || !user.phone) return 'Not provided';
+  const raw = String(user.phone).trim();
+  if (raw.startsWith('+')) return raw;
+  const dial = user.dialCode || getDialCode(user.country);
+  return `${dial} ${raw}`.trim();
+}
+
+function formatFileSize(bytes) {
+  const b = Number(bytes) || 0;
+  if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+  if (b >= 1024) return `${Math.round(b / 1024)} KB`;
+  return `${b} B`;
+}
+
+function buildWhatsAppPaymentUrl(pendingJob) {
+  const u = state.user || {};
+  const country = u.country || state.paymentCountry || 'International';
+  const roleLabel = pendingJob ? `${pendingJob.title} (${pendingJob.companyName || 'Employer'})` : 'Agency Registration Fee';
+  const lines = [
+    `Hello ${APP_NAME}, I would like to pay the USD ${AGENCY_FEE_USD} agency fee for manual verification.`,
+    `Name: ${u.fullName || 'Not provided'}`,
+    `Email: ${u.email || 'Not provided'}`,
+    `Country: ${country}`,
+    `Phone: ${formatFullPhone(u)}`,
+    `Selected Role: ${roleLabel}`,
+  ];
+  return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(lines.join('\n'))}`;
+}
+
+async function fetchPaymentConfig() {
+  try {
+    const res = await fetch('/api/payments/config', { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    state.paymentConfig = {
+      feeUsd: Number(data.feeUsd) || AGENCY_FEE_USD,
+      feeKes: Number(data.feeKes) || 1295,
+      mpesaStkEnabled: Boolean(data.mpesaStkEnabled),
+      tillNumber: String(data.tillNumber || '').trim(),
+      telegramConfigured: Boolean(data.telegramConfigured),
+      loaded: true,
+    };
+    if (state.route === 'payment') render();
+  } catch {
+    state.paymentConfig = { ...state.paymentConfig, loaded: true };
+  }
+}
+
+function isFeePaid() {
+  return Boolean(state.payment && state.payment.status === 'paid');
+}
+
+function isFeePendingVerification() {
+  return Boolean(state.payment && state.payment.status === 'pending_verification');
+}
+
+function isJobDetailsComplete() {
+  const u = state.user;
+  if (!u) return false;
+  return Boolean(
+    String(u.education || '').trim() &&
+    String(u.experience || '').trim() &&
+    String(u.preferredRole || '').trim() &&
+    String(u.bio || '').trim().length >= 10 &&
+    u.cvMeta && u.cvMeta.name
+  );
+}
+
+function missingJobDetailsItems() {
+  const u = state.user || {};
+  const missing = [];
+  if (!String(u.education || '').trim()) missing.push('highest education');
+  if (!String(u.experience || '').trim()) missing.push('years of experience');
+  if (!String(u.preferredRole || '').trim()) missing.push('preferred role');
+  if (String(u.bio || '').trim().length < 10) missing.push('short bio');
+  if (!u.cvMeta || !u.cvMeta.name) missing.push('CV upload');
+  return missing;
 }
 
 function jobGroup(job) {
@@ -477,16 +605,28 @@ function handleApplyClick(job) {
     return;
   }
 
-  // 2. Signed in but USD 10 fee pending → go to payment flow
+  // 2. Require Job Details + CV upload before submitting any job application
+  //    (Note: users are still allowed to pay the USD 10 fee anytime beforehand.)
+  if (!isJobDetailsComplete()) {
+    state.pendingApplyJobId = job.id;
+    const missing = missingJobDetailsItems().join(', ');
+    state.profileNotice = `Complete your Job Details & upload your CV (${missing}) before applying to ${job.title}.`;
+    closeDrawer();
+    toast('Please complete your Job Details & CV before applying.');
+    navigatePortalTab('profile');
+    return;
+  }
+
+  // 3. Signed in and Job Details complete, check agency fee status
   if (!isFeePaid()) {
     state.pendingApplyJobId = job.id;
     closeDrawer();
-    toast('Complete the USD 10 agency fee to submit your application.');
+    toast('Click PAY NOW to complete the USD 10 agency fee.');
     navigate('payment');
     return;
   }
 
-  // 3. Signed in and paid → submit application directly
+  // 4. Signed in, Job Details + CV complete, and paid → submit in-app application
   completeApplication(job);
 }
 
@@ -495,7 +635,6 @@ function openJobDrawer(job) {
   const salary = cleanSalary(job.salaryLabel);
   const applied = state.applications.includes(job.id);
   const saved = state.savedIds.includes(job.id);
-  const sourceHref = safeUrl(job.sourceUrl);
   const loc = [job.companyName, [job.city, job.destinationCountry].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
 
   const backdrop = el('div', {
@@ -537,7 +676,7 @@ function openJobDrawer(job) {
         el('p', {}, job.qualifications)
       ) : null,
       !isFeePaid() && !applied
-        ? el('div', { className: 'banner banner-info' }, 'One-time USD 10 agency fee applies before submitting your first application.')
+        ? el('div', { className: 'banner banner-info' }, 'All applications are handled inside TimeStamp Careers. A one-time USD 10 agency fee applies.')
         : null,
       el('div', { className: 'drawer-footer' },
         el('button', {
@@ -568,10 +707,7 @@ function openJobDrawer(job) {
             type: 'button',
             className: 'clear-link',
             onClick: () => shareBrand(`${job.title} — ${APP_NAME}`, `${job.title} at ${job.companyName} (${job.destinationCountry}) on ${APP_NAME}`),
-          }, 'Share'),
-          sourceHref
-            ? el('a', { href: sourceHref, target: '_blank', rel: 'noopener noreferrer', className: 'muted' }, 'Source →')
-            : null
+          }, 'Share')
         )
       )
     )
@@ -754,7 +890,7 @@ function renderPortalHome(root) {
     )
   ));
 
-  // 2×2 Quick-Action Tile Grid
+  // 2×2 Quick-Action Tile Grid: 1. My Profile, 2. My Applications, 3. Scholarships, 4. Open Jobs
   wrap.appendChild(el('section', { className: 'portal-grid', 'aria-label': 'Quick actions' },
     el('button', {
       type: 'button',
@@ -764,18 +900,7 @@ function renderPortalHome(root) {
       el('span', { className: 'portal-tile-icon' }, userIcon(20)),
       el('div', {},
         el('strong', {}, 'My Profile'),
-        el('span', {}, isProfileComplete() ? 'Profile complete' : 'Finish profile')
-      )
-    ),
-    el('button', {
-      type: 'button',
-      className: 'portal-tile portal-tile-payment',
-      onClick: () => navigate('payment'),
-    },
-      el('span', { className: 'portal-tile-icon' }, cardIcon(20)),
-      el('div', {},
-        el('strong', {}, 'Payment Status'),
-        el('span', {}, paid ? 'Paid' : `USD ${AGENCY_FEE_USD} fee pending`)
+        el('span', {}, isJobDetailsComplete() ? 'Profile complete' : 'Finish profile')
       )
     ),
     el('button', {
@@ -791,13 +916,24 @@ function renderPortalHome(root) {
     ),
     el('button', {
       type: 'button',
+      className: 'portal-tile portal-tile-scholarships',
+      onClick: () => navigatePortalTab('scholarships'),
+    },
+      el('span', { className: 'portal-tile-icon' }, capIcon(20)),
+      el('div', {},
+        el('strong', {}, 'Scholarships'),
+        el('span', {}, 'Official portals')
+      )
+    ),
+    el('button', {
+      type: 'button',
       className: 'portal-tile portal-tile-jobs',
       onClick: () => navigatePortalTab('jobs'),
     },
       el('span', { className: 'portal-tile-icon' }, briefcaseIcon(20)),
       el('div', {},
         el('strong', {}, 'Open Jobs'),
-        el('span', {}, `${formattedCount} live roles`)
+        el('span', {}, '2000+ vacancies')
       )
     )
   ));
@@ -824,6 +960,9 @@ function renderPortalHome(root) {
 function renderPortalProfile(root) {
   const wrap = el('div', { className: 'portal-wrap' });
   const paid = isFeePaid();
+  const awaitingVerification = isFeePendingVerification();
+  const detailsDone = isJobDetailsComplete();
+  const pendingJob = state.pendingApplyJobId ? state.jobs.find((j) => j.id === state.pendingApplyJobId) : null;
 
   if (!state.user) {
     wrap.appendChild(el('section', { className: 'panel' },
@@ -835,54 +974,274 @@ function renderPortalProfile(root) {
     return;
   }
 
+  const activeCountry = state.profileCountry || state.user.country || 'Kenya';
+  const activeDial = getDialCode(activeCountry);
+  const cvMeta = state.user.cvMeta || null;
+
+  const feeBannerText = paid
+    ? `Agency fee: Paid (${state.payment.reference || 'Confirmed'})`
+    : awaitingVerification
+      ? `Payment Status: Verification pending (${state.payment.reference || 'Submitted'})`
+      : `Payment Status: USD ${AGENCY_FEE_USD} fee pending`;
+
   wrap.appendChild(el('section', { className: 'panel' },
     el('div', { className: 'row-wrap', style: 'justify-content:space-between;' },
       el('div', {},
         el('h1', { style: 'font-size:22px;' }, state.user.fullName || state.user.firstName || 'My Profile'),
-        el('p', { className: 'muted' }, state.user.email)
+        el('p', { className: 'muted' }, `${state.user.email} · ${state.user.country || 'Kenya'} (${state.user.dialCode || activeDial})`)
       ),
       el('button', {
         type: 'button',
         className: 'btn btn-outline btn-sm',
         onClick: () => {
           state.user = null;
+          state.profileNotice = '';
           localStorage.removeItem(USER_KEY);
           toast('Signed out.');
           navigate('home');
         },
       }, 'Sign Out')
     ),
+    state.profileNotice
+      ? el('div', { className: 'banner banner-warn', role: 'status' }, state.profileNotice)
+      : null,
+    state.profileError
+      ? el('div', { className: 'banner banner-err', role: 'alert' }, state.profileError)
+      : null,
     el('div', { className: `banner ${paid ? 'banner-ok' : 'banner-warn'} row-wrap`, style: 'justify-content:space-between;' },
-      el('span', {}, paid ? `Agency fee: Paid (${state.payment.reference || 'Confirmed'})` : `Payment Status: USD ${AGENCY_FEE_USD} fee pending`),
+      el('span', {}, feeBannerText),
       !paid
-        ? el('button', { type: 'button', className: 'btn btn-primary btn-sm', onClick: () => navigate('payment') }, 'Pay USD 10')
+        ? el('button', {
+            type: 'button',
+            className: 'btn btn-primary btn-sm',
+            onClick: () => {
+              state.paymentCountry = state.user.country || 'Kenya';
+              state.paymentError = '';
+              state.paymentMessage = '';
+              navigate('payment');
+            },
+          }, 'PAY NOW')
         : null
     ),
+    el('h2', { style: 'font-size:16px;margin-top:4px;' }, 'Personal Details'),
     el('form', {
       className: 'form-grid',
       onSubmit: (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
         const fullName = String(fd.get('fullName') || '').trim();
+        const country = String(fd.get('country') || activeCountry).trim();
+        const dialCode = getDialCode(country);
+        const phone = String(fd.get('phone') || '').trim();
         state.user = {
           ...state.user,
           fullName: fullName || state.user.fullName,
           firstName: (fullName || state.user.firstName || 'there').split(/\s+/)[0],
-          phone: String(fd.get('phone') || '').trim(),
-          country: String(fd.get('country') || '').trim(),
-          profession: String(fd.get('profession') || '').trim(),
+          country,
+          dialCode,
+          phone,
         };
+        state.profileCountry = country;
+        state.paymentCountry = country;
+        if (isKenyaCountry(country, dialCode) && !state.mpesaPhone) {
+          state.mpesaPhone = phone;
+        }
         saveJson(USER_KEY, state.user);
-        toast('Profile saved.');
+        state.profileError = '';
+        toast('Personal details saved.');
         render();
       },
     },
-      el('div', { className: 'field' }, el('label', {}, 'Full name'), el('input', { name: 'fullName', className: 'input', value: state.user.fullName || '', required: true })),
-      el('div', { className: 'field' }, el('label', {}, 'Phone number'), el('input', { name: 'phone', className: 'input', value: state.user.phone || '' })),
-      el('div', { className: 'field' }, el('label', {}, 'Country'), el('select', { name: 'country', className: 'select' }, ...DEFAULT_COUNTRIES.map((c) => el('option', { value: c, selected: state.user.country === c }, c)))),
-      el('div', { className: 'field' }, el('label', {}, 'Profession'), el('input', { name: 'profession', className: 'input', value: state.user.profession || '', placeholder: 'e.g. Nurse, Driver, Developer' })),
-      el('div', { className: 'field field-full' }, el('button', { type: 'submit', className: 'btn btn-primary', style: 'width:100%;' }, 'Save Profile'))
-    )
+      el('div', { className: 'field' },
+        el('label', { for: 'profFullName' }, 'Full name'),
+        el('input', { id: 'profFullName', name: 'fullName', className: 'input', value: state.user.fullName || '', required: true })
+      ),
+      el('div', { className: 'field' },
+        el('label', { for: 'profCountry' }, 'Country'),
+        el('select', {
+          id: 'profCountry',
+          name: 'country',
+          className: 'select',
+          onChange: (e) => {
+            state.profileCountry = e.target.value;
+            const chip = document.getElementById('profDialChip');
+            if (chip) chip.textContent = getDialCode(e.target.value);
+          },
+        }, ...SEEKER_COUNTRIES.map((c) => el('option', { value: c.name, selected: activeCountry === c.name }, `${c.name} (${c.dialCode})`)))
+      ),
+      el('div', { className: 'field field-full' },
+        el('label', { for: 'profPhone' }, 'Phone number'),
+        el('div', { className: 'phone-row' },
+          el('span', { id: 'profDialChip', className: 'dial-code-chip' }, activeDial),
+          el('input', { id: 'profPhone', name: 'phone', type: 'tel', className: 'input', value: state.user.phone || '', placeholder: '712 345 678' })
+        )
+      ),
+      el('div', { className: 'field field-full' },
+        el('button', { type: 'submit', className: 'btn btn-outline', style: 'width:100%;' }, 'Save Personal Details')
+      )
+    ),
+    el('hr', { className: 'section-divider' }),
+    el('div', { className: 'row-wrap', style: 'justify-content:space-between;' },
+      el('div', {},
+        el('h2', { style: 'font-size:16px;' }, 'Job Details'),
+        el('p', { className: 'muted' }, 'Required along with your CV before submitting a job application.')
+      ),
+      el('span', { className: `pill ${detailsDone ? 'pill-ok' : 'pill-warn'}` }, detailsDone ? 'Complete' : 'Incomplete')
+    ),
+    el('form', {
+      className: 'form-grid',
+      onSubmit: (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const education = String(fd.get('education') || '').trim();
+        const experience = String(fd.get('experience') || '').trim();
+        const preferredRole = String(fd.get('preferredRole') || '').trim();
+        const bio = String(fd.get('bio') || '').trim();
+
+        if (!education || !experience || !preferredRole || bio.length < 10) {
+          state.profileError = 'Please complete education, experience, preferred role, and a short bio (at least 10 characters).';
+          render();
+          return;
+        }
+        state.user = {
+          ...state.user,
+          education,
+          experience,
+          preferredRole,
+          profession: preferredRole,
+          bio,
+        };
+        saveJson(USER_KEY, state.user);
+        state.profileError = '';
+        if (isJobDetailsComplete()) {
+          state.profileNotice = '';
+          toast('Job Details & CV saved!');
+          if (pendingJob) {
+            openJobDrawer(pendingJob);
+          }
+        } else {
+          toast('Job Details saved. Upload your CV to finish.');
+        }
+        render();
+      },
+    },
+      el('div', { className: 'field' },
+        el('label', { for: 'profEducation' }, 'Highest education / qualification *'),
+        el('select', { id: 'profEducation', name: 'education', className: 'select', required: true },
+          el('option', { value: '', selected: !state.user.education }, 'Select qualification'),
+          ...EDUCATION_LEVELS.map((lvl) => el('option', { value: lvl, selected: state.user.education === lvl }, lvl))
+        )
+      ),
+      el('div', { className: 'field' },
+        el('label', { for: 'profExperience' }, 'Years of experience *'),
+        el('select', { id: 'profExperience', name: 'experience', className: 'select', required: true },
+          el('option', { value: '', selected: !state.user.experience }, 'Select experience'),
+          ...EXPERIENCE_OPTIONS.map((exp) => el('option', { value: exp, selected: state.user.experience === exp }, exp))
+        )
+      ),
+      el('div', { className: 'field field-full' },
+        el('label', { for: 'profPreferredRole' }, 'Preferred role / category *'),
+        el('select', { id: 'profPreferredRole', name: 'preferredRole', className: 'select', required: true },
+          el('option', { value: '', selected: !state.user.preferredRole }, 'Select category'),
+          ...ROLE_CATEGORIES.map((cat) => el('option', { value: cat, selected: state.user.preferredRole === cat }, cat))
+        )
+      ),
+      el('div', { className: 'field field-full' },
+        el('label', { for: 'profBio' }, 'Short bio / summary *'),
+        el('textarea', {
+          id: 'profBio',
+          name: 'bio',
+          rows: '3',
+          className: 'textarea',
+          required: true,
+          placeholder: 'Briefly describe your skills, certifications, and availability.',
+        }, state.user.bio || '')
+      ),
+      el('div', { className: 'field field-full' },
+        el('label', { for: 'profCvUpload' }, 'CV upload (PDF, DOC, or DOCX, max 5 MB) *'),
+        el('input', {
+          id: 'profCvUpload',
+          name: 'cvFile',
+          type: 'file',
+          accept: '.pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          className: 'file-input',
+          onChange: (e) => {
+            const file = e.target.files && e.target.files[0];
+            const slot = document.getElementById('cvStatusSlot');
+            if (!file) return;
+            const okExt = /\.(pdf|doc|docx)$/i.test(file.name);
+            if (!okExt) {
+              toast('Please upload a PDF, DOC, or DOCX file.');
+              e.target.value = '';
+              return;
+            }
+            if (file.size > MAX_CV_BYTES) {
+              toast('CV file must be 5 MB or smaller.');
+              e.target.value = '';
+              return;
+            }
+            const nextCv = {
+              name: file.name,
+              size: file.size,
+              type: file.type || 'application/octet-stream',
+              uploadedAt: new Date().toISOString().slice(0, 10),
+            };
+            state.user = { ...state.user, cvMeta: nextCv };
+            saveJson(USER_KEY, state.user);
+            state.profileError = '';
+            if (slot) {
+              slot.replaceChildren(
+                el('div', { className: 'file-meta', style: 'margin-top:6px;' },
+                  el('span', {}, `Attached: ${nextCv.name} (${formatFileSize(nextCv.size)})`),
+                  el('button', {
+                    type: 'button',
+                    className: 'clear-link',
+                    style: 'color:inherit;',
+                    onClick: () => {
+                      state.user = { ...state.user, cvMeta: null };
+                      saveJson(USER_KEY, state.user);
+                      slot.replaceChildren(el('span', { className: 'muted', style: 'margin-top:2px;' }, 'No CV uploaded yet.'));
+                    },
+                  }, 'Remove')
+                )
+              );
+            }
+            toast(`CV attached: ${file.name}`);
+          },
+        }),
+        el('div', { id: 'cvStatusSlot' },
+          cvMeta
+            ? el('div', { className: 'file-meta', style: 'margin-top:6px;' },
+                el('span', {}, `Attached: ${cvMeta.name} (${formatFileSize(cvMeta.size)})`),
+                el('button', {
+                  type: 'button',
+                  className: 'clear-link',
+                  style: 'color:inherit;',
+                  onClick: () => {
+                    state.user = { ...state.user, cvMeta: null };
+                    saveJson(USER_KEY, state.user);
+                    const slot = document.getElementById('cvStatusSlot');
+                    if (slot) slot.replaceChildren(el('span', { className: 'muted', style: 'margin-top:2px;' }, 'No CV uploaded yet.'));
+                  },
+                }, 'Remove')
+              )
+            : el('span', { className: 'muted', style: 'margin-top:2px;' }, 'No CV uploaded yet.')
+        )
+      ),
+      el('div', { className: 'field field-full' },
+        el('button', { type: 'submit', className: 'btn btn-primary', style: 'width:100%;' }, 'Save Job Details')
+      )
+    ),
+    pendingJob && detailsDone
+      ? el('div', { className: 'banner banner-ok row-wrap', style: 'justify-content:space-between;' },
+          el('span', {}, `Ready to apply for ${pendingJob.title}.`),
+          el('button', {
+            type: 'button',
+            className: 'btn btn-primary btn-sm',
+            onClick: () => handleApplyClick(pendingJob),
+          }, 'Continue Application')
+        )
+      : null
   ));
 
   const appliedJobs = state.jobs.filter((j) => state.applications.includes(j.id));
@@ -915,6 +1274,8 @@ function renderPortal(root) {
 function renderAuth(root) {
   const isReg = state.authMode === 'register';
   const pendingJob = state.pendingApplyJobId ? state.jobs.find((j) => j.id === state.pendingApplyJobId) : null;
+  const selectedCountry = state.authCountry || 'Kenya';
+  const selectedDial = getDialCode(selectedCountry);
 
   root.appendChild(el('section', { className: 'auth-card' },
     el('div', {},
@@ -944,9 +1305,28 @@ function renderAuth(root) {
         e.preventDefault();
         const fd = new FormData(e.target);
         const fullName = String(fd.get('fullName') || '').trim();
+        const country = String(fd.get('country') || selectedCountry).trim();
+        const dialCode = getDialCode(country);
+        const phone = String(fd.get('phone') || '').trim();
         const email = String(fd.get('email') || '').trim().toLowerCase();
         const password = String(fd.get('password') || '');
+        const confirmPassword = String(fd.get('confirmPassword') || '');
 
+        if (isReg && fullName.length < 2) {
+          state.authError = 'Please enter your full name.';
+          render();
+          return;
+        }
+        if (isReg && !country) {
+          state.authError = 'Please select your country.';
+          render();
+          return;
+        }
+        if (isReg && phone.replace(/\D/g, '').length < 6) {
+          state.authError = 'Please enter a valid phone number.';
+          render();
+          return;
+        }
         if (!email || !email.includes('@')) {
           state.authError = 'Please enter a valid email address.';
           render();
@@ -957,24 +1337,35 @@ function renderAuth(root) {
           render();
           return;
         }
-        if (isReg && fullName.length < 2) {
-          state.authError = 'Please enter your full name.';
+        if (isReg && password !== confirmPassword) {
+          state.authError = 'Passwords do not match.';
           render();
           return;
         }
 
-        const derivedName = fullName || email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+        const existing = loadJson(USER_KEY, null);
+        const derivedName = fullName || (existing?.email === email ? existing.fullName : '') || email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
         const firstName = derivedName.split(/\s+/)[0];
+        const mergedCountry = isReg ? country : (existing?.country || 'Kenya');
+        const mergedDial = isReg ? dialCode : (existing?.dialCode || getDialCode(mergedCountry));
+        const mergedPhone = isReg ? phone : (existing?.phone || '');
+
         // Never persist plaintext password to localStorage
         state.user = {
+          ...(existing && existing.email === email ? existing : {}),
           fullName: derivedName,
           firstName,
           email,
-          phone: '',
-          country: 'Kenya',
-          profession: '',
+          country: mergedCountry,
+          dialCode: mergedDial,
+          phone: mergedPhone,
           signedInAt: new Date().toISOString(),
         };
+        state.profileCountry = mergedCountry;
+        state.paymentCountry = mergedCountry;
+        if (isKenyaCountry(mergedCountry, mergedDial)) {
+          state.mpesaPhone = mergedPhone;
+        }
         saveJson(USER_KEY, state.user);
         state.authError = '';
         toast(`Welcome, ${firstName}!`);
@@ -991,40 +1382,189 @@ function renderAuth(root) {
     },
       isReg
         ? el('div', { className: 'field' },
-            el('label', { for: 'authFullName' }, 'Full name'),
-            el('input', { id: 'authFullName', name: 'fullName', className: 'input', required: true, placeholder: 'Jane Mwangi' })
+            el('label', { for: 'authFullName' }, 'Full name *'),
+            el('input', { id: 'authFullName', name: 'fullName', className: 'input', autocomplete: 'name', required: true, placeholder: 'Jane Mwangi' })
+          )
+        : null,
+      isReg
+        ? el('div', { className: 'field' },
+            el('label', { for: 'authCountry' }, 'Country *'),
+            el('select', {
+              id: 'authCountry',
+              name: 'country',
+              className: 'select',
+              required: true,
+              onChange: (e) => {
+                state.authCountry = e.target.value;
+                const chip = document.getElementById('authDialChip');
+                if (chip) chip.textContent = getDialCode(e.target.value);
+              },
+            }, ...SEEKER_COUNTRIES.map((c) => el('option', { value: c.name, selected: c.name === selectedCountry }, `${c.name} (${c.dialCode})`)))
+          )
+        : null,
+      isReg
+        ? el('div', { className: 'field' },
+            el('label', { for: 'authPhone' }, 'Phone number *'),
+            el('div', { className: 'phone-row' },
+              el('span', { id: 'authDialChip', className: 'dial-code-chip' }, selectedDial),
+              el('input', { id: 'authPhone', name: 'phone', type: 'tel', className: 'input', autocomplete: 'tel-national', required: true, placeholder: '712 345 678' })
+            )
           )
         : null,
       el('div', { className: 'field' },
-        el('label', { for: 'authEmail' }, 'Email'),
+        el('label', { for: 'authEmail' }, 'Email *'),
         el('input', { id: 'authEmail', name: 'email', type: 'email', className: 'input', autocomplete: 'email', required: true, placeholder: 'you@example.com' })
       ),
       el('div', { className: 'field' },
-        el('label', { for: 'authPassword' }, 'Password'),
+        el('label', { for: 'authPassword' }, 'Password *'),
         el('input', { id: 'authPassword', name: 'password', type: 'password', className: 'input', autocomplete: isReg ? 'new-password' : 'current-password', required: true, placeholder: 'At least 6 characters' })
       ),
+      isReg
+        ? el('div', { className: 'field' },
+            el('label', { for: 'authConfirmPassword' }, 'Confirm password *'),
+            el('input', { id: 'authConfirmPassword', name: 'confirmPassword', type: 'password', className: 'input', autocomplete: 'new-password', required: true, placeholder: 'Re-enter your password' })
+          )
+        : null,
       el('button', { type: 'submit', className: 'btn btn-primary', style: 'width:100%;' }, isReg ? 'Create Account & Continue' : 'Sign In & Continue')
     ),
     el('button', { type: 'button', className: 'clear-link', style: 'align-self:center;', onClick: () => navigate('home') }, '← Back to Browse Jobs')
   ));
 }
 
+async function handleMpesaStkSubmit(e, pendingJob) {
+  e.preventDefault();
+  const phone = state.mpesaPhone.trim() || state.user?.phone || '';
+  if (!phone) {
+    state.paymentError = 'Enter your Kenyan M-PESA phone number (e.g. 0712 345 678).';
+    render();
+    return;
+  }
+
+  state.paymentBusy = true;
+  state.paymentError = '';
+  state.paymentMessage = '';
+  render();
+
+  try {
+    const res = await fetch('/api/payments/mpesa-stk', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'fetch',
+      },
+      body: JSON.stringify({
+        phone,
+        name: state.user?.fullName || 'Job Seeker',
+        email: state.user?.email || '',
+        role: pendingJob ? `${pendingJob.title} (${pendingJob.companyName})` : 'Agency Registration Fee',
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      state.paymentError = data.error || 'Could not initiate M-PESA STK Push.';
+      return;
+    }
+    state.paymentMessage = data.message || 'Check your phone and enter your M-PESA PIN to complete payment.';
+    state.payment = {
+      status: 'pending_verification',
+      paidAt: null,
+      method: 'M-PESA STK Push',
+      reference: data.checkoutRequestId || 'STK-PENDING',
+      currency: 'KES',
+      amountLocal: `KES ${(data.amountKes || state.paymentConfig.feeKes).toLocaleString('en-US')}`,
+    };
+    saveJson(PAYMENT_KEY, state.payment);
+    addNotification('M-PESA prompt sent', state.paymentMessage);
+    toast('M-PESA STK prompt sent to your phone.');
+  } catch {
+    state.paymentError = 'Unable to reach the payment server right now. Please try again.';
+  } finally {
+    state.paymentBusy = false;
+    render();
+  }
+}
+
+async function handleMpesaReceiptSubmit(e, pendingJob) {
+  e.preventDefault();
+  const receipt = state.mpesaReceipt.trim().toUpperCase();
+  if (receipt.length < 5) {
+    state.paymentError = 'Enter a valid M-PESA receipt code (e.g. UBA123XYZ4).';
+    render();
+    return;
+  }
+
+  state.paymentBusy = true;
+  state.paymentError = '';
+  state.paymentMessage = '';
+  render();
+
+  try {
+    const res = await fetch('/api/payments/notify-manual', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'fetch',
+      },
+      body: JSON.stringify({
+        receipt,
+        name: state.user?.fullName || 'Job Seeker',
+        email: state.user?.email || '',
+        country: state.user?.country || 'Kenya',
+        phone: formatFullPhone(state.user),
+        role: pendingJob ? `${pendingJob.title} (${pendingJob.companyName})` : 'Agency Registration Fee',
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      state.paymentError = data.error || 'Could not submit your receipt code.';
+      return;
+    }
+    state.payment = {
+      status: 'pending_verification',
+      paidAt: null,
+      method: 'M-PESA Till',
+      reference: receipt,
+      currency: 'KES',
+      amountLocal: `KES ${state.paymentConfig.feeKes.toLocaleString('en-US')}`,
+    };
+    saveJson(PAYMENT_KEY, state.payment);
+    state.mpesaReceipt = '';
+    state.paymentMessage = data.notified
+      ? `Receipt ${receipt} submitted and sent for confirmation. Once verified, your status updates to Paid.`
+      : `Receipt ${receipt} recorded for review. Configure TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in Vercel for instant alerts.`;
+    addNotification('Payment submitted', `Receipt ${receipt} is awaiting confirmation.`);
+    toast('Receipt submitted for verification.');
+  } catch {
+    state.paymentError = 'Unable to reach the payment server. Please try again.';
+  } finally {
+    state.paymentBusy = false;
+    render();
+  }
+}
+
 function renderPayment(root) {
   const paid = isFeePaid();
-  const countryCfg = PAYMENT_COUNTRIES.find((c) => c.name === state.paymentCountry) || PAYMENT_COUNTRIES[0];
-  if (!countryCfg.methods.includes(state.paymentMethod)) {
-    state.paymentMethod = countryCfg.methods[0];
-  }
+  const awaitingVerification = isFeePendingVerification();
+  const activeCountryName = state.user?.country || state.paymentCountry || 'Kenya';
+  const countryCfg = getCountryEntry(activeCountryName);
+  const isKenya = isKenyaCountry(countryCfg.name, state.user?.dialCode || countryCfg.dialCode);
   const pendingJob = state.pendingApplyJobId ? state.jobs.find((j) => j.id === state.pendingApplyJobId) : null;
   const wrap = el('div', { className: 'portal-wrap' });
+  const kesLabel = `KES ${Number(state.paymentConfig.feeKes || 1295).toLocaleString('en-US')}`;
+  const statusPillClass = paid ? 'pill-ok' : 'pill-warn';
+  const statusPillText = paid ? 'Paid' : awaitingVerification ? 'Verification pending' : `USD ${AGENCY_FEE_USD} fee pending`;
 
   wrap.appendChild(el('section', { className: 'panel' },
     el('div', { className: 'row-wrap', style: 'justify-content:space-between;' },
       el('div', {},
         el('h1', { style: 'font-size:22px;' }, 'Agency Fee Payment'),
-        el('p', { className: 'muted' }, pendingJob ? `Required before applying to ${pendingJob.title}.` : 'One-time registration fee for job applications.')
+        el('p', { className: 'muted' },
+          pendingJob
+            ? `One-time fee for ${pendingJob.title}. You can pay before finishing your Job Details.`
+            : 'Pay anytime — you do not need to finish Job Details or CV first.'
+        )
       ),
-      el('span', { className: `pill ${paid ? 'pill-ok' : 'pill-warn'}` }, paid ? 'Paid' : `USD ${AGENCY_FEE_USD} fee pending`)
+      el('span', { className: `pill ${statusPillClass}` }, statusPillText)
     ),
     el('div', { className: 'fee-summary' },
       el('div', {},
@@ -1033,85 +1573,124 @@ function renderPayment(root) {
       ),
       el('div', { style: 'text-align:right;' },
         el('span', { className: 'muted' }, 'Estimated local amount'),
-        el('strong', { style: 'display:block;font-size:16px;' }, formatLocalFee(countryCfg))
+        el('strong', { style: 'display:block;font-size:16px;' }, isKenya ? kesLabel : formatLocalFee(countryCfg))
       )
+    ),
+    state.paymentError ? el('div', { className: 'banner banner-err', role: 'alert' }, state.paymentError) : null,
+    state.paymentMessage ? el('div', { className: 'banner banner-ok', role: 'status' }, state.paymentMessage) : null,
+    el('div', { className: 'field' },
+      el('label', { for: 'payCountrySelect' }, 'Country (determines payment option)'),
+      el('select', {
+        id: 'payCountrySelect',
+        className: 'select',
+        onChange: (e) => {
+          const next = e.target.value;
+          const nextDial = getDialCode(next);
+          state.paymentCountry = next;
+          state.paymentError = '';
+          state.paymentMessage = '';
+          if (state.user) {
+            state.user = { ...state.user, country: next, dialCode: nextDial };
+            saveJson(USER_KEY, state.user);
+          }
+          render();
+        },
+      }, ...SEEKER_COUNTRIES.map((c) => el('option', { value: c.name, selected: c.name === countryCfg.name }, `${c.name} (${c.dialCode})`)))
     ),
     paid
       ? el('div', { className: 'banner banner-ok' },
           el('strong', {}, 'Payment complete. '),
-          `Reference: ${state.payment.reference || 'Confirmed'} (${state.payment.method || 'Verified'}). You can apply to open roles right away.`
+          `Reference: ${state.payment.reference || 'Confirmed'} (${state.payment.method || 'Verified'}).`
         )
-      : el('form', {
-          className: 'stack',
-          onSubmit: (e) => {
-            e.preventDefault();
-            const fd = new FormData(e.target);
-            const refInput = String(fd.get('paymentRef') || '').trim();
-            if (!refInput) {
-              state.paymentError = state.paymentMethod.includes('M-Pesa') || state.paymentMethod.includes('Money')
-                ? 'Enter your mobile money phone number to continue.'
-                : 'Enter your cardholder name or payment reference.';
-              render();
-              return;
-            }
-            const receipt = `TSC-${Date.now().toString().slice(-6)}`;
-            state.payment = {
-              status: 'paid',
-              paidAt: new Date().toISOString(),
-              method: state.paymentMethod,
-              reference: receipt,
-              currency: countryCfg.currency,
-              amountLocal: formatLocalFee(countryCfg),
-            };
-            saveJson(PAYMENT_KEY, state.payment);
-            state.paymentError = '';
-            // Clear unread agency fee notification
-            state.notifications = state.notifications.map((n) => n.id === 'welcome_fee' ? { ...n, read: true } : n);
-            addNotification('Payment confirmed', `USD ${AGENCY_FEE_USD} agency fee recorded (${receipt}).`);
-            toast(`USD ${AGENCY_FEE_USD} payment complete!`);
-
-            if (pendingJob) {
-              completeApplication(pendingJob);
-            } else {
-              render();
-            }
-          },
-        },
-          state.paymentError ? el('div', { className: 'banner banner-err', role: 'alert' }, state.paymentError) : null,
-          el('div', { className: 'field' },
-            el('label', {}, 'Country'),
-            el('select', {
-              className: 'select',
-              onChange: (e) => {
-                state.paymentCountry = e.target.value;
-                state.paymentError = '';
-                render();
-              },
-            }, ...PAYMENT_COUNTRIES.map((c) => el('option', { value: c.name, selected: c.name === state.paymentCountry }, `${c.name} (${c.currency})`)))
-          ),
-          el('div', { className: 'field' },
-            el('label', {}, 'Payment method'),
-            el('select', {
-              className: 'select',
-              onChange: (e) => { state.paymentMethod = e.target.value; render(); },
-            }, ...countryCfg.methods.map((m) => el('option', { value: m, selected: m === state.paymentMethod }, m)))
-          ),
-          el('div', { className: 'field' },
-            el('label', {}, state.paymentMethod.includes('M-Pesa') || state.paymentMethod.includes('Money') ? 'Mobile money number' : 'Payer name / reference'),
-            el('input', {
-              name: 'paymentRef',
-              className: 'input',
-              value: state.paymentRef,
-              placeholder: state.paymentMethod.includes('M-Pesa') ? 'e.g. 0712 345 678' : 'Enter name or reference',
-              onInput: (e) => { state.paymentRef = e.target.value; },
-              required: true,
-            })
-          ),
-          el('p', { className: 'muted' }, 'Note: This static web build records your USD 10 payment status locally in your browser. Live gateway checkout requires M-Pesa / Flutterwave server keys on Vercel.'),
-          el('button', { type: 'submit', className: 'btn btn-primary', style: 'width:100%;' },
-            pendingJob ? `Complete USD ${AGENCY_FEE_USD} Fee & Apply` : `Complete USD ${AGENCY_FEE_USD} Payment`
+      : isKenya
+        ? el('div', { className: 'stack' },
+            el('div', { className: 'payment-method-card' },
+              el('h2', { style: 'font-size:16px;' }, 'M-PESA STK Push (Kenya +254)'),
+              el('p', { className: 'muted' }, `Receive an instant M-PESA prompt on your phone for ${kesLabel}.`),
+              el('form', { className: 'stack', onSubmit: (e) => handleMpesaStkSubmit(e, pendingJob) },
+                el('div', { className: 'field' },
+                  el('label', { for: 'mpesaPhoneInput' }, 'M-PESA phone number'),
+                  el('div', { className: 'phone-row' },
+                    el('span', { className: 'dial-code-chip' }, '+254'),
+                    el('input', {
+                      id: 'mpesaPhoneInput',
+                      type: 'tel',
+                      className: 'input',
+                      value: state.mpesaPhone || (state.user?.country === 'Kenya' ? state.user?.phone || '' : ''),
+                      placeholder: '712 345 678',
+                      onInput: (e) => { state.mpesaPhone = e.target.value; },
+                      required: true,
+                    })
+                  )
+                ),
+                el('button', {
+                  type: 'submit',
+                  className: 'btn btn-primary',
+                  style: 'width:100%;',
+                  disabled: state.paymentBusy,
+                }, state.paymentBusy ? 'Sending prompt…' : 'PAY NOW')
+              )
+            ),
+            el('div', { className: 'payment-method-card' },
+              el('h2', { style: 'font-size:16px;' }, 'Pay via M-PESA Till Number'),
+              state.paymentConfig.tillNumber
+                ? el('div', { className: 'till-box' },
+                    el('div', {},
+                      el('span', { className: 'muted', style: 'display:block;' }, 'Buy Goods Till Number'),
+                      el('span', { className: 'till-number' }, state.paymentConfig.tillNumber)
+                    ),
+                    el('button', {
+                      type: 'button',
+                      className: 'btn btn-outline btn-sm',
+                      onClick: async () => {
+                        try {
+                          await navigator.clipboard.writeText(state.paymentConfig.tillNumber);
+                          toast('Till number copied!');
+                        } catch {
+                          toast(`Till number: ${state.paymentConfig.tillNumber}`);
+                        }
+                      },
+                    }, 'Copy Till')
+                  )
+                : el('div', { className: 'banner banner-info' }, 'Set MPESA_TILL_NUMBER (or MPESA_SHORTCODE) in Vercel Environment Variables to display your live Till number here.'),
+              el('form', { className: 'stack', onSubmit: (e) => handleMpesaReceiptSubmit(e, pendingJob) },
+                el('div', { className: 'field' },
+                  el('label', { for: 'mpesaReceiptInput' }, 'Already paid? Enter M-PESA receipt code'),
+                  el('input', {
+                    id: 'mpesaReceiptInput',
+                    className: 'input',
+                    value: state.mpesaReceipt,
+                    placeholder: 'e.g. UBA123XYZ4',
+                    onInput: (e) => { state.mpesaReceipt = e.target.value; },
+                    required: true,
+                  })
+                ),
+                el('button', {
+                  type: 'submit',
+                  className: 'btn btn-outline',
+                  style: 'width:100%;',
+                  disabled: state.paymentBusy,
+                }, state.paymentBusy ? 'Submitting…' : 'Submit Receipt for Verification')
+              )
+            )
           )
-        ),
+        : el('div', { className: 'payment-method-card' },
+            el('h2', { style: 'font-size:16px;' }, `Manual Payment Verification (${countryCfg.name})`),
+            el('p', { className: 'muted' }, 'Click PAY NOW to open WhatsApp with your details pre-filled for payment verification.'),
+            el('div', { className: 'drawer-facts' },
+              el('div', { className: 'drawer-fact' }, el('span', {}, 'Name'), el('strong', {}, state.user?.fullName || 'Not set')),
+              el('div', { className: 'drawer-fact' }, el('span', {}, 'Country'), el('strong', {}, countryCfg.name)),
+              el('div', { className: 'drawer-fact' }, el('span', {}, 'Phone'), el('strong', {}, formatFullPhone(state.user))),
+              el('div', { className: 'drawer-fact' }, el('span', {}, 'Role'), el('strong', {}, pendingJob ? pendingJob.title : 'Registration Fee'))
+            ),
+            el('a', {
+              href: buildWhatsAppPaymentUrl(pendingJob),
+              target: '_blank',
+              rel: 'noopener noreferrer',
+              className: 'btn btn-whatsapp',
+              style: 'width:100%;',
+            }, 'PAY NOW')
+          ),
     el('button', {
       type: 'button',
       className: 'btn btn-outline',
@@ -1372,7 +1951,6 @@ async function init() {
     btn.addEventListener('click', () => navigatePortalTab(btn.dataset.portalTab));
   });
 
-  document.getElementById('headerShareBtn')?.addEventListener('click', () => shareBrand());
   document.getElementById('mobileShareBtn')?.addEventListener('click', () => { closeMobileMenu(); shareBrand(); });
   document.getElementById('footerShareBtn')?.addEventListener('click', () => shareBrand());
   document.getElementById('notifBellBtn')?.addEventListener('click', openNotificationsDrawer);
@@ -1393,6 +1971,7 @@ async function init() {
 
   window.addEventListener('popstate', () => navigate(readRouteFromPath(), false));
   navigate(state.route, false);
+  fetchPaymentConfig();
 
   try {
     const res = await fetch('/data/jobs-seed.json', { cache: 'force-cache' });
