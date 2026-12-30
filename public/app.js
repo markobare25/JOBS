@@ -222,7 +222,6 @@ const state = {
   authBusy: false,
   pendingRoute: null,
   pendingPortalTab: null,
-  portalSearchQ: '',
   filters: { q: '', country: 'All', group: 'All' },
   page: 1,
   visaGuide: 'UK',
@@ -892,14 +891,99 @@ function jobGroup(job) {
   return CATEGORY_TO_GROUP[job.category] || 'Admin';
 }
 
+function getJobCompany(j) {
+  return String(j?.companyName || j?.company || '').trim();
+}
+
+function getJobCountry(j) {
+  return String(j?.destinationCountry || j?.country || '').trim();
+}
+
+function getJobCity(j) {
+  return String(j?.city || j?.location || '').trim();
+}
+
+function closeSearchPreviews() {
+  document.querySelectorAll('.search-preview-dropdown').forEach((node) => {
+    node.hidden = true;
+  });
+}
+
+function updateSearchPreviewDropdown(dropdownEl, queryRaw, country, group) {
+  const q = String(queryRaw || '').trim();
+  if (!q) {
+    dropdownEl.hidden = true;
+    dropdownEl.replaceChildren();
+    return;
+  }
+
+  if (state.loading) {
+    dropdownEl.hidden = false;
+    dropdownEl.replaceChildren(
+      el('div', { className: 'search-preview-empty' }, 'Loading matching roles…')
+    );
+    return;
+  }
+
+  const matches = filterJobsList(q, country, group).slice(0, 6);
+  if (matches.length === 0) {
+    dropdownEl.hidden = false;
+    dropdownEl.replaceChildren(
+      el('div', { className: 'search-preview-empty' }, 'No matching roles found')
+    );
+    return;
+  }
+
+  dropdownEl.hidden = false;
+  dropdownEl.replaceChildren(
+    ...matches.map((job) => {
+      const company = getJobCompany(job);
+      const loc = getJobCountry(job) || getJobCity(job) || 'International';
+      const meta = [company, loc].filter(Boolean).join(' · ');
+      return el('button', {
+        type: 'button',
+        className: 'search-preview-item',
+        onClick: () => {
+          closeSearchPreviews();
+          openJobDrawer(job);
+        },
+      },
+        el('span', { className: 'search-preview-title' }, job.title || 'Open Role'),
+        el('span', { className: 'search-preview-meta' }, meta)
+      );
+    })
+  );
+}
+
 function filterJobsList(qRaw = state.filters.q, country = state.filters.country, group = state.filters.group) {
   const q = String(qRaw || '').trim().toLowerCase();
+  const countryNorm = String(country || 'All').trim().toLowerCase();
   const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
   return state.jobs.filter((j) => {
-    if (country && country !== 'All' && j.destinationCountry !== country) return false;
+    if (!j || typeof j !== 'object') return false;
+    if (countryNorm && countryNorm !== 'all') {
+      const jobCountry = getJobCountry(j).toLowerCase();
+      if (jobCountry !== countryNorm) return false;
+    }
     if (group && group !== 'All' && jobGroup(j) !== group) return false;
     if (tokens.length > 0) {
-      const hay = `${j.title || ''} ${j.companyName || ''} ${j.destinationCountry || ''} ${j.city || ''} ${j.category || ''} ${j.description || ''} ${j.shortDescription || ''} ${j.qualifications || ''}`.toLowerCase();
+      const hay = [
+        j.title,
+        j.companyName,
+        j.company,
+        j.destinationCountry,
+        j.country,
+        j.city,
+        j.location,
+        j.category,
+        j.industry,
+        j.employmentType,
+        j.workMode,
+        j.description,
+        j.shortDescription,
+        j.qualifications,
+        j.responsibilities,
+      ].filter(Boolean).join(' ').toLowerCase();
       if (!tokens.every((tok) => hay.includes(tok))) return false;
     }
     return true;
@@ -1212,7 +1296,7 @@ function buildJobRow(job) {
 }
 
 function renderJobBrowser(root, showIntro = true) {
-  const resultsAnchor = el('div', { id: 'browserResultsMeta', className: 'list-meta' });
+  const resultsAnchor = el('div', { id: 'job-results', className: 'list-meta' });
   const countSpan = el('span', { id: 'browserResultsCount' });
   const clearBtn = el('button', {
     type: 'button',
@@ -1227,11 +1311,19 @@ function renderJobBrowser(root, showIntro = true) {
       filterRow.querySelectorAll('.filter-chip').forEach((chip) => {
         chip.classList.toggle('active', chip.dataset.group === 'All');
       });
+      closeSearchPreviews();
       updateBrowserResults();
       searchInput.focus();
     },
   }, 'Clear search');
   resultsAnchor.append(countSpan, clearBtn);
+
+  const previewDropdown = el('div', {
+    className: 'search-preview-dropdown',
+    role: 'listbox',
+    'aria-label': 'Matching jobs preview',
+    hidden: true,
+  });
 
   const listContainer = el('section', { id: 'browserJobsContainer', className: 'job-list', 'aria-label': 'Open roles' });
   const loadMoreWrap = el('div', { id: 'browserLoadMoreWrap', className: 'load-more-wrap' });
@@ -1241,9 +1333,16 @@ function renderJobBrowser(root, showIntro = true) {
     const shown = list.slice(0, state.page * JOBS_PER_PAGE);
     const hasFilters = Boolean(state.filters.q.trim() || state.filters.country !== 'All' || state.filters.group !== 'All');
 
-    countSpan.textContent = state.loading
-      ? 'Loading roles…'
-      : `${list.length.toLocaleString('en-US')} open ${list.length === 1 ? 'role' : 'roles'}`;
+    if (state.loading) {
+      countSpan.textContent = 'Loading roles…';
+    } else if (hasFilters) {
+      countSpan.textContent = list.length === 0
+        ? 'No matching roles found'
+        : `${list.length.toLocaleString('en-US')} matching ${list.length === 1 ? 'role' : 'roles'}`;
+    } else {
+      countSpan.textContent = `${list.length.toLocaleString('en-US')} open ${list.length === 1 ? 'role' : 'roles'}`;
+    }
+
     clearBtn.hidden = !hasFilters;
     clearBtn.textContent = (state.filters.country !== 'All' || state.filters.group !== 'All') && !state.filters.q.trim()
       ? 'Clear filters'
@@ -1258,7 +1357,7 @@ function renderJobBrowser(root, showIntro = true) {
     if (shown.length === 0) {
       listContainer.replaceChildren(
         el('div', { className: 'empty-state' },
-          el('p', {}, 'No matching roles found. Try another keyword or country.'),
+          el('p', {}, 'No matching roles found'),
           el('div', { className: 'empty-state-actions' },
             el('button', {
               type: 'button',
@@ -1290,12 +1389,14 @@ function renderJobBrowser(root, showIntro = true) {
     }
   }
 
-  function runSearchAndScroll() {
+  function handleSearch(e) {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
     state.filters.q = searchInput.value;
     state.filters.country = countrySelect.value;
     state.page = 1;
+    closeSearchPreviews();
     updateBrowserResults();
-    resultsAnchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    document.getElementById('job-results')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   const searchInput = el('input', {
@@ -1304,10 +1405,17 @@ function renderJobBrowser(root, showIntro = true) {
     value: state.filters.q,
     placeholder: 'Search 2000+ vacancies...',
     'aria-label': 'Search 2000+ vacancies',
+    autocomplete: 'off',
     onInput: (e) => {
       state.filters.q = e.target.value;
       state.page = 1;
       updateBrowserResults();
+      updateSearchPreviewDropdown(previewDropdown, state.filters.q, state.filters.country, state.filters.group);
+    },
+    onFocus: () => {
+      if (state.filters.q.trim().length > 0) {
+        updateSearchPreviewDropdown(previewDropdown, state.filters.q, state.filters.country, state.filters.group);
+      }
     },
   });
 
@@ -1318,6 +1426,9 @@ function renderJobBrowser(root, showIntro = true) {
       state.filters.country = e.target.value;
       state.page = 1;
       updateBrowserResults();
+      if (state.filters.q.trim().length > 0) {
+        updateSearchPreviewDropdown(previewDropdown, state.filters.q, state.filters.country, state.filters.group);
+      }
     },
   },
     ...['All', ...state.countries].map((c) =>
@@ -1325,7 +1436,7 @@ function renderJobBrowser(root, showIntro = true) {
     )
   );
 
-  root.appendChild(el('section', { className: 'intro-section' },
+  const heroSection = el('section', { className: 'intro-section' },
     showIntro
       ? el('h1', { className: 'intro-title' }, 'Find your next opportunity')
       : el('h1', { className: 'intro-title', style: 'font-size:24px;' }, 'Browse Jobs'),
@@ -1334,24 +1445,23 @@ function renderJobBrowser(root, showIntro = true) {
       : null,
     el('form', {
       className: 'search-bar',
-      onSubmit: (e) => {
-        e.preventDefault();
-        runSearchAndScroll();
-      },
+      onSubmit: handleSearch,
     },
       el('div', { className: 'search-field' },
         el('button', {
           type: 'button',
           className: 'search-icon search-icon-btn',
           'aria-label': 'Search vacancies',
-          onClick: runSearchAndScroll,
+          onClick: handleSearch,
         }, searchIcon(17)),
         searchInput
       ),
       el('div', { className: 'search-select-wrap' }, countrySelect),
       el('button', { type: 'submit', className: 'search-submit' }, 'Search')
     )
-  ));
+  );
+
+  root.appendChild(el('div', { className: 'search-hero-wrap' }, heroSection, previewDropdown));
 
   const filterRow = el('div', { className: 'filter-row', role: 'group', 'aria-label': 'Filter by category' },
     ...QUICK_FILTERS.map((f) => el('button', {
@@ -1365,6 +1475,9 @@ function renderJobBrowser(root, showIntro = true) {
           chip.classList.toggle('active', chip.dataset.group === f.id);
         });
         updateBrowserResults();
+        if (state.filters.q.trim().length > 0) {
+          updateSearchPreviewDropdown(previewDropdown, state.filters.q, state.filters.country, state.filters.group);
+        }
       },
     }, f.label))
   );
@@ -1399,9 +1512,10 @@ function renderPortalHome(root) {
     id: 'portalExploreBtn',
     className: 'portal-explore-btn',
     onClick: () => {
-      if (state.portalSearchQ.trim()) {
-        state.portalSearchQ = '';
+      if (state.filters.q.trim()) {
+        state.filters.q = '';
         portalSearchInput.value = '';
+        closeSearchPreviews();
         updatePortalResults();
         portalSearchInput.focus();
       } else {
@@ -1411,10 +1525,17 @@ function renderPortalHome(root) {
   }, 'Explore >');
   const countMeta = el('div', { id: 'portalSearchCount', className: 'list-meta', hidden: true });
   const resultsContainer = el('div', { id: 'portalJobsContainer', className: 'job-list' });
-  const sectionHead = el('div', { className: 'portal-section-head' }, sectionHeading, sectionAction);
+  const sectionHead = el('div', { id: 'job-results', className: 'portal-section-head' }, sectionHeading, sectionAction);
+
+  const previewDropdown = el('div', {
+    className: 'search-preview-dropdown',
+    role: 'listbox',
+    'aria-label': 'Matching jobs preview',
+    hidden: true,
+  });
 
   function updatePortalResults() {
-    const q = state.portalSearchQ.trim();
+    const q = state.filters.q.trim();
     if (state.loading) {
       sectionHeading.textContent = q ? 'Search results' : 'Top opportunities';
       sectionAction.textContent = q ? 'Clear search' : 'Explore >';
@@ -1432,23 +1553,26 @@ function renderPortalHome(root) {
       return;
     }
 
-    const matches = filterJobsList(q, 'All', 'All');
+    const matches = filterJobsList(q, state.filters.country, 'All');
     sectionHeading.textContent = 'Search results';
     sectionAction.textContent = 'Clear search';
     countMeta.hidden = false;
-    countMeta.textContent = `${matches.length.toLocaleString('en-US')} matching ${matches.length === 1 ? 'role' : 'roles'} for "${q}"`;
+    countMeta.textContent = matches.length === 0
+      ? 'No matching roles found'
+      : `${matches.length.toLocaleString('en-US')} matching ${matches.length === 1 ? 'role' : 'roles'}`;
 
     if (matches.length === 0) {
       resultsContainer.replaceChildren(
         el('div', { className: 'empty-state' },
-          el('p', {}, 'No matching roles found. Try another keyword or country.'),
+          el('p', {}, 'No matching roles found'),
           el('div', { className: 'empty-state-actions' },
             el('button', {
               type: 'button',
               className: 'btn btn-outline btn-sm',
               onClick: () => {
-                state.portalSearchQ = '';
+                state.filters.q = '';
                 portalSearchInput.value = '';
+                closeSearchPreviews();
                 updatePortalResults();
                 portalSearchInput.focus();
               },
@@ -1462,45 +1586,53 @@ function renderPortalHome(root) {
     resultsContainer.replaceChildren(...matches.slice(0, 25).map(buildJobRow));
   }
 
-  function runPortalSearchAndScroll() {
-    state.portalSearchQ = portalSearchInput.value;
+  function handlePortalSearch(e) {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    state.filters.q = portalSearchInput.value;
+    closeSearchPreviews();
     updatePortalResults();
-    sectionHead.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    document.getElementById('job-results')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   const portalSearchInput = el('input', {
     type: 'search',
-    value: state.portalSearchQ,
+    value: state.filters.q,
     placeholder: 'Search 2000+ vacancies...',
     'aria-label': 'Search 2000+ vacancies',
+    autocomplete: 'off',
     onInput: (e) => {
-      state.portalSearchQ = e.target.value;
+      state.filters.q = e.target.value;
       updatePortalResults();
+      updateSearchPreviewDropdown(previewDropdown, state.filters.q, state.filters.country, 'All');
+    },
+    onFocus: () => {
+      if (state.filters.q.trim().length > 0) {
+        updateSearchPreviewDropdown(previewDropdown, state.filters.q, state.filters.country, 'All');
+      }
     },
   });
 
-  // Greeting Card
-  wrap.appendChild(el('section', { className: 'portal-greeting-card' },
+  // Greeting Card + floating preview dropdown wrapper (avoids overflow:hidden clipping)
+  const greetingCard = el('section', { className: 'portal-greeting-card' },
     createHeroBackdropSvg(),
     el('h1', { className: 'portal-greeting-title' }, 'Hello, ', el('span', { className: 'greeting-name' }, firstName)),
     el('p', { className: 'portal-greeting-sub' }, 'Find your next opportunity.'),
     el('form', {
       className: 'portal-search-pill',
-      onSubmit: (e) => {
-        e.preventDefault();
-        runPortalSearchAndScroll();
-      },
+      onSubmit: handlePortalSearch,
     },
       el('button', {
         type: 'button',
         className: 'search-icon search-icon-btn',
         'aria-label': 'Search vacancies',
-        onClick: runPortalSearchAndScroll,
+        onClick: handlePortalSearch,
       }, searchIcon(19)),
       portalSearchInput,
       el('button', { type: 'submit', className: 'portal-search-btn' }, 'Search')
     )
-  ));
+  );
+
+  wrap.appendChild(el('div', { className: 'search-hero-wrap' }, greetingCard, previewDropdown));
 
   // 2×2 Quick-Action Tile Grid: 1. My Profile, 2. My Applications, 3. Scholarships, 4. Open Jobs
   wrap.appendChild(el('section', { className: 'portal-grid', 'aria-label': 'Quick actions' },
@@ -2723,12 +2855,14 @@ async function init() {
     const header = document.getElementById('siteHeader');
     const drawer = document.getElementById('mobileNav');
     if (drawer && !drawer.hidden && header && !header.contains(e.target)) closeMobileMenu();
+    if (!e.target.closest?.('.search-hero-wrap')) closeSearchPreviews();
   });
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closeMobileMenu();
       closeDrawer();
+      closeSearchPreviews();
     }
   });
 
@@ -2745,7 +2879,7 @@ async function init() {
     const data = await res.json();
     const jobs = Array.isArray(data.jobs) ? data.jobs : [];
     state.jobs = jobs;
-    const countrySet = new Set(jobs.map((j) => j.destinationCountry).filter(Boolean));
+    const countrySet = new Set(jobs.map(getJobCountry).filter(Boolean));
     state.countries = Array.from(countrySet).sort((a, b) => a.localeCompare(b));
   } catch (err) {
     console.warn('Could not load jobs-seed.json:', err);
