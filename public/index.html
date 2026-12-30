@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TimeStamp Employers — International Job Recruitment Platform</title>
+    <meta
+      name="description"
+      content="TimeStamp Employers connects international job seekers with verified global employers, official scholarships, visa guidance, and employer approval workflows."
+    />
+    <meta property="og:title" content="TimeStamp Employers" />
+    <meta property="og:site_name" content="TimeStamp Employers" />
+    <meta
+      property="og:description"
+      content="Discover verified international job opportunities, official scholarships, and employer hiring with TimeStamp Employers."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/images/hero_global_careers.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="TimeStamp Employers" />
+    <meta
+      name="twitter:description"
+      content="Discover verified international job opportunities and employer hiring with TimeStamp Employers."
+    />
+    <meta name="theme-color" content="#A94F68" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a href="/" class="brand" data-nav="home">
+          <span class="brand-mark">TS</span>
+          <span class="brand-text">
+            <span class="brand-title">TimeStamp Employers</span>
+            <span class="brand-sub">International Jobs &amp; Hiring</span>
+          </span>
+        </a>
+        <nav class="nav-links" aria-label="Primary navigation">
+          <button type="button" class="nav-btn active" data-nav="home">Home</button>
+          <button type="button" class="nav-btn" data-nav="jobs">Jobs</button>
+          <button type="button" class="nav-btn" data-nav="scholarships">Scholarships</button>
+          <button type="button" class="nav-btn" data-nav="visa">Visa Guide</button>
+          <button type="button" class="nav-btn" data-nav="employer">Hirer</button>
+          <button type="button" class="nav-btn" data-nav="admin">Admin</button>
+        </nav>
+        <div class="header-actions">
+          <button type="button" id="shareHeaderBtn" class="icon-btn" aria-label="Share TimeStamp Employers" title="Share TimeStamp Employers">
+            Share
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main id="app" class="container main-content" aria-live="polite"></main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <p><strong>TimeStamp Employers</strong> — Verified international recruitment &amp; visa guidance.</p>
+        <p class="muted">Support: <a href="mailto:support@timestampemployers.com">support@timestampemployers.com</a> · <a href="https://t.me/TimeStampEmployers" target="_blank" rel="noopener noreferrer">@TimeStampEmployers</a></p>
+      </div>
+    </footer>
+
+    <a
+      href="https://wa.me/19125091703?text=Hello%20TimeStamp%20Employers%2C%20I%20would%20like%20assistance%20with%20international%20jobs."
+      target="_blank"
+      rel="noopener noreferrer"
+      class="whatsapp-fab"
+      aria-label="Chat with TimeStamp Employers on WhatsApp"
+    >
+      WhatsApp
+    </a>
+
+    <div id="modalRoot"></div>
+    <div id="toastRoot" class="toast" hidden></div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
