@@ -14,7 +14,6 @@ import {
   Users,
 } from 'lucide-react';
 import { useMemo } from 'react';
-import { APP_CONSTANTS } from '../data/constants';
 import {
   getBriefJobDetails,
   getDisplaySalary,
@@ -311,27 +310,17 @@ export function JobDetailPage({
           )}
         </article>
 
-        {/* Bottom APPLY NOW Action Card (explicit step requested after reading details) */}
-        <section className="rounded-xl bg-white border border-[#DBEAFE] shadow-[0_4px_16px_rgba(37,99,235,0.06)] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div className="space-y-1">
-            <h2 className="font-display text-[18px] font-bold text-[#0F172A]">
-              Ready to apply for this position?
-            </h2>
-            <p className="text-[13px] text-[#64748B] leading-[19px]">
-              Click Apply Now to fill in your details and review the USD{' '}
-              {APP_CONSTANTS.AGENCY_FEE_USD.toFixed(2)} agency fee terms before submitting via
-              WhatsApp.
-            </p>
-          </div>
+        {/* Bottom Continue with Application Action */}
+        <div className="pt-1">
           <button
             type="button"
             onClick={onApplyNow}
             data-testid="job_detail_apply_now"
-            className="min-h-[48px] px-8 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[14.5px] font-bold tracking-wide transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
+            className="w-full sm:w-auto min-h-[48px] px-8 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[14.5px] font-bold tracking-wide transition-colors whitespace-nowrap cursor-pointer shadow-sm"
           >
-            APPLY NOW
+            Continue with Application
           </button>
-        </section>
+        </div>
       </div>
     </div>
   );

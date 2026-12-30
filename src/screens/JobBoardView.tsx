@@ -282,9 +282,9 @@ export function JobBoardView({
             <div className="space-y-0.5">
               <p className="text-[12.5px] font-bold text-[#0F172A]">Simple Application Steps</p>
               <p className="text-[11.5px] text-[#64748B] leading-[16px]">
-                Click <strong>More Details</strong> on any job, then <strong>APPLY NOW</strong> to
-                complete your details and accept the USD {APP_CONSTANTS.AGENCY_FEE_USD.toFixed(2)}{' '}
-                agency fee on WhatsApp.
+                Click <strong>Apply Now</strong> on any job, then{' '}
+                <strong>Continue with Application</strong> to complete your details and accept the
+                agency fee terms on WhatsApp.
               </p>
             </div>
           </div>

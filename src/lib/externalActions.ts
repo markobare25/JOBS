@@ -149,17 +149,6 @@ export function formatWhatsAppReportMessage(params: {
     .join('\n');
 }
 
-export function buildEmailUrl(
-  subject = `${APP_CONSTANTS.APP_NAME} – Enquiry`,
-  body = `Hello ${APP_CONSTANTS.APP_NAME} team,\n\n`
-): string {
-  return `mailto:${APP_CONSTANTS.CONTACT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-}
-
-export function buildTelegramUrl(): string {
-  return APP_CONSTANTS.CONTACT_TELEGRAM_URL;
-}
-
 export async function shareText(
   title: string,
   text: string,

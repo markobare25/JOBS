@@ -129,7 +129,7 @@ export function JobCard({
             data-testid={`more_details_${job.id}`}
             className="flex-1 sm:flex-none min-h-[38px] px-4 rounded-lg bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#DBEAFE] text-[#1D4ED8] text-[12.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer"
           >
-            More Details
+            Apply Now
           </button>
           <button
             type="button"
@@ -258,7 +258,7 @@ export function JobCard({
           data-testid={`more_details_${job.id}`}
           className="w-full min-h-[38px] px-3 rounded-lg bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#DBEAFE] text-[#1D4ED8] text-[12.5px] font-semibold transition-colors cursor-pointer"
         >
-          More Details
+          Apply Now
         </button>
       </div>
     </article>

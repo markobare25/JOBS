@@ -17,8 +17,6 @@ import {
   mergeJobDatabases,
 } from './data/jobFormatting';
 import {
-  buildEmailUrl,
-  buildTelegramUrl,
   buildWhatsAppUrl,
   formatWhatsAppHiringMessage,
   formatWhatsAppReportMessage,
@@ -675,17 +673,6 @@ export default function App() {
                 className="hover:text-[#1D4ED8]"
               >
                 WhatsApp
-              </a>
-              <a href={buildEmailUrl()} className="hover:text-[#1D4ED8]">
-                Email
-              </a>
-              <a
-                href={buildTelegramUrl()}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="hover:text-[#1D4ED8]"
-              >
-                Telegram
               </a>
             </div>
           </div>

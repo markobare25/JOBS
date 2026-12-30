@@ -1,16 +1,13 @@
 import type { CountryGuide, CountryInfo, ScholarshipRecord, VisaServiceItem } from '../types/models';
 
 export const APP_CONSTANTS = {
-  AGENCY_FEE_USD: 10.0,
+  AGENCY_FEE_USD: 30.0,
   JOBS_PER_PAGE: 20,
   APP_NAME: 'TimeStamp Careers',
   SHARED_APP_URL: typeof window !== 'undefined' ? window.location.origin : 'https://timestampcareers.vercel.app',
   CONTACT_PHONE_DISPLAY: '+254 700 000 000',
   CONTACT_PHONE_HREF: '+254700000000',
   CONTACT_WHATSAPP_NUMBER: (import.meta.env.VITE_CONTACT_WHATSAPP as string | undefined) || '19125091703',
-  CONTACT_EMAIL: (import.meta.env.VITE_CONTACT_EMAIL as string | undefined) || 'support@timestampcareers.com',
-  CONTACT_TELEGRAM_HANDLE: (import.meta.env.VITE_CONTACT_TELEGRAM_HANDLE as string | undefined) || 'TimeStampCareers',
-  CONTACT_TELEGRAM_URL: (import.meta.env.VITE_CONTACT_TELEGRAM_URL as string | undefined) || 'https://t.me/TimeStampCareers',
   ADMIN_EMAILS: new Set([
     'travousmaina@gmail.com',
     'lebronderick58@gmail.com',

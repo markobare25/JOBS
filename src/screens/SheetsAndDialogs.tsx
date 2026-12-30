@@ -526,12 +526,15 @@ export function ApplicationFormModal({
                 }`}
               />
               <span className="text-[12.5px] text-[#334155] leading-[18px]">
-                I accept the <strong>Terms &amp; Conditions</strong> and agree to pay the agency fee
-                {country ? ` for ${country}` : ''}
-                {feeEstimate && !feeEstimate.isUsd
-                  ? ` (approx. ${feeEstimate.localFormatted})`
-                  : ''}
-                .
+                I accept the <strong>Terms &amp; Conditions</strong> and agree to pay the{' '}
+                <strong>
+                  USD {APP_CONSTANTS.AGENCY_FEE_USD.toFixed(2)}
+                  {feeEstimate && !feeEstimate.isUsd
+                    ? ` (approx. ${feeEstimate.localFormatted})`
+                    : ''}
+                </strong>{' '}
+                agency fee
+                {country ? ` for ${country}` : ''}.
               </span>
             </label>
 

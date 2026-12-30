@@ -144,7 +144,7 @@ export function VisaServicesScreen({
                   data-testid="visa_guide_apply_now"
                   className="inline-flex items-center justify-center min-h-[42px] px-6 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[13px] font-bold tracking-wide transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  APPLY NOW
+                  Continue with Application
                 </button>
               </div>
             </div>

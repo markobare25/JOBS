@@ -163,7 +163,7 @@ export function ScholarshipsScreen({
                     onClick={() => onMoreDetails(item)}
                     className="w-full min-h-[38px] px-3 rounded-lg bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#DBEAFE] text-[#1D4ED8] text-[12.5px] font-semibold transition-colors cursor-pointer"
                   >
-                    More Details
+                    Apply Now
                   </button>
                 </div>
               </article>

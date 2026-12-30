@@ -1,9 +1,9 @@
-import { Mail, MessageCircle, Send } from 'lucide-react';
+import { MessageCircle } from 'lucide-react';
 import { APP_CONSTANTS } from '../data/constants';
-import { buildEmailUrl, buildTelegramUrl, buildWhatsAppUrl } from '../lib/externalActions';
+import { buildWhatsAppUrl } from '../lib/externalActions';
 
 export function ContactBrandCard({
-  onNotice,
+  onNotice: _onNotice,
 }: {
   onNotice?: (msg: string) => void;
 }) {
@@ -14,7 +14,7 @@ export function ContactBrandCard({
           Need assistance from {APP_CONSTANTS.APP_NAME}?
         </h3>
         <p className="text-[13px] text-[#64748B]">
-          Reach our support team directly for application guidance, visa queries, or employer enquiries.
+          Reach our support team directly on WhatsApp for application guidance, visa queries, or employer enquiries.
         </p>
       </div>
 
@@ -27,23 +27,6 @@ export function ContactBrandCard({
         >
           <MessageCircle size={15} />
           <span>WhatsApp</span>
-        </a>
-        <a
-          href={buildEmailUrl()}
-          onClick={() => onNotice?.(`Opening email to ${APP_CONSTANTS.CONTACT_EMAIL}`)}
-          className="min-h-[38px] rounded-lg border border-[#D5DCE6] bg-white hover:bg-[#F8FAFC] text-[#0F172A] text-[13px] font-semibold px-4 py-2 inline-flex items-center justify-center gap-1.5 transition-colors"
-        >
-          <Mail size={15} className="text-[#475569]" />
-          <span>Email</span>
-        </a>
-        <a
-          href={buildTelegramUrl()}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="min-h-[38px] rounded-lg border border-[#D5DCE6] bg-white hover:bg-[#F8FAFC] text-[#0F172A] text-[13px] font-semibold px-4 py-2 inline-flex items-center justify-center gap-1.5 transition-colors"
-        >
-          <Send size={14} className="text-[#475569]" />
-          <span>Telegram</span>
         </a>
       </div>
     </section>

@@ -120,7 +120,7 @@ export function ScholarshipDetailPage({
             data-testid="scholarship_detail_apply_now"
             className="min-h-[48px] px-8 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[14.5px] font-bold tracking-wide transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
           >
-            APPLY NOW
+            Continue with Application
           </button>
         </section>
       </div>

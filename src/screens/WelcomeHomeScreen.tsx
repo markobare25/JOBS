@@ -265,7 +265,7 @@ export function WelcomeHomeScreen({
                       className="w-full min-h-[42px] rounded-xl bg-[#EBF3FF] hover:bg-[#DCEBFF] text-[#0F5FE0] text-[13.5px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <Zap size={15} fill="currentColor" strokeWidth={1.6} />
-                      <span>More Details</span>
+                      <span>Apply Now</span>
                     </button>
                   </div>
                 </article>

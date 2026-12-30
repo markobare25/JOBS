@@ -160,8 +160,9 @@ function RequestsSection({
           No WhatsApp requests prepared yet
         </h2>
         <p className="text-[13px] text-[#64748B]">
-          Open any job with <strong>More Details</strong>, click <strong>APPLY NOW</strong>, accept
-          the agency fee terms, and tap <strong>SUBMIT</strong> to prepare your WhatsApp message.
+          Open any job with <strong>Apply Now</strong>, click{' '}
+          <strong>Continue with Application</strong>, accept the agency fee terms, and tap{' '}
+          <strong>SUBMIT</strong> to prepare your WhatsApp message.
         </p>
         <button
           type="button"

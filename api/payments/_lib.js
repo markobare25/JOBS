@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 
-export const FEE_USD = 10;
+export const FEE_USD = 30;
 
 export function isOriginAllowed(req) {
   const origin = req.headers.origin;
